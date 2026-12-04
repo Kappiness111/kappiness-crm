@@ -17,6 +17,7 @@ import AvailabilityManager from "../components/scheduling/AvailabilityManager";
 import useAppointmentWorkflow from "../components/scheduling/useAppointmentWorkflow";
 import FollowUpSessionsPanel from "../components/followups/FollowUpSessionsPanel";
 import FollowUpsList from "../components/followups/FollowUpsList";
+import SessionDecisionQueue from "../components/followups/SessionDecisionQueue";
 import SessionsPanel from "../components/sessions/SessionsPanel";
 import DailyChecklist from "../components/checklist/DailyChecklist";
 import { PSYCHOLOGIST_NAV } from "../lib/navigation";
@@ -24,7 +25,8 @@ import { addDays, addMonthsClamped, followUpHoldItem, getVisibleRange, startOfDa
 import { listFollowUpCalendarEntries } from "../lib/followUpsApi";
 import { describeError } from "../lib/psychologists";
 import { getPsychologist, getPsychologistByAuthUser, listAvailability } from "../lib/psychologistsApi";
-import { fetchAppointments, normalizeAppointment, recommendFollowUp, updateSessionStatus } from "../lib/psychologistAppointments";
+import { fetchAppointments, normalizeAppointment, updateSessionStatus } from "../lib/psychologistAppointments";
+import { getSessionByAppointment } from "../lib/sessionsApi";
 import { listClients } from "../lib/clientsApi";
 import { getStaffName } from "../lib/staff";
 
@@ -47,6 +49,7 @@ function PsychologistDashboard() {
   const [clientId, setClientId] = useState(null); // client profile open in "My clients"
   const [followUpFocus, setFollowUpFocus] = useState(null); // follow-up to open in "Follow-ups"
   const [recordFocus, setRecordFocus] = useState(null); // follow-up record (follow_ups.id) to open in "Follow-ups"
+  const [decisionFocus, setDecisionFocus] = useState(null); // session whose follow-up decision opens in "Follow-ups"
   const [loggingOut, setLoggingOut] = useState(false);
 
   // auth + profile: { status: "loading" | "ready" | "no-profile" | "error", user, psychologist, message }
@@ -277,14 +280,6 @@ function PsychologistDashboard() {
     }
   }
 
-  async function handleRecommend(values) {
-    const result = await recommendFollowUp(values);
-    if (result.ok) {
-      notify("Follow-up recommended. The clinic team will arrange the booking with the client.");
-      setOpenAppointment(null);
-    }
-    return result;
-  }
 
   async function bookFromCalendar() {
     try {
@@ -315,6 +310,7 @@ function PsychologistDashboard() {
     setClientId(options.clientId || null);
     setFollowUpFocus(options.focusId || null);
     setRecordFocus(options.recordId || null);
+    setDecisionFocus(options.sessionId || null);
     setOpenAppointment(null);
     const params = new URLSearchParams();
     if (id !== "dashboard") params.set("section", id);
@@ -325,6 +321,24 @@ function PsychologistDashboard() {
   }, []);
 
   const openClient = useCallback((id) => navigate("clients", { clientId: id }), [navigate]);
+
+  // Every follow-up action happens in the Follow-ups section. { sessionId } or { appointmentId } opens the
+  // after-session decision of that session there.
+  const openFollowUps = useCallback(
+    async (target = {}) => {
+      let sessionId = target.sessionId || null;
+      if (!sessionId && target.appointmentId) {
+        try {
+          const session = await getSessionByAppointment(target.appointmentId);
+          sessionId = session ? session.id : null;
+        } catch (error) {
+          console.error("Could not find the session of the appointment:", error);
+        }
+      }
+      navigate("recommendations", { sessionId });
+    },
+    [navigate]
+  );
 
   /* ----- states before the dashboard ----- */
 
@@ -488,12 +502,12 @@ function PsychologistDashboard() {
               <div>
                 <h1>Sessions</h1>
                 <p>
-                  An appointment becomes a session once it takes place. After each one, mark it as completed or missed, add your
-                  notes, and recommend a follow-up if needed.
+                  An appointment becomes a session once it takes place. After each one, mark it as completed or missed and add your
+                  notes. Follow-up decisions are recorded in Follow-ups.
                 </p>
               </div>
             </header>
-            <SessionsPanel viewer={viewer} psychologistId={psychologistId} notify={notify} onOpenClient={openClient} />
+            <SessionsPanel viewer={viewer} psychologistId={psychologistId} notify={notify} onOpenClient={openClient} onOpenFollowUps={openFollowUps} />
             <header className="page-head" style={{ marginTop: 24 }}>
               <div>
                 <h2>Daily checklist</h2>
@@ -505,6 +519,7 @@ function PsychologistDashboard() {
               psychologistId={psychologistId}
               psychologistNames={psychologist && psychologist.id ? { [psychologist.id]: psychologist.name } : {}}
               notify={notify}
+              onOpenFollowUps={openFollowUps}
             />
           </>
         )}
@@ -530,9 +545,23 @@ function PsychologistDashboard() {
               <div>
                 <h1>Follow-ups</h1>
                 <p>
-                  Follow-ups you recommended after a session. A recommended follow-up becomes a scheduled session once a date and time
-                  are booked. The clinic team handles reminders and client confirmation.
+                  Everything about follow-ups happens here: record the after-session decision (with the follow-up date and time),
+                  review your recommendations and follow the follow-up records. The clinic team handles reminders and client
+                  confirmation.
                 </p>
+              </div>
+            </header>
+            <SessionDecisionQueue
+              key={decisionFocus || "decisions"}
+              psychologistId={psychologistId}
+              notify={notify}
+              initialSessionId={decisionFocus}
+              onSaved={refreshAppointments}
+            />
+            <header className="page-head" style={{ marginTop: 24 }}>
+              <div>
+                <h2>Recommendations</h2>
+                <p>Follow-ups you recommended after a session. A recommendation becomes a scheduled session once a date and time are booked.</p>
               </div>
             </header>
             <FollowUpSessionsPanel
@@ -605,7 +634,10 @@ function PsychologistDashboard() {
           busy={actionBusy}
           onClose={() => setOpenAppointment(null)}
           onStatus={handleStatus}
-          onRecommend={handleRecommend}
+          onOpenFollowUps={(target) => {
+            setOpenAppointment(null);
+            openFollowUps(target);
+          }}
           onOpenClient={openClient}
           onReschedule={(item) => {
             setOpenAppointment(null);
