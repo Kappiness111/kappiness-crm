@@ -9,6 +9,18 @@ export const SESSION_TYPES = ["Initial", "Regular", "Follow-up", "Assessment"];
 export const RECOMMENDATION_STATUSES = ["Open", "Scheduled", "Completed", "Dismissed"];
 export const RECOMMENDATION_PRIORITIES = ["Normal", "High", "Urgent"];
 
+/* New vs follow-up sessions, strict definition agreed with Aswathy: a follow-up session is a session with
+   session_type = 'Follow-up'. Initial, Regular and Assessment are new sessions. */
+export const FOLLOW_UP_SESSION_TYPE = "Follow-up";
+
+export function isFollowUpSession(session) {
+  return Boolean(session) && session.session_type === FOLLOW_UP_SESSION_TYPE;
+}
+
+export function sessionKindLabel(session) {
+  return isFollowUpSession(session) ? "Follow-up session" : "New session";
+}
+
 const SESSION_SELECT = "*, client:clients(id, lead_id, full_name)";
 const RECOMMENDATION_SELECT = "*, client:clients(id, lead_id, full_name, phone), session:sessions(id, starts_at, session_type)";
 

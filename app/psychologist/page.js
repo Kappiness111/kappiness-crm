@@ -221,7 +221,9 @@ function PsychologistDashboard() {
   function selectDate(date) {
     const day = startOfDay(date);
     setSelected(day);
-    if (effectiveView === "day" || day.getMonth() !== anchor.getMonth()) setAnchor(day);
+    const visible = getVisibleRange(effectiveView, anchor);
+    const outsideWeek = effectiveView === "week" && (day < visible.start || day >= visible.end);
+    if (effectiveView === "day" || outsideWeek || day.getMonth() !== anchor.getMonth()) setAnchor(day);
   }
 
   function changeView(next) {
@@ -429,6 +431,7 @@ function PsychologistDashboard() {
             )}
 
             <PsychologistCalendar
+              psychologistId={psychologistId}
               view={view}
               anchor={anchor}
               selected={selected}
