@@ -486,8 +486,8 @@ function PsychologistDashboard() {
               <div>
                 <h1>My availability</h1>
                 <p>
-                  Set the hours you work each week and block dates when you are away. Clients can be booked in your working hours
-                  unless a time is already booked or blocked.
+                  Set the hours you work each week. Clients can be booked in your working hours unless a time is already booked or
+                  blocked. Leave and blocked dates are recorded by the clinic team; ask them to block or free a date.
                 </p>
               </div>
             </header>

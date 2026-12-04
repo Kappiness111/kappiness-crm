@@ -102,7 +102,11 @@ export default function BlockedPeriods({ psychologistId, canManage = true, notif
       <div className="section-head">
         <div>
           <h2 id="blocked-title">Blocked dates</h2>
-          <p>Days or hours when you are away, for example leave or training. Nobody can be booked at these times. Existing appointments are never cancelled or moved for you.</p>
+          <p>
+            {canManage
+              ? "Days or hours when the psychologist is away, for example leave or training. Nobody can be booked at these times. Existing appointments are never cancelled or moved."
+              : "Days or hours when you are away, as recorded by the clinic team. Nobody can be booked at these times. To block or free a date, ask the clinic team."}
+          </p>
         </div>
       </div>
 
