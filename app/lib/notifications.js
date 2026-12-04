@@ -6,7 +6,9 @@
      appointment_status_history    changes in the last 2 days (confirmed, cancelled, rescheduled, completed, missed)
      appointment_reminders         client asked to reschedule; reminders due to be sent
      follow_up_recommendations     recommended date passed and not booked yet
-     leads                         call-back follow-ups due today or overdue */
+     leads                         call-back follow-ups due today or overdue
+     activity_log                  weekly availability added / edited / deactivated by a psychologist in the last
+                                   7 days (written by the trigger in migration 202612040002; empty until applied) */
 
 import { createClient } from "../../utils/supabase/client";
 
@@ -17,7 +19,11 @@ export const NOTIFICATION_CATEGORIES = {
   followup: { label: "Follow-up", tone: "info" },
   lead: { label: "Lead call-back", tone: "info" },
   status: { label: "Status change", tone: "neutral" },
+  availability: { label: "Availability change", tone: "info" },
 };
+
+const WEEKDAY_NAMES = ["", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const hhmm = (value) => String(value || "").slice(0, 5);
 
 const HOUR = 3600000;
 const READ_KEY = "kappiness-notifications-read";
@@ -49,7 +55,7 @@ export async function loadNotifications(now = new Date()) {
   const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).toISOString();
   const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 
-  const [upcoming, changes, rescheduleAsks, dueReminders, lateFollowUps, leadCalls] = await Promise.all([
+  const [upcoming, changes, rescheduleAsks, dueReminders, lateFollowUps, leadCalls, availabilityChanges] = await Promise.all([
     safe(
       supabase
         .from("appointments")
@@ -104,6 +110,15 @@ export async function loadNotifications(now = new Date()) {
         .lt("next_follow_up_at", endOfToday)
         .not("status", "in", "(Confirmed,Lost)")
         .order("next_follow_up_at", { ascending: true })
+        .limit(40)
+    ),
+    safe(
+      supabase
+        .from("activity_log")
+        .select("id, entity_id, action, actor_name, details, psychologist_id, created_at")
+        .eq("entity_type", "psychologist_availability")
+        .gte("created_at", new Date(now.getTime() - 7 * 24 * HOUR).toISOString())
+        .order("created_at", { ascending: false })
         .limit(40)
     ),
   ]);
@@ -172,6 +187,22 @@ export async function loadNotifications(now = new Date()) {
       action: "Open follow-up calls",
     });
   });
+  availabilityChanges.forEach((row) => {
+    const details = row.details || {};
+    if (details.changed_by === "staff") return; // staff made it themselves: nothing to tell staff
+    const who = details.psychologist_name || row.actor_name || "A psychologist";
+    const period = `${WEEKDAY_NAMES[details.day_of_week] || "A day"} ${hhmm(details.start_time)}–${hhmm(details.end_time)}`;
+    const before = details.previous ? ` (was ${WEEKDAY_NAMES[details.previous.day_of_week] || ""} ${hhmm(details.previous.start_time)}–${hhmm(details.previous.end_time)})` : "";
+    items.push({
+      id: `availability-${row.id}`,
+      category: "availability",
+      title: `${who}: ${String(row.action || "Availability changed").replace(/^Availability /, "availability ")}`,
+      message: `${period}${row.action === "Availability edited" ? before : ""}. Check bookings planned on these hours.`,
+      at: row.created_at,
+      href: row.psychologist_id ? `/psychologists/${row.psychologist_id}` : "/schedule",
+      action: "View psychologist",
+    });
+  });
   changes.forEach((row) => {
     const appt = row.appointment;
     items.push({
@@ -186,7 +217,7 @@ export async function loadNotifications(now = new Date()) {
   });
 
   // Needs-action first (reschedule, reminders, overdue), then upcoming in time order, then recent changes.
-  const order = { reschedule: 0, reminder: 1, followup: 2, lead: 3, appointment: 4, status: 5 };
+  const order = { reschedule: 0, reminder: 1, followup: 2, lead: 3, appointment: 4, availability: 5, status: 6 };
   return items.sort((a, b) => order[a.category] - order[b.category] || (a.upcoming ? new Date(a.at) - new Date(b.at) : new Date(b.at) - new Date(a.at)));
 }
 
