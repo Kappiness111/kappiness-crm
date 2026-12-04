@@ -8,9 +8,11 @@ import styles from "./dashboard.module.css";
 /* Day view list: that day's sessions in time order with client, time, session type and status.
    Session type comes from the session row (sessions.session_type); "Follow-up" vs "New" uses the strict
    definition (session_type = 'Follow-up'). Cancelled and rescheduled appointments stay listed with their status.
-   followUps: optional held follow-up entries for the day (see followUpCalendarEntries), listed after a divider. */
-export default function CalendarDayList({ psychologistId, day, appointments, followUps = [], onSelectAppointment }) {
-  const items = appointmentsOnDay(appointments, day);
+   Assigned follow-ups that are not booked yet (type "follow_up_hold") are listed after the booked sessions. */
+export default function CalendarDayList({ psychologistId, day, appointments, onSelectAppointment }) {
+  const all = appointmentsOnDay(appointments, day);
+  const items = all.filter((item) => item.type !== "follow_up_hold");
+  const followUps = all.filter((item) => item.type === "follow_up_hold");
   const dayStart = startOfDay(day);
   const key = psychologistId ? `${psychologistId}|${+dayStart}` : "";
   const [sessions, setSessions] = useState({ key: "", byAppointment: {}, error: "" });
@@ -80,11 +82,15 @@ export default function CalendarDayList({ psychologistId, day, appointments, fol
                   <td className="num">
                     {formatClock(entry.start)}–{formatClock(entry.end)}
                   </td>
-                  <td>{entry.clientName}</td>
                   <td>
-                    Follow-up (not booked yet) <span className="badge tone-warning">Follow-up</span>
+                    <button type="button" className="link-btn" onClick={() => onSelectAppointment(entry)}>
+                      {entry.clientName}
+                    </button>
                   </td>
-                  <td>{entry.statusLabel}</td>
+                  <td>
+                    Follow-up, not booked yet <span className="badge tone-warning">Follow-up</span>
+                  </td>
+                  <td>{entry.holdLabel}</td>
                 </tr>
               ))}
             </tbody>

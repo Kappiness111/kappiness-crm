@@ -10,6 +10,7 @@ function chipClass(appointment) {
   if (appointment.status === "completed") return styles.chipCompleted;
   if (appointment.status === "cancelled") return styles.chipCancelled;
   if (appointment.status === "missed") return styles.chipMissed;
+  if (appointment.type === "follow_up_hold") return styles.chipHold;
   return appointment.type === "follow_up" ? styles.chipFollow : "";
 }
 
@@ -52,7 +53,7 @@ export default function CalendarMonthView({ anchor, appointments, selected, now,
               {items.length > 0 ? (
                 <span className={styles.dots} aria-hidden="true">
                   {items.slice(0, 4).map((item) => (
-                    <span key={item.id} className={`${styles.dot} ${item.type === "follow_up" ? styles.dotFollow : ""}`} />
+                    <span key={item.id} className={`${styles.dot} ${item.type !== "regular" ? styles.dotFollow : ""}`} />
                   ))}
                 </span>
               ) : null}

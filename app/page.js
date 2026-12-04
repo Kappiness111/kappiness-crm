@@ -44,6 +44,7 @@ import { formatClock as formatSlotTime, isSameDay, startOfDay } from "./lib/cale
 import { getPsychologistByAuthUser, listAllAvailability, listPsychologists } from "./lib/psychologistsApi";
 import BookingModal from "./components/BookingModal";
 import MonthGrid from "./components/MonthGrid";
+import FollowUpCalendarEntries from "./components/followups/FollowUpCalendarEntries";
 import AppointmentTable, { Avatar, initialsOf } from "./components/AppointmentTable";
 import { ArcGauge, BarList, GroupedBars, Legend, LineChart, ProgressMeter, RangeTabs, RingGauge, StatusColumns } from "./components/dashboard/Charts";
 import { DEFAULT_RANGE, RANGE_OPTIONS, bucketIndexOf, buildBuckets } from "./lib/dashboardStats";
@@ -2603,6 +2604,11 @@ const filteredLeads = useMemo(() => {
                         .sort((a, b) => new Date(a.starts_at) - new Date(b.starts_at)),
                       "No appointments on this day."
                     )}
+                  </div>
+
+                  <h3 className="appt-sub">Follow-ups assigned, not booked yet</h3>
+                  <div className="panel">
+                    <FollowUpCalendarEntries day={calDay} psychologistId={calPsychologist} psychologistNames={psychologistNames} />
                   </div>
 
                   <h3 className="appt-sub">

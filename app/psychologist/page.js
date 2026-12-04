@@ -20,7 +20,8 @@ import FollowUpsList from "../components/followups/FollowUpsList";
 import SessionsPanel from "../components/sessions/SessionsPanel";
 import DailyChecklist from "../components/checklist/DailyChecklist";
 import { PSYCHOLOGIST_NAV } from "../lib/navigation";
-import { addDays, addMonthsClamped, getVisibleRange, startOfDay } from "../lib/calendar";
+import { addDays, addMonthsClamped, followUpHoldItem, getVisibleRange, startOfDay } from "../lib/calendar";
+import { listFollowUpCalendarEntries } from "../lib/followUpsApi";
 import { describeError } from "../lib/psychologists";
 import { getPsychologist, getPsychologistByAuthUser, listAvailability } from "../lib/psychologistsApi";
 import { fetchAppointments, normalizeAppointment, recommendFollowUp, updateSessionStatus } from "../lib/psychologistAppointments";
@@ -45,6 +46,7 @@ function PsychologistDashboard() {
   const [section, setSection] = useState("dashboard");
   const [clientId, setClientId] = useState(null); // client profile open in "My clients"
   const [followUpFocus, setFollowUpFocus] = useState(null); // follow-up to open in "Follow-ups"
+  const [recordFocus, setRecordFocus] = useState(null); // follow-up record (follow_ups.id) to open in "Follow-ups"
   const [loggingOut, setLoggingOut] = useState(false);
 
   // auth + profile: { status: "loading" | "ready" | "no-profile" | "error", user, psychologist, message }
@@ -194,6 +196,29 @@ function PsychologistDashboard() {
 
   const apptLoading = Boolean(psychologistId) && apptState.key !== apptKey;
 
+  // Assigned follow-ups with a proposed time that are not booked yet, shown as marked entries (never duplicates:
+  // a booked follow-up is already in the appointments above). Optional: a failure only hides these entries.
+  const [holdState, setHoldState] = useState({ key: "", items: [] });
+  useEffect(() => {
+    if (!psychologistId) return undefined;
+    let cancelled = false;
+    listFollowUpCalendarEntries({ psychologistId, from: fetchRange.start, to: fetchRange.end })
+      .then((entries) => {
+        if (!cancelled) setHoldState({ key: apptKey, items: entries.map(followUpHoldItem) });
+      })
+      .catch((error) => {
+        console.error("Failed to load follow-ups for the calendar:", error);
+        if (!cancelled) setHoldState({ key: apptKey, items: [] });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [psychologistId, apptKey, fetchRange]);
+  const calendarItems = useMemo(
+    () => (holdState.key === apptKey ? [...apptState.items, ...holdState.items] : apptState.items),
+    [apptState.items, holdState, apptKey]
+  );
+
   const viewer = useMemo(
     () => ({ isStaff: false, isAdmin: false, ownPsychologist: psychologist && psychologist.id ? psychologist : null }),
     [psychologist]
@@ -289,6 +314,7 @@ function PsychologistDashboard() {
     setSection(id);
     setClientId(options.clientId || null);
     setFollowUpFocus(options.focusId || null);
+    setRecordFocus(options.recordId || null);
     setOpenAppointment(null);
     const params = new URLSearchParams();
     if (id !== "dashboard") params.set("section", id);
@@ -437,7 +463,7 @@ function PsychologistDashboard() {
               selected={selected}
               now={now}
               narrow={narrow}
-              appointments={apptState.items}
+              appointments={calendarItems}
               supported={apptState.supported}
               loading={apptLoading}
               error={apptState.error}
@@ -449,7 +475,7 @@ function PsychologistDashboard() {
               onNext={() => shift(1)}
               onToday={goToday}
               onSelectDate={selectDate}
-              onSelectAppointment={setOpenAppointment}
+              onSelectAppointment={(item) => (item.type === "follow_up_hold" ? navigate("recommendations", { recordId: item.followUpId }) : setOpenAppointment(item))}
               onRetry={refreshAppointments}
               onRetryPeriods={() => setPeriodsTick((tick) => tick + 1)}
             />
@@ -524,8 +550,10 @@ function PsychologistDashboard() {
               </div>
             </header>
             <FollowUpsList
+              key={recordFocus || "all-records"}
               viewer={viewer}
               psychologistId={psychologistId}
+              initialFocusId={recordFocus}
               psychologistNames={psychologist && psychologist.id ? { [psychologist.id]: psychologist.name } : {}}
               notify={notify}
               onOpenClient={openClient}

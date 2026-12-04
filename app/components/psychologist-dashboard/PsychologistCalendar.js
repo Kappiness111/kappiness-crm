@@ -78,6 +78,7 @@ export default function PsychologistCalendar({
             <div className={styles.gridLegend} aria-label="Legend">
               <span className={styles.legendItem}><span className={`${styles.swatch} ${styles.swSession}`} /> Appointment</span>
               <span className={styles.legendItem}><span className={`${styles.swatch} ${styles.swFollow}`} /> Follow-up session</span>
+              <span className={styles.legendItem}><span className={`${styles.swatch} ${styles.swHold}`} /> Follow-up assigned, not booked yet (Tentative / Pending Confirmation / Confirmed)</span>
               <span className={styles.legendItem}><span className={`${styles.swatch} ${styles.swDone}`} /> Completed</span>
               <span className={styles.legendItem}><span className={`${styles.swatch} ${styles.swCancelled}`} /> Cancelled</span>
               <span className={styles.legendItem}><span className={`${styles.swatch} ${styles.swMissed}`} /> Missed</span>
