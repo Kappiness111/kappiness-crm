@@ -1,6 +1,6 @@
 "use client";
 
-import { appointmentsOnDay, isSameDay, monthGrid } from "../../lib/calendar";
+import { appointmentsOnDay, formatClock, isSameDay, monthGrid } from "../../lib/calendar";
 import styles from "./dashboard.module.css";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -45,7 +45,7 @@ export default function CalendarMonthView({ anchor, appointments, selected, now,
               <span className={styles.monthNum}>{day.getDate()}</span>
               {items.slice(0, MAX_CHIPS).map((item) => (
                 <span key={item.id} className={`${styles.chip} ${chipClass(item)}`}>
-                  {item.start.toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit", hour12: false })} {item.clientName}
+                  {formatClock(item.start)} {item.clientName}
                 </span>
               ))}
               {items.length > MAX_CHIPS ? <span className={styles.more}>+{items.length - MAX_CHIPS} more</span> : null}

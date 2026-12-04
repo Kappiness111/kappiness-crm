@@ -71,16 +71,16 @@ export function getVisibleRange(view, anchor) {
 
 /* ----- formatting ----- */
 
+// 24-hour clock used by every calendar: "09:05", "14:30".
 export function formatClock(date) {
-  return date
-    .toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit", hour12: true })
-    .replace(/\s?(am|pm)/i, (match) => ` ${match.trim().toUpperCase()}`);
+  const value = date instanceof Date ? date : new Date(date);
+  if (Number.isNaN(value.getTime())) return "";
+  return `${String(value.getHours()).padStart(2, "0")}:${String(value.getMinutes()).padStart(2, "0")}`;
 }
 
+// Hour labels of the time grid, 24-hour: "07:00", "14:00".
 export function formatHourLabel(hour) {
-  const suffix = hour >= 12 ? "PM" : "AM";
-  const hour12 = hour % 12 === 0 ? 12 : hour % 12;
-  return `${hour12} ${suffix}`;
+  return `${String(hour).padStart(2, "0")}:00`;
 }
 
 export function formatLongDate(date) {

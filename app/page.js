@@ -1784,7 +1784,7 @@ const filteredLeads = useMemo(() => {
           return (
             <li key={item.id} className="list-row">
               <span className="when">
-                {formatTime(item.starts_at)}
+                {formatSlotTime(start)}
                 <small>{now && isSameDay(start, now) ? "Today" : formatDate(item.starts_at).slice(0, 6)}</small>
               </span>
               <span className="grow">
