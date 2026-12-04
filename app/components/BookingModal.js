@@ -22,8 +22,15 @@ import { clientIdLabel } from "../lib/clientsApi";
    - Day 24: an enquiry linked to an existing client (linkedClient) is booked for that client. Otherwise, when other
      clients share the enquiry's phone number (phoneMatches; shared numbers are allowed), staff must choose
      explicitly: book for one of those clients (the enquiry is linked to it), or create a separate client profile.
-   The database checks every rule again when saving. */
-export default function BookingModal({
+   The database checks every rule again when saving.
+   BookingModal shows the form in a dialog; BookingForm with `inline` puts the same form inside another panel
+   (the lead drawer uses it so confirming a lead and booking happen in one place). */
+export default function BookingModal(props) {
+  return <BookingForm {...props} inline={false} />;
+}
+
+export function BookingForm({
+  inline = false,
   mode = "book", // "book" | "reschedule" | "convert"
   clients = [], // clients this user may book for
   lockedClient = null, // booking for a known client: the client is fixed
@@ -208,20 +215,15 @@ export default function BookingModal({
         : "Confirms this lead, creates its client profile and books the first session in one step. If any part fails, nothing is saved."
       : "Choose a client, a psychologist, a service and a free time. New bookings wait for the client's confirmation.";
 
-  return (
-    <ModalShell labelledBy="booking-title" onRequestClose={saving ? () => {} : onClose} size="lg">
-      <header className="modal-head">
-        <div>
-          <h2 id="booking-title">{title}</h2>
-          <p>{subtitle}</p>
-        </div>
-        <button type="button" className="icon-btn" onClick={onClose} aria-label="Close" disabled={saving}>
-          <Icon name="close" />
-        </button>
-      </header>
-
-      <form noValidate onSubmit={submit}>
-        <div className="modal-body">
+  const form = (
+      <form noValidate onSubmit={submit} className={inline ? "booking-inline" : undefined} aria-labelledby={inline ? "booking-title" : undefined}>
+        {inline ? (
+          <div className="booking-inline-head">
+            <h4 id="booking-title">{title}</h4>
+            <p>{subtitle}</p>
+          </div>
+        ) : null}
+        <div className={inline ? "booking-inline-body" : "modal-body"}>
           {reschedule && (
             <p className="subtle-text">
               Currently booked for <strong>{formatDateTime(appointment.starts_at)}</strong>
@@ -496,7 +498,7 @@ export default function BookingModal({
           )}
         </div>
 
-        <div className="modal-foot">
+        <div className={inline ? "booking-inline-foot" : "modal-foot"}>
           <button type="button" className="secondary-button" onClick={onClose} disabled={saving}>
             Cancel
           </button>
@@ -505,6 +507,21 @@ export default function BookingModal({
           </button>
         </div>
       </form>
+  );
+
+  if (inline) return form;
+  return (
+    <ModalShell labelledBy="booking-title" onRequestClose={saving ? () => {} : onClose} size="lg">
+      <header className="modal-head">
+        <div>
+          <h2 id="booking-title">{title}</h2>
+          <p>{subtitle}</p>
+        </div>
+        <button type="button" className="icon-btn" onClick={onClose} aria-label="Close" disabled={saving}>
+          <Icon name="close" />
+        </button>
+      </header>
+      {form}
     </ModalShell>
   );
 }
