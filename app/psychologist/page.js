@@ -19,6 +19,7 @@ import FollowUpSessionsPanel from "../components/followups/FollowUpSessionsPanel
 import FollowUpsList from "../components/followups/FollowUpsList";
 import SessionDecisionQueue from "../components/followups/SessionDecisionQueue";
 import SessionsPanel from "../components/sessions/SessionsPanel";
+import DailySessionCounts from "../components/sessions/DailySessionCounts";
 import DailyChecklist from "../components/checklist/DailyChecklist";
 import { PSYCHOLOGIST_NAV } from "../lib/navigation";
 import { addDays, addMonthsClamped, followUpHoldItem, getVisibleRange, startOfDay } from "../lib/calendar";
@@ -427,6 +428,8 @@ function PsychologistDashboard() {
             onOpenAppointment={(row) => setOpenAppointment(normalizeAppointment(row))}
           />
         )}
+
+        {section === "dashboard" && hasProfile && <DailySessionCounts key={`counts-${apptTick}`} psychologistId={psychologistId} title="Your sessions by day" />}
 
         {section === "clients" && hasProfile && !clientId && (
           <>
