@@ -9,6 +9,9 @@
        p_response: Confirmed | Wants to Reschedule | No Response   (only after the reminder is Sent or Delivered) */
 
 import { createClient } from "../../utils/supabase/client";
+import { REMINDER_ACTIVE_APPOINTMENT_STATUSES, isReminderDue } from "./reminderDue";
+
+export { isReminderDue, isReminderPastAppointment } from "./reminderDue";
 
 export const DELIVERY_STATUSES = ["Pending", "Sent", "Delivered", "Failed", "Cancelled"];
 export const CLIENT_RESPONSES = ["Confirmed", "Wants to Reschedule", "No Response"];
@@ -24,11 +27,6 @@ export const DELIVERY_NEXT = {
 
 export function canRecordResponse(reminder) {
   return Boolean(reminder) && (reminder.delivery_status === "Sent" || reminder.delivery_status === "Delivered");
-}
-
-// A reminder is due when it is still Pending and its due time has passed.
-export function isReminderDue(reminder, now = new Date()) {
-  return reminder.delivery_status === "Pending" && new Date(reminder.due_at).getTime() <= now.getTime();
 }
 
 const COLUMNS =
@@ -96,7 +94,9 @@ export async function recordReminderResponse(reminderId, values) {
   return Array.isArray(data) ? data[0] : data;
 }
 
-// Reminders still to send by the end of `until` (default: today), for active bookings only, oldest first.
+// Reminders still to send by the end of `until` (default: today), for active bookings that have not started yet,
+// oldest first. A reminder whose appointment has already started is not listed: it can no longer be sent in time
+// (it stays Pending until attendance is recorded; nothing is changed here).
 // Psychologists may not read reminders: then this resolves to { allowed: false, rows: [] }.
 export async function listDueReminders(until = null) {
   const supabase = createClient();
@@ -113,6 +113,14 @@ export async function listDueReminders(until = null) {
     if (error.code === "42501" || error.code === "PGRST301") return { allowed: false, rows: [] };
     throw error;
   }
-  const active = ["Scheduled", "Confirmed"];
-  return { allowed: true, rows: (data || []).filter((row) => row.appointment && active.includes(row.appointment.status)) };
+  const nowMs = Date.now();
+  return {
+    allowed: true,
+    rows: (data || []).filter(
+      (row) =>
+        row.appointment &&
+        REMINDER_ACTIVE_APPOINTMENT_STATUSES.includes(row.appointment.status) &&
+        new Date(row.appointment.starts_at).getTime() > nowMs
+    ),
+  };
 }
