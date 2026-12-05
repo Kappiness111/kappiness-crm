@@ -1317,6 +1317,12 @@ const filteredLeads = useMemo(() => {
       flash(`A ${lead.status} lead cannot be confirmed directly. ${confirmPathHint(lead.status)}`.trim(), "error");
       return;
     }
+    setBookingDialog({ mode: "convert", lead, ...(await conversionClients(lead)) });
+  }
+
+  // Day 24: the existing client an enquiry is linked to, or the clients sharing its phone number, for confirm-and-book.
+  // Used by the booking dialog and by the booking inside the lead drawer.
+  async function conversionClients(lead) {
     const linkedClient = linkedClientByLead.get(lead.id) || null;
     let phoneMatches = [];
     if (!linkedClient) {
@@ -1328,7 +1334,7 @@ const filteredLeads = useMemo(() => {
         if (!isMissingBackend(error)) console.error("Phone lookup failed:", error);
       }
     }
-    setBookingDialog({ mode: "convert", lead, linkedClient, phoneMatches });
+    return { linkedClient, phoneMatches };
   }
 
   function openReschedule(appointment) {
@@ -1344,8 +1350,9 @@ const filteredLeads = useMemo(() => {
   }
 
   // Called by the booking dialog. Resolves to { ok, message }.
-  async function submitBooking(values) {
-    const dialog = bookingDialog;
+  // `target` lets the lead drawer book in place ({ mode, lead } or { mode, client }) without opening the dialog.
+  async function submitBooking(values, target = null) {
+    const dialog = target || bookingDialog;
     if (!dialog) return { ok: false, message: "Nothing to save." };
     const reschedule = dialog.mode === "reschedule";
     if (!schedulablePsychologists.some((item) => String(item.id) === String(values.psychologist_id))) {
@@ -1387,6 +1394,7 @@ const filteredLeads = useMemo(() => {
         // The lead is now Confirmed; the clients list reloads itself when the Confirmed count changes.
         const savedLead = mapLeadRecord({ ...result.lead, activity: dialog.lead.activity });
         setLeads((current) => current.map((item) => (item.id === savedLead.id ? savedLead : item)));
+        setSelectedLeadRecord((current) => (current?.id === savedLead.id ? savedLead : current));
         setActivityRevisions((current) => ({ ...current, [savedLead.id]: (current[savedLead.id] || 0) + 1 }));
         if (result.appointment) storeAppointment(result.appointment);
         else setSchedulingReload((value) => value + 1);
@@ -2975,6 +2983,16 @@ const filteredLeads = useMemo(() => {
           onRequestBooking={openBooking}
           onRequestConversion={openConversion}
           onAppointmentAction={runAppointmentAction}
+          booking={{
+            psychologists: schedulablePsychologists,
+            services: services.filter((item) => item.is_active),
+            availability,
+            blocks,
+            appointments,
+            conversionClients,
+          }}
+          leadClient={clientsByLead.get(selectedLead.id) || null}
+          onBookingSubmit={submitBooking}
           onClose={closeLeadDetails}
           onSave={handleSaveLead}
           onLoadActivities={loadLeadActivities}

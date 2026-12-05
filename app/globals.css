@@ -2869,3 +2869,30 @@ h1, h2, h3, h4 { font-family: var(--font); letter-spacing: -0.01em; }
   :root:not([data-theme="light"]) .sb-logo-wide { height: 38px; }
   :root:not([data-theme="light"]) .sb-logo { padding: 3px; }
 }
+
+/* Call / message picker: now a dialog, so it is never clipped by the card and fits a phone screen */
+.modal .cd-picker { position: static; display: flex; flex-direction: column; gap: 10px; padding: 14px 20px 20px; border: 0; border-radius: 0 !important; background: none; box-shadow: none; }
+.modal .cd-picker .cd-search { width: 100%; }
+.modal .cd-picker-list { max-height: min(52vh, 360px); display: flex; flex-direction: column; gap: 2px; }
+.modal .cd-picker-list a { min-height: 52px; padding: 8px 10px; border-radius: 6px; }
+.modal .cd-picker-list a:focus-visible { outline: 2px solid var(--brand); outline-offset: 1px; }
+.cd-picker-go { display: inline-flex; align-items: center; gap: 6px; margin-left: auto; padding: 6px 10px; border: 1px solid var(--cd-line); border-radius: 6px; color: var(--text-2); font-size: 12.5px; font-weight: 600; white-space: nowrap; }
+.cd-picker-list a:hover .cd-picker-go { border-color: var(--brand); color: var(--brand); }
+.cd-picker-list .cd-result-text { min-width: 0; }
+.cd-picker-list .cd-result-text strong, .cd-picker-list .cd-result-text small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (max-width: 599px) { .modal .cd-picker { padding: 12px 14px 16px; } .cd-picker-go { padding: 6px 8px; } }
+
+/* Lead drawer: choosing Confirmed opens the booking right under the status (psychologist, service, date, time) */
+.lead-booking { margin-top: 12px; padding: 16px; border: 1px solid var(--brand); border-radius: 8px; background: var(--surface); scroll-margin-top: 12px; }
+.booking-inline { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.booking-inline-head h4 { margin: 0; font-size: 15px; font-weight: 600; color: var(--text); text-transform: none; letter-spacing: 0; }
+.booking-inline-head p { margin: 4px 0 0; font-size: 12.5px; color: var(--text-2); }
+.booking-inline-body { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.booking-inline .field-grid { grid-template-columns: minmax(0, 1fr); }
+.booking-inline .booking-picker { grid-template-columns: minmax(0, 1fr); gap: 14px; }
+.booking-inline .booking-review dl { grid-template-columns: minmax(0, auto) minmax(0, 1fr); }
+.booking-inline-foot { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; padding-top: 12px; border-top: 1px solid var(--divider); }
+@media (max-width: 599px) {
+  .lead-booking { padding: 12px; }
+  .booking-inline-foot > * { flex: 1 1 auto; }
+}

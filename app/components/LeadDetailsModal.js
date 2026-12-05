@@ -46,6 +46,7 @@ import {
 import { AppointmentActionSelect, StatusPill } from "./AppointmentTable";
 import CommunicationPanel from "./communication/CommunicationPanel";
 import { clientIdLabel } from "../lib/clientsApi";
+import { BookingForm } from "./BookingModal";
 
 const ACTIVITY_ICONS = {
   created: "plus",
@@ -320,11 +321,17 @@ function InfoItem({ label, children, wide = false }) {
   );
 }
 
+const NOT_YET_CONFIRMABLE = ["New Lead", "Contacted"];
+
 // Status menu: the active statuses the lead may move to, with the closed statuses (REASON_REQUIRED_STATUSES:
 // Not Interested, Lost Lead) kept apart as the ways to close the lead. Both open the reason prompt when chosen.
 function StatusOptions({ current }) {
   const options = statusOptions(current);
-  const active = options.filter((status) => !isReasonRequired(status));
+  const open = options.filter((status) => !isReasonRequired(status));
+  // Confirmed goes first. If this lead cannot be confirmed yet (New Lead, Contacted), it is listed but disabled with the
+  // next step, so staff are not left hunting for it. The workflow rule itself lives in the database.
+  const blockedConfirm = !open.includes(CONFIRMED_STATUS) && NOT_YET_CONFIRMABLE.includes(current);
+  const active = [...open.filter((status) => status === CONFIRMED_STATUS), ...open.filter((status) => status !== CONFIRMED_STATUS)];
   const closing = options.filter((status) => isReasonRequired(status));
   const closeLabel = (status) => {
     if (status === current) return `${status} (closed)`;
@@ -332,6 +339,11 @@ function StatusOptions({ current }) {
   };
   return (
     <>
+      {blockedConfirm ? (
+        <option value={CONFIRMED_STATUS} disabled>
+          {CONFIRMED_STATUS} (move to Interested first)
+        </option>
+      ) : null}
       {active.map((status) => (
         <option key={status} value={status}>
           {status}
@@ -386,8 +398,16 @@ export default function LeadDetailsModal({
   onLinkClient,
   onUnlinkClient,
   onOpenClient,
+  booking = null, // { psychologists, services, availability, blocks, appointments } for booking inside the drawer
+  leadClient = null, // the client profile made from this lead, once it is Confirmed
+  onBookingSubmit, // (values, { mode, lead } | { mode, client }) => { ok, message }
 }) {
   const [tab, setTab] = useState(initialTab);
+  // Booking inside the drawer: "convert" (choose Confirmed: confirm + book in one step) or "book" (another session).
+  const [bookingInline, setBookingInline] = useState(null);
+  const [convertClients, setConvertClients] = useState({ linkedClient: null, phoneMatches: [] }); // Day 24 matches
+  const [bookingLoading, setBookingLoading] = useState(false);
+  const inlineBooking = Boolean(booking && onBookingSubmit && canScheduleAppointments);
   const [draft, setDraft] = useState(() => makeDraft(lead));
   const [submitted, setSubmitted] = useState(false);
   const [activityDraft, setActivityDraft] = useState(() => makeActivityDraft(lead, currentStaffName));
@@ -546,8 +566,27 @@ export default function LeadDetailsModal({
   function requestClose() {
     const activityDirty = Boolean(activityDraft.notes.trim() || activityDraft.outcome);
     const assignDirty = tab === "overview" && assignDraft !== leadPsychologist;
-    if ((editDirty || activityDirty || assignDirty) && !window.confirm("Close without saving your changes?")) return;
+    if ((editDirty || activityDirty || assignDirty || bookingInline) && !window.confirm("Close without saving your changes?")) return;
     onClose();
+  }
+
+  async function openInlineBooking(mode) {
+    setLostPrompt(null);
+    setStatusError("");
+    if (mode === "convert") {
+      // Check for an existing client (linked, or the same phone number) first, as the booking dialog does.
+      setBookingLoading(true);
+      let found = { linkedClient: linkedClient || null, phoneMatches: [] };
+      try {
+        if (booking && booking.conversionClients) found = await booking.conversionClients(lead);
+      } catch {
+        // no suggestions; booking a new client still works
+      }
+      setBookingLoading(false);
+      setConvertClients(found);
+    }
+    setBookingInline(mode);
+    setTimeout(() => document.getElementById("lead-booking")?.scrollIntoView({ behavior: "smooth", block: "start" }), 0);
   }
 
   function changeStatus(newStatus) {
@@ -561,6 +600,11 @@ export default function LeadDetailsModal({
       setStatusError(`A lead cannot move from ${lead.status} to ${newStatus}.`);
       return;
     }
+    // Confirming books the first session in the same place: psychologist, service, date and time.
+    if (newStatus === CONFIRMED_STATUS && inlineBooking && canConvertLead(lead.status)) {
+      void openInlineBooking("convert");
+      return;
+    }
     if (newStatus === CONFIRMED_STATUS && !lead.assigned_psychologist_id) {
       setLostPrompt(null);
       setStatusError(CONFIRM_NEEDS_PSYCHOLOGIST);
@@ -568,6 +612,7 @@ export default function LeadDetailsModal({
       return;
     }
     if (isReasonRequired(newStatus)) {
+      setBookingInline(null);
       setLostPrompt({ status: newStatus, reason: "", detail: "", submitted: false });
       return;
     }
@@ -875,8 +920,8 @@ export default function LeadDetailsModal({
                 <Field id="overview-status" label="Lead status">
                   <select
                     id="overview-status"
-                    value={lostPrompt ? lostPrompt.status : lead.status}
-                    disabled={statusSaving || !canUpdateStatus || statusOptions(lead.status).length <= 1}
+                    value={lostPrompt ? lostPrompt.status : bookingInline === "convert" ? CONFIRMED_STATUS : lead.status}
+                    disabled={statusSaving || bookingLoading || Boolean(bookingInline) || !canUpdateStatus || statusOptions(lead.status).length <= 1}
                     aria-describedby={statusError ? "overview-status-error" : undefined}
                     onChange={(event) => changeStatus(event.target.value)}
                   >
@@ -938,6 +983,34 @@ export default function LeadDetailsModal({
                     {statusError}
                   </p>
                 )}
+
+                {bookingLoading ? (
+                  <p className="subtle-text" role="status">
+                    Checking for an existing client with this phone number…
+                  </p>
+                ) : null}
+                {bookingInline && booking ? (
+                  <div id="lead-booking" className="lead-booking">
+                    <BookingForm
+                      inline
+                      mode={bookingInline}
+                      lead={bookingInline === "convert" ? lead : null}
+                      linkedClient={bookingInline === "convert" ? convertClients.linkedClient : null}
+                      phoneMatches={bookingInline === "convert" ? convertClients.phoneMatches : []}
+                      lockedClient={bookingInline === "book" ? leadClient : null}
+                      psychologists={booking.psychologists}
+                      services={booking.services}
+                      availability={booking.availability}
+                      blocks={booking.blocks}
+                      appointments={booking.appointments}
+                      now={now}
+                      onClose={() => setBookingInline(null)}
+                      onSubmit={(values) =>
+                        onBookingSubmit(values, bookingInline === "convert" ? { mode: "convert", lead, ...convertClients } : { mode: "book", client: leadClient })
+                      }
+                    />
+                  </div>
+                ) : null}
 
                 {isReasonRequired(lead.status) && !lostPrompt && (
                   <div className="lost-reason-box">
@@ -1085,14 +1158,16 @@ export default function LeadDetailsModal({
                     This lead is {lead.status}, so it has no client profile or appointments yet.
                     {canConvertLead(lead.status)
                       ? linkedClient
-                        ? ` Confirm and book to confirm this enquiry and book the session for the existing client ${linkedClient.full_name}, in one step.`
-                        : " Confirm and book to confirm the lead, create its client profile and book the first session in one step."
+                        ? `${inlineBooking ? " Choose Confirmed in the status above to" : " Confirm and book to"} confirm this enquiry and book the session for the existing client ${linkedClient.full_name}, in one step.`
+                        : inlineBooking
+                          ? " Choose Confirmed in the status above to pick the psychologist and time and book the first session."
+                          : " Confirm and book to confirm the lead, create its client profile and book the first session in one step."
                       : isReasonRequired(lead.status)
                         ? ""
                         : ` ${confirmPathHint(lead.status)}`}
                   </p>
                 )}
-                {canConvertLead(lead.status) && canUpdateStatus && canScheduleAppointments && onRequestConversion && (
+                {!inlineBooking && canConvertLead(lead.status) && canUpdateStatus && canScheduleAppointments && onRequestConversion && (
                   <button type="button" className="mini-button primary" onClick={() => onRequestConversion(lead)}>
                     <Icon name="calendar" /> Confirm and book appointment
                   </button>
@@ -1137,8 +1212,12 @@ export default function LeadDetailsModal({
                   </p>
                 )}
 
-                {lead.status === "Confirmed" && hasClientProfile && canScheduleAppointments && (
-                  <button type="button" className="mini-button primary" onClick={() => onRequestBooking(lead)}>
+                {lead.status === "Confirmed" && hasClientProfile && canScheduleAppointments && !bookingInline && (
+                  <button
+                    type="button"
+                    className="mini-button primary"
+                    onClick={() => (inlineBooking && leadClient ? void openInlineBooking("book") : onRequestBooking(lead))}
+                  >
                     <Icon name="calendar" /> Book appointment
                   </button>
                 )}
