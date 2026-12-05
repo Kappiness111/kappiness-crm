@@ -11,6 +11,8 @@ export default function WhatsAppMessageDialog({ followUp, phone, psychologistNam
   const first = MESSAGE_TEMPLATES[0];
   const [templateId, setTemplateId] = useState(first.id);
   const [text, setText] = useState(() => first.build(followUp, psychologistName));
+  // null when the number has no recognisable country code (Day 25): no broken wa.me link is offered.
+  const link = whatsappMessageLink(phone, text.trim());
 
   function choose(id) {
     const template = MESSAGE_TEMPLATES.find((item) => item.id === id);
@@ -30,9 +32,15 @@ export default function WhatsAppMessageDialog({ followUp, phone, psychologistNam
           <button type="button" className="btn" onClick={onClose}>
             Close
           </button>
-          <a className="btn btn-primary" href={whatsappMessageLink(phone, text.trim())} target="_blank" rel="noopener noreferrer" onClick={onClose}>
-            Open WhatsApp
-          </a>
+          {link ? (
+            <a className="btn btn-primary" href={link} target="_blank" rel="noopener noreferrer" onClick={onClose}>
+              Open WhatsApp
+            </a>
+          ) : (
+            <button type="button" className="btn btn-primary" disabled title="WhatsApp needs this number with + and its country code.">
+              Open WhatsApp
+            </button>
+          )}
         </>
       }
     >
@@ -51,6 +59,12 @@ export default function WhatsAppMessageDialog({ followUp, phone, psychologistNam
           <label htmlFor="wa-text">Text (you can edit it)</label>
           <textarea id="wa-text" rows={5} maxLength={1000} value={text} onChange={(event) => setText(event.target.value)} />
         </div>
+        {!link && (
+          <p className="field-error" role="status" style={{ margin: 0 }}>
+            This number has no recognisable country code, so WhatsApp cannot be opened from here. You can copy the text and
+            send it from WhatsApp yourself.
+          </p>
+        )}
         <p className={styles.hint} style={{ margin: 0 }}>
           Opening WhatsApp does not record anything. After you send the message, come back and choose <strong>Message Sent</strong>.
         </p>

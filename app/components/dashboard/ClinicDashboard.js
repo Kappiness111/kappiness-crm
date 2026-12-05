@@ -7,7 +7,7 @@ import ReminderUpdateDialog from "../followups/ReminderUpdateDialog";
 import { listDueReminders } from "../../lib/remindersApi";
 import { listRecommendations } from "../../lib/sessionsApi";
 import { APPOINTMENT_STATUS_LABEL } from "../../lib/statusLabels";
-import { CLOSED_STATUSES, CONFIRMED_STATUS } from "../../lib/leads";
+import { CLOSED_STATUSES, CONFIRMED_STATUS, whatsappLink } from "../../lib/leads";
 import { CountUp, Ring, SlotBar } from "../ui/MiniCharts";
 
 /* Staff dashboard: what needs attention today.
@@ -15,11 +15,6 @@ import { CountUp, Ring, SlotBar } from "../ui/MiniCharts";
    follow-up reminders · quick actions · recent activity. Every number comes from the CRM records. */
 
 const tel = (phone) => `tel:${String(phone || "").replace(/[^\d+]/g, "")}`;
-const whatsapp = (phone) => {
-  let digits = String(phone || "").replace(/\D/g, "");
-  if (digits.length === 10) digits = `91${digits}`;
-  return `https://wa.me/${digits}`;
-};
 const clock = (value) => new Date(value).toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit", hour12: true });
 const shortDay = (value) => new Date(value).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 const initials = (name) =>
@@ -166,22 +161,34 @@ function ContactPicker({ mode, people, onClose }) {
       </label>
       {term && matches.length === 0 ? <p className="cd-muted">Nobody with a phone number matches.</p> : null}
       <ul className="cd-picker-list">
-        {matches.map((p) => (
-          <li key={`${p.kind}-${p.id}`}>
-            <a href={mode === "call" ? tel(p.phone) : whatsapp(p.phone)} target={mode === "call" ? undefined : "_blank"} rel="noreferrer">
-              <span className="cd-avatar" aria-hidden="true">
-                {initials(p.name)}
-              </span>
-              <span className="cd-result-text">
-                <strong>{p.name}</strong>
-                <small>
-                  {p.phone} · {p.kind}
-                </small>
-              </span>
-              <Icon name={mode === "call" ? "phone" : "chat"} />
-            </a>
-          </li>
-        ))}
+        {matches.map((p) => {
+          // Day 25: null when the number has no recognisable country code; that row is shown but not linked.
+          const href = mode === "call" ? tel(p.phone) : whatsappLink(p.phone);
+          return (
+            <li key={`${p.kind}-${p.id}`}>
+              <a
+                href={href || undefined}
+                target={mode === "call" || !href ? undefined : "_blank"}
+                rel="noreferrer"
+                aria-disabled={href ? undefined : "true"}
+                title={href ? undefined : "WhatsApp needs this number with + and its country code."}
+                style={href ? undefined : { opacity: 0.55, cursor: "not-allowed" }}
+              >
+                <span className="cd-avatar" aria-hidden="true">
+                  {initials(p.name)}
+                </span>
+                <span className="cd-result-text">
+                  <strong>{p.name}</strong>
+                  <small>
+                    {p.phone} · {p.kind}
+                    {href ? "" : " · no country code for WhatsApp"}
+                  </small>
+                </span>
+                <Icon name={mode === "call" ? "phone" : "chat"} />
+              </a>
+            </li>
+          );
+        })}
       </ul>
     </div>
   );

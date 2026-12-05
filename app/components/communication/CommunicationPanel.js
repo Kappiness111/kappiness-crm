@@ -4,7 +4,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Field from "../Field";
 import Icon from "../Icon";
 import { formatDateTime, parseDate, toInputValue, whatsappLink } from "../../lib/leads";
-import { normalizePhone } from "../../lib/phone";
 import {
   COMMUNICATION_CHANNELS,
   COMMUNICATION_TONE,
@@ -18,11 +17,6 @@ import {
 } from "../../lib/communicationApi";
 
 const NOTES_LIMIT = 1000;
-
-function waLink(phone) {
-  const normalized = normalizePhone(phone);
-  return normalized && normalized.startsWith("+") ? `https://wa.me/${normalized.slice(1)}` : whatsappLink(phone);
-}
 
 export function CommunicationBadge({ status }) {
   if (!status) return <span className="badge">No contact recorded</span>;
@@ -170,17 +164,23 @@ export default function CommunicationPanel({
             <a className="btn btn-sm" href={`tel:${String(phone).replace(/\s/g, "")}`}>
               <Icon name="phone" /> Call
             </a>
-            <a
-              className="btn btn-sm"
-              href={waLink(phone)}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={() => {
-                if (canRecord) setWhatsAppOpened(true);
-              }}
-            >
-              <Icon name="chat" /> Open WhatsApp
-            </a>
+            {whatsappLink(phone) ? (
+              <a
+                className="btn btn-sm"
+                href={whatsappLink(phone)}
+                target="_blank"
+                rel="noopener noreferrer"
+                onClick={() => {
+                  if (canRecord) setWhatsAppOpened(true);
+                }}
+              >
+                <Icon name="chat" /> Open WhatsApp
+              </a>
+            ) : (
+              <button type="button" className="btn btn-sm" disabled title="WhatsApp needs this number with + and its country code.">
+                <Icon name="chat" /> Open WhatsApp
+              </button>
+            )}
           </div>
         )}
       </div>
