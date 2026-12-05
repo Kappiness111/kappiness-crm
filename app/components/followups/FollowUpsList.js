@@ -2,11 +2,12 @@
 
 import { useMemo, useState } from "react";
 import Icon from "../Icon";
+import FollowUpBookingDialog from "./FollowUpBookingDialog";
 import FollowUpFilters, { EMPTY_FOLLOW_UP_FILTERS } from "./FollowUpFilters";
 import { CommunicationBadge, DueDate, FollowUpStatusCell, FollowUpTypeBadge } from "./FollowUpBadges";
 import useFollowUpRecords from "./useFollowUpRecords";
 import styles from "./followups.module.css";
-import { isAwaitingConfirmation, isClosedFollowUp, sortFollowUps, wantsReschedule } from "../../lib/followUpsApi";
+import { isAwaitingConfirmation, isClosedFollowUp, isHeldFollowUp, needsBooking, sortFollowUps, wantsReschedule } from "../../lib/followUpsApi";
 import { formatDate, formatTime } from "../../lib/leads";
 
 // Quick filters behind the counts line. Each one is a plain question about the row.
@@ -22,11 +23,14 @@ const QUICK = [
 /* Follow-ups (Type A = next session, Type B = contact client) from follow_ups_with_status.
    Due Today and Overdue come from due_state (clinic time). Overdue and "wants to reschedule" rows stand out.
    viewer: { isStaff }. psychologistId fixes the list to one psychologist (psychologist workspace, read-only).
+   Staff (active membership) can book an unbooked next-session follow-up straight from its row; it opens the same
+   FollowUpBookingDialog as the drawer (hold -> client confirmation -> booking), and the database checks again.
    initialFocusId opens a follow-up (its id, or the id of the recommendation it came from). */
 export default function FollowUpsList({ viewer, psychologistId = null, psychologistNames = {}, notify, onOpenClient, initialFocusId = null }) {
   const [filters, setFilters] = useState({ ...EMPTY_FOLLOW_UP_FILTERS });
   const [search, setSearch] = useState("");
   const [quick, setQuick] = useState("");
+  const [booking, setBooking] = useState(null); // follow-up row being booked from the list
   const serverFilters = useMemo(
     () => ({
       psychologistId: psychologistId || filters.psychologistId || null,
@@ -40,6 +44,7 @@ export default function FollowUpsList({ viewer, psychologistId = null, psycholog
   const records = useFollowUpRecords({ filters: serverFilters, viewer, psychologistNames, notify, onOpenClient });
   const { state, loading, open } = records;
   const showPsychologist = !psychologistId;
+  const canBook = Boolean(viewer && viewer.isStaff);
 
   const sorted = useMemo(() => sortFollowUps(records.rows), [records.rows]);
   const searched = useMemo(() => {
@@ -145,6 +150,11 @@ export default function FollowUpsList({ viewer, psychologistId = null, psycholog
                 <th scope="col">Due date</th>
                 <th scope="col">Status</th>
                 <th scope="col">Communication</th>
+                {canBook && (
+                  <th scope="col">
+                    <span className="sr-only">Booking</span>
+                  </th>
+                )}
               </tr>
             </thead>
             <tbody>
@@ -191,6 +201,24 @@ export default function FollowUpsList({ viewer, psychologistId = null, psycholog
                     <td>
                       <CommunicationBadge status={row.communication_status} />
                     </td>
+                    {canBook && (
+                      <td>
+                        {needsBooking(row) && (
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setBooking(row);
+                            }}
+                            onKeyDown={(event) => event.stopPropagation()}
+                            aria-label={`${isHeldFollowUp(row) ? "Record the client's answer for" : "Book follow-up for"} ${row.client_name || "client"}`}
+                          >
+                            <Icon name="calendar" /> {isHeldFollowUp(row) ? "Client answer" : "Book"}
+                          </button>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 );
               })}
@@ -200,6 +228,16 @@ export default function FollowUpsList({ viewer, psychologistId = null, psycholog
       )}
 
       {records.drawer}
+
+      {booking && (
+        <FollowUpBookingDialog
+          followUp={booking}
+          psychologistNames={psychologistNames}
+          notify={notify}
+          onClose={() => setBooking(null)}
+          onChanged={(saved) => records.handleChanged(saved)}
+        />
+      )}
     </section>
   );
 }

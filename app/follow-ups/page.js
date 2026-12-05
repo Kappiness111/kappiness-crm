@@ -7,6 +7,7 @@ import ReceptionContactList from "../components/followups/ReceptionContactList";
 import PageTabs from "../components/PageTabs";
 import PsychologistShell from "../components/psychologists/PsychologistShell";
 import Toast from "../components/Toast";
+import StaffAccessNotice from "../components/scheduling/StaffAccessNotice";
 import useStaffContext from "../components/scheduling/useStaffContext";
 
 function FollowUpsView() {
@@ -23,6 +24,7 @@ function FollowUpsView() {
 
   return (
     <PsychologistShell activeId="FollowUpSessions" crumbs={[{ label: "Follow-ups" }]}>
+      <StaffAccessNotice viewer={viewer} />
       <header className="page-head">
         <div>
           <h1>Follow-ups</h1>

@@ -5,6 +5,7 @@ import Dialog from "../components/Dialog";
 import Icon from "../components/Icon";
 import PsychologistShell from "../components/psychologists/PsychologistShell";
 import Toast from "../components/Toast";
+import StaffAccessNotice from "../components/scheduling/StaffAccessNotice";
 import useStaffContext from "../components/scheduling/useStaffContext";
 import { describeAppointmentError } from "../lib/appointmentsApi";
 import { createService, listServices, updateService, validateService } from "../lib/schedulingApi";
@@ -37,6 +38,7 @@ function ServicesView() {
 
   return (
     <PsychologistShell activeId="Settings" crumbs={[{ label: "Settings" }]}>
+      <StaffAccessNotice viewer={viewer} />
       <header className="page-head">
         <div>
           <h1>Settings</h1>

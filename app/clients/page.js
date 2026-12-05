@@ -5,14 +5,16 @@ import { Suspense } from "react";
 import ClientList from "../components/clients/ClientList";
 import PsychologistShell from "../components/psychologists/PsychologistShell";
 import Toast from "../components/Toast";
+import StaffAccessNotice from "../components/scheduling/StaffAccessNotice";
 import useStaffContext from "../components/scheduling/useStaffContext";
 
 function ClientsView() {
   const router = useRouter();
-  const { psychologistNames, toast } = useStaffContext();
+  const { viewer, psychologistNames, toast } = useStaffContext();
 
   return (
     <PsychologistShell activeId="Clients" crumbs={[{ label: "Clients" }]}>
+      <StaffAccessNotice viewer={viewer} />
       <header className="page-head">
         <div>
           <h1>Clients</h1>

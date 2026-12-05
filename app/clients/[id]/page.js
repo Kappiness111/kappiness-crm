@@ -5,6 +5,7 @@ import { Suspense } from "react";
 import ClientDetails from "../../components/clients/ClientDetails";
 import PsychologistShell from "../../components/psychologists/PsychologistShell";
 import Toast from "../../components/Toast";
+import StaffAccessNotice from "../../components/scheduling/StaffAccessNotice";
 import useStaffContext from "../../components/scheduling/useStaffContext";
 
 function ClientView() {
@@ -15,6 +16,7 @@ function ClientView() {
 
   return (
     <PsychologistShell activeId="Clients" crumbs={[{ label: "Clients", href: "/clients" }, { label: "Client profile" }]}>
+      <StaffAccessNotice viewer={viewer} />
       <ClientDetails
         key={id}
         clientId={id}

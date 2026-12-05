@@ -8,6 +8,7 @@ import PageTabs from "../components/PageTabs";
 import PsychologistShell from "../components/psychologists/PsychologistShell";
 import { APPOINTMENT_TABS } from "../lib/navigation";
 import Toast from "../components/Toast";
+import StaffAccessNotice from "../components/scheduling/StaffAccessNotice";
 import useStaffContext from "../components/scheduling/useStaffContext";
 
 function SessionsView() {
@@ -22,6 +23,7 @@ function SessionsView() {
 
   return (
     <PsychologistShell activeId="Appointments" crumbs={[{ label: "Appointments", href: "/?view=Appointments" }, { label: "Sessions" }]}>
+      <StaffAccessNotice viewer={viewer} />
       <PageTabs
         label="Appointments"
         activeId="Sessions"
