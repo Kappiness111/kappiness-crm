@@ -17,6 +17,7 @@ import {
 import ReasonDialog from "../ReasonDialog";
 import ClientEditDialog from "./ClientEditDialog";
 import ClientFollowUpHistory from "./ClientFollowUpHistory";
+import { HISTORY_STATES, historyAnchorId, recommendationBookingAction } from "../../lib/followUpHistory";
 import CommunicationPanel from "../communication/CommunicationPanel";
 import { formatDate, formatDateTime, formatTime } from "../../lib/leads";
 import { appointmentStatusLabel, sessionStatusLabel } from "../../lib/statusLabels";
@@ -48,6 +49,9 @@ export default function ClientDetails({ clientId, viewer, psychologists = [], on
   const [changes, setChanges] = useState([]);
   const [editOpen, setEditOpen] = useState(false);
   const [statusDialog, setStatusDialog] = useState(false);
+  // Which Open recommendations already have an open follow-up requirement: the raw report from ClientFollowUpHistory
+  // (checked against this client and reload before use: recRequirements below).
+  const [recRequirementsReport, setRecRequirements] = useState({ status: "loading", map: {} });
 
   const names = useMemo(() => {
     const map = {};
@@ -144,6 +148,21 @@ export default function ClientDetails({ clientId, viewer, psychologists = [], on
   const canBook =
     client.is_active && (viewer.isStaff || (viewer.ownPsychologist && String(client.primary_psychologist_id) === String(viewer.ownPsychologist.id)));
   const historyFor = (id) => history.filter((row) => row.appointment_id === id);
+
+  // Use the history's report only if it was made for this client and this reload; anything older counts as still
+  // loading, so a stale report can never enable a booking action (the history reports with an effect, one render late).
+  const recRequirements =
+    recRequirementsReport.clientId === String(client.id) && recRequirementsReport.reloadKey === reload
+      ? recRequirementsReport
+      : { status: "loading", map: {} };
+
+  // Take staff to the follow-up requirement in the history section (its Book / Client answer button lives there).
+  function goToRequirement(entry) {
+    const target = typeof document !== "undefined" ? document.getElementById(historyAnchorId(entry)) : null;
+    if (!target) return;
+    target.scrollIntoView({ behavior: "smooth", block: "center" });
+    target.focus({ preventScroll: true });
+  }
 
   // Same rules as public.client_directory: only Completed sessions count; the last appointment is the latest one that
   // has started and was not cancelled or moved; the next one is the earliest upcoming booking.
@@ -475,13 +494,38 @@ export default function ClientDetails({ clientId, viewer, psychologists = [], on
                       By {names[rec.psychologist_id] || "psychologist"} on {formatDate(rec.created_at)}
                       {rec.outcome ? ` · Outcome: ${rec.outcome}` : ""}
                     </small>
-                    {rec.status === "Open" && canBook && (
-                      <div>
-                        <button type="button" className="appt-btn dark" onClick={() => workflow.openBooking(client, rec)}>
-                          Schedule this follow-up
-                        </button>
-                      </div>
-                    )}
+                    {rec.status === "Open" && canBook && (() => {
+                      // Staff: if this recommendation already has an open follow-up requirement (for example reopened
+                      // after a missed appointment), book that requirement instead of a second, direct appointment.
+                      // Psychologists keep the direct booking they had (unchanged).
+                      const booking = viewer.isStaff ? recommendationBookingAction(rec.id, recRequirements) : { action: "direct", entry: null };
+                      if (booking.action === "requirement") {
+                        const label = (HISTORY_STATES[booking.entry.state] || { label: booking.entry.state }).label.toLowerCase();
+                        return (
+                          <div>
+                            <small className="block">
+                              This recommendation already has a follow-up requirement ({label}). Book it from the follow-up history so it is not
+                              booked twice.
+                            </small>
+                            <button type="button" className="appt-btn dark" onClick={() => goToRequirement(booking.entry)}>
+                              Go to follow-up requirement
+                            </button>
+                          </div>
+                        );
+                      }
+                      return (
+                        <div>
+                          <button
+                            type="button"
+                            className="appt-btn dark"
+                            onClick={() => workflow.openBooking(client, rec)}
+                            disabled={booking.action === "checking"}
+                          >
+                            {booking.action === "checking" ? "Checking follow-ups…" : "Schedule this follow-up"}
+                          </button>
+                        </div>
+                      );
+                    })()}
                   </li>
                 );
               })}
@@ -499,6 +543,7 @@ export default function ClientDetails({ clientId, viewer, psychologists = [], on
         notify={notify}
         reloadKey={reload}
         onChanged={refresh}
+        onRequirementsChange={setRecRequirements}
       />
 
       {viewer.isStaff && (

@@ -8,8 +8,11 @@ import {
   buildFollowUpHistory,
   deriveFollowUpHistory,
   entryKindLabel,
+  historyAnchorId,
   newFollowUpBlockedReason,
+  openRequirementsByRecommendation,
   originLabel,
+  recommendationBookingAction,
   rescheduleChain,
   schedulingOptions,
   summarizeHistory,
@@ -408,4 +411,71 @@ test("bug 6: only staff are told a record does not exist; others get neutral wor
   }
   assert.equal(entryKindLabel({ kind: "requirement", type: "Type B" }, {}), "Contact task");
   assert.equal(entryKindLabel({ kind: "requirement", type: "Type A" }, {}), "Follow-up requirement");
+});
+
+/* Milestone 2 part 1: after a miss the database reopens both the requirement and its recommendation. The
+   recommendations list must send staff to the requirement rather than book the recommendation directly beside it. */
+test("part 1: a requirement and its recommendation reopened after a miss -> staff go to the requirement", () => {
+  const entries = buildFollowUpHistory({
+    followUps: [fu("f1", { recommendation_id: "r1", appointment_id: null, status: "Upcoming" })],
+    recommendations: [rec("r1", { status: "Open", appointment_id: null })],
+    appointments: [appt("a1", "Missed", PAST, { recommendation_id: "r1" })],
+    sessions: [session("s1", "a1", "Missed")],
+    now,
+  });
+  assert.equal(entries.length, 1, "the reopened recommendation is shown once, under its requirement");
+  const map = openRequirementsByRecommendation(entries);
+  assert.deepEqual(Object.keys(map), ["r1"]);
+  assert.equal(map.r1.followUp.id, "f1");
+  assert.equal(map.r1.reopenedAfter, "Missed");
+  const action = recommendationBookingAction("r1", { status: "ready", map });
+  assert.equal(action.action, "requirement");
+  assert.equal(action.entry.key, "follow-up:f1");
+  assert.equal(historyAnchorId(action.entry), "follow-up-history-follow-up-f1");
+});
+
+test("part 1: held, scheduled and needs-review requirements also count; closed ones and Type B do not", () => {
+  const entries = buildFollowUpHistory({
+    followUps: [
+      fu("held", { recommendation_id: "r-held", status: "Tentative", proposed_starts_at: FUTURE }),
+      fu("booked", { recommendation_id: "r-booked", appointment_id: "a-b" }),
+      fu("done", { recommendation_id: "r-done", status: "Completed", closed_at: PAST }),
+      fu("none", { recommendation_id: "r-none", status: "No Follow-up Required", closed_at: PAST }),
+      fu("typeb", { recommendation_id: "r-b", follow_up_type: "Type B", status: "Contact Needed" }),
+      fu("unlinked", { recommendation_id: null }),
+    ],
+    recommendations: [rec("r-held"), rec("r-booked", { status: "Scheduled", appointment_id: "a-b" }), rec("r-done", { status: "Completed" }), rec("r-none"), rec("r-b"), rec("r-free")],
+    appointments: [appt("a-b", "Scheduled", FUTURE, { recommendation_id: "r-booked" })],
+    sessions: [],
+    now,
+  });
+  const map = openRequirementsByRecommendation(entries);
+  assert.deepEqual(Object.keys(map).sort(), ["r-booked", "r-held"]);
+  const ready = { status: "ready", map };
+  assert.equal(recommendationBookingAction("r-held", ready).action, "requirement");
+  for (const id of ["r-none", "r-b", "r-free"]) assert.equal(recommendationBookingAction(id, ready).action, "direct", id);
+});
+
+test("part 1: while the history loads nothing is booked directly; if it fails the old direct booking stays", () => {
+  assert.equal(recommendationBookingAction("r1", undefined).action, "checking");
+  assert.equal(recommendationBookingAction("r1", { status: "loading", map: {} }).action, "checking");
+  assert.equal(recommendationBookingAction("r1", { status: "error", map: {} }).action, "direct");
+  assert.equal(recommendationBookingAction("r1", { status: "ready", map: {} }).action, "direct");
+  assert.equal(openRequirementsByRecommendation(null).constructor, Object);
+  assert.deepEqual(openRequirementsByRecommendation(undefined), {});
+});
+
+test("part 1: anchor ids are stable and safe for any entry key", () => {
+  assert.equal(historyAnchorId({ key: "recommendation:r 1/x" }), "follow-up-history-recommendation-r-1-x");
+  assert.equal(historyAnchorId(null), "follow-up-history-");
+});
+
+test("part 1: ClientDetails only offers direct booking through the requirement check, and only staff are redirected", () => {
+  const details = readFileSync(new URL("../app/components/clients/ClientDetails.js", import.meta.url), "utf8");
+  assert.match(details, /viewer\.isStaff \? recommendationBookingAction\(rec\.id, recRequirements\)/);
+  assert.match(details, /onRequirementsChange=\{setRecRequirements\}/);
+  assert.match(details, /disabled=\{booking\.action === "checking"\}/);
+  const history = readFileSync(new URL("../app/components/clients/ClientFollowUpHistory.js", import.meta.url), "utf8");
+  assert.match(history, /id=\{historyAnchorId\(entry\)\}/);
+  assert.match(history, /openRequirementsByRecommendation\(entries\)/);
 });

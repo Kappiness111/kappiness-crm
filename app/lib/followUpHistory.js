@@ -407,6 +407,41 @@ export function originLabel(entry, formatDate = (value) => String(value)) {
   return entry.originReliable ? `From ${what}` : `Probably from ${what} (not confirmed)`;
 }
 
+/* Milestone 2 part 1: an open next-session requirement already linked to a recommendation must be booked through
+   that requirement (FollowUpBookingDialog), not by booking the recommendation directly beside it, which would leave
+   the requirement unbooked next to a second appointment. After a miss the database reopens both the requirement and
+   its recommendation, so this case is common. Returns { [recommendationId]: entry } (first open Type A requirement). */
+export function openRequirementsByRecommendation(entries) {
+  const map = {};
+  (entries || []).forEach((entry) => {
+    if (!entry || entry.kind !== "requirement" || entry.type !== "Type A" || !entry.followUp) return;
+    if (CLOSED_FOLLOW_UP.includes(entry.followUp.status) || !entry.followUp.recommendation_id) return;
+    const id = String(entry.followUp.recommendation_id);
+    if (!map[id]) map[id] = entry;
+  });
+  return map;
+}
+
+/* What the recommendations list offers staff for an Open recommendation.
+   lookup: { status: 'loading' | 'ready' | 'error', map } reported by the follow-up history.
+     'checking'     history not loaded yet: wait (no direct booking that could duplicate a requirement)
+     'requirement'  an open requirement exists: go to it (entry)
+     'direct'       none exists, or the history could not be loaded (unchanged behaviour)
+   This is the only place the duplicate is prevented. The database does NOT check for an existing open requirement:
+   book_appointment only requires the recommendation to be Open, so a direct booking made anyway (history load error,
+   another tab, a psychologist) is accepted and leaves the requirement unbooked beside the new appointment. */
+export function recommendationBookingAction(recommendationId, lookup) {
+  if (!lookup || lookup.status === "loading") return { action: "checking", entry: null };
+  if (lookup.status !== "ready") return { action: "direct", entry: null };
+  const entry = (lookup.map || {})[String(recommendationId)] || null;
+  return entry ? { action: "requirement", entry } : { action: "direct", entry: null };
+}
+
+// DOM id of a history entry, so other sections can take staff straight to it.
+export function historyAnchorId(entry) {
+  return `follow-up-history-${String((entry && entry.key) || "").replace(/[^A-Za-z0-9_-]/g, "-")}`;
+}
+
 /* Bug 1: the history is derived from the follow-up sources (fetched) and the profile's own appointment and session
    lists (passed in), so a change to either is reflected without fetching the follow-up sources again. */
 export function deriveFollowUpHistory(sources, appointments, sessions, now = new Date()) {

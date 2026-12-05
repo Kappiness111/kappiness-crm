@@ -9,7 +9,9 @@ import {
   HISTORY_STATES,
   deriveFollowUpHistory,
   entryKindLabel,
+  historyAnchorId,
   newFollowUpBlockedReason,
+  openRequirementsByRecommendation,
   originLabel,
   schedulingOptions,
   summarizeHistory,
@@ -31,8 +33,12 @@ function when(value) {
    (hold -> client confirmation -> confirm_follow_up_slot -> book_appointment). Staff only (active membership);
    the database checks every step again. Duplicates are avoided: an unbooked open requirement is booked instead of
    adding another, an Open recommendation gets its own requirement (one per recommendation, enforced by the
-   database), and a new requirement is offered only when no unbooked one exists. */
-export default function ClientFollowUpHistory({ client, appointments, sessions, viewer, names = {}, notify, reloadKey = 0, onChanged }) {
+   database), and a new requirement is offered only when no unbooked one exists.
+
+   onRequirementsChange({ status, map, clientId, reloadKey }) (optional): tells the recommendations list which recommendation already has
+   an open requirement (app/lib/followUpHistory.js openRequirementsByRecommendation), so it sends staff here instead
+   of booking that recommendation directly. Each entry has a DOM id (historyAnchorId) to jump to. */
+export default function ClientFollowUpHistory({ client, appointments, sessions, viewer, names = {}, notify, reloadKey = 0, onChanged, onRequirementsChange }) {
   // Follow-up sources (follow-ups, recommendations, lifecycle entries) are fetched here; appointments and sessions
   // come from the profile. The history is derived from both, so a change to the profile's lists shows at once
   // without fetching the sources again, and a follow-up change (reloadKey / reload) fetches them once.
@@ -62,6 +68,19 @@ export default function ClientFollowUpHistory({ client, appointments, sessions, 
   const entries = useMemo(() => deriveFollowUpHistory(state.sources, appointments, sessions), [state.sources, appointments, sessions]);
   const counts = useMemo(() => summarizeHistory(entries), [entries]);
   const options = useMemo(() => schedulingOptions(entries), [entries]);
+
+  // Report only data fetched for the current client and load: while sources from an earlier client or an earlier
+  // load are still shown (a reload or a client change in progress), report 'loading' so the recommendations list
+  // cannot offer a booking action based on them. clientId / reloadKey let the parent reject a report that is older
+  // than its own props (an effect runs one render after the props change).
+  const isCurrentLoad = state.key === loadKey;
+  useEffect(() => {
+    if (!onRequirementsChange) return;
+    const tag = { clientId: String(client.id), reloadKey };
+    if (!isCurrentLoad || state.status === "loading" || !state.sources) onRequirementsChange({ ...tag, status: "loading", map: {} });
+    else if (state.status === "error") onRequirementsChange({ ...tag, status: "error", map: {} });
+    else onRequirementsChange({ ...tag, status: "ready", map: openRequirementsByRecommendation(entries) });
+  }, [isCurrentLoad, client.id, reloadKey, state.status, state.sources, entries, onRequirementsChange]);
 
   async function openBooking(followUpId) {
     const row = await getFollowUp(followUpId);
@@ -166,7 +185,7 @@ export default function ClientFollowUpHistory({ client, appointments, sessions, 
                 const origin = originLabel(entry, formatDate);
                 const recText = entry.recommendation && entry.recommendation.recommendation;
                 return (
-                  <li key={entry.key} className="rec-item">
+                  <li key={entry.key} id={historyAnchorId(entry)} tabIndex={-1} className="rec-item">
                     <div className="rec-main">
                       <strong>{when(entry.date)}</strong>
                       <FollowUpTypeBadge type={entry.type} />
