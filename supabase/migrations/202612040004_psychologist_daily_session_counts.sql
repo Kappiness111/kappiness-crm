@@ -1,6 +1,5 @@
 -- Kappiness CRM: sessions handled per psychologist per day, split into new and follow-up sessions.
--- Owner: Sariga (psychologist dashboard). Review: Aavani (dashboard views), Aswathy (session definitions).
---
+-- Owner: Sariga (psychologist dashboard).
 -- WHY
 --   The clinic wants, for a chosen day, how many sessions each psychologist handled and how many of those were
 --   new sessions versus follow-up sessions. The screens can count this in the browser, but one shared definition in

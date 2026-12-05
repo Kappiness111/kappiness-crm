@@ -1,17 +1,7 @@
 -- Kappiness CRM: keep follow_ups in step with their booked appointment, and mark follow-up sessions.
--- Owner: Sariga (follow-up workflow). Review: Aswathy (shared scheduling functions are NOT modified).
+-- Owner: Sariga (follow-up workflow). 
 --
--- WHY
---   A follow-up that has been booked (follow_ups.appointment_id set by confirm_follow_up_slot) was never told what
---   happened to its appointment. cancel_appointment, reschedule_appointment and record_attendance update the
---   appointment, its session and its recommendation, but not follow_ups. So after a cancellation the follow-up
---   still read "Upcoming / Confirmed" and pointed at a dead appointment; after a reschedule it pointed at the old
---   (Rescheduled) appointment; after attendance it stayed open forever.
---   Separately, the strict definition agreed with Aswathy is: a follow-up session is a session with
---   session_type = 'Follow-up'. confirm_follow_up_slot already passes 'Follow-up' to book_appointment, but
---   book_appointment lets a caller pass another type with a recommendation, and nothing guaranteed the type for a
---   session linked to a follow-up afterwards.
---
+
 -- WHAT THIS ADDS (triggers only; book_appointment, cancel_appointment, reschedule_appointment,
 -- record_attendance, confirm_follow_up_slot and every other existing function are unchanged)
 --   appointments_sync_follow_ups   AFTER UPDATE OF status / AFTER INSERT on public.appointments.

@@ -1,6 +1,5 @@
 -- Kappiness CRM: blocking dates (leave, unavailable periods) is done by staff only.
--- Owner: Sariga (psychologist dashboard). Review: Aswathy (add_availability_block is shared and NOT modified),
--- Aavani (Availability & Leave screens).
+-- Owner: Sariga (psychologist dashboard).
 --
 -- WHY
 --   Agreed: date blocking happens only on the staff side. Today a psychologist can still block and free their own

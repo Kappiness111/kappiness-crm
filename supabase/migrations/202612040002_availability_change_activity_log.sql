@@ -1,6 +1,5 @@
 -- Kappiness CRM: record weekly availability changes in the activity log, so staff are notified.
--- Owner: Sariga (psychologist dashboard). Review: Aavani (availability screens), Aswathy (activity_log).
---
+-- Owner: Sariga (psychologist dashboard). 
 -- WHY
 --   A psychologist can add, edit or deactivate their own weekly working hours (psychologist_availability, RLS
 --   scoped to their own rows). Reception plans bookings on those hours but is never told when they change.
