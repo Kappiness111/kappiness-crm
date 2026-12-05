@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import Dialog from "../Dialog";
 import Icon from "../Icon";
 import StatusBadge from "../StatusBadge";
 import ReminderUpdateDialog from "../followups/ReminderUpdateDialog";
@@ -30,7 +31,7 @@ const initials = (name) =>
     .map((part) => part[0].toUpperCase())
     .join("");
 const digitsOf = (value) => String(value || "").replace(/\D/g, "");
-const firstNameOf = (name) => String(name || "").replace(/^(dr|mr|mrs|ms|prof).?s+/i, "").split(/s+/)[0] || "Psychologist";
+const firstNameOf = (name) => String(name || "").replace(/^(dr|mr|mrs|ms|prof)\.?\s+/i, "").split(/\s+/)[0] || "Psychologist";
 function ago(value, now) {
   const minutes = Math.max(0, Math.round((now - new Date(value)) / 60000));
   if (minutes < 1) return "just now";
@@ -143,47 +144,61 @@ function GlobalSearch({ leads, clients, appointments, onOpenLead, onOpenClient, 
   );
 }
 
-/* Pick a lead or client, then call or message them. */
+/* Pick a lead or client, then call or message them. Opens as a dialog so it is never cut off, on any screen. */
 function ContactPicker({ mode, people, onClose }) {
   const [query, setQuery] = useState("");
   const term = query.trim().toLowerCase();
   const digits = digitsOf(term);
+  const reachable = people.filter((p) => digitsOf(p.phone).length >= 6);
   const matches = term
-    ? people.filter((p) => p.phone && (p.name.toLowerCase().includes(term) || (digits.length >= 3 && digitsOf(p.phone).includes(digits)))).slice(0, 6)
-    : people.filter((p) => p.phone).slice(0, 5);
+    ? reachable.filter((p) => String(p.name || "").toLowerCase().includes(term) || (digits.length >= 3 && digitsOf(p.phone).includes(digits))).slice(0, 8)
+    : reachable.slice(0, 6);
+  const isCall = mode === "call";
   return (
-    <div className="cd-picker" role="dialog" aria-label={mode === "call" ? "Call a lead or client" : "Message a lead or client"}>
-      <div className="cd-picker-head">
-        <strong>{mode === "call" ? "Who do you want to call?" : "Who do you want to message?"}</strong>
-        <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
-          <Icon name="close" />
-        </button>
+    <Dialog
+      titleId="cd-picker-title"
+      title={isCall ? "Who do you want to call?" : "Who do you want to message?"}
+      subtitle={isCall ? "Tap a name to call from your phone." : "Tap a name to open WhatsApp with their number."}
+      size="sm"
+      onClose={onClose}
+    >
+      <div className="modal-body cd-picker">
+        <label className="cd-search is-small">
+          <Icon name="search" />
+          <span className="sr-only">Search by name or phone number</span>
+          <input autoFocus type="search" placeholder="Name or phone number" value={query} onChange={(e) => setQuery(e.target.value)} />
+        </label>
+        {matches.length === 0 ? (
+          <p className="cd-muted">{term ? "Nobody with a phone number matches." : "No leads or clients have a phone number yet."}</p>
+        ) : null}
+        <ul className="cd-picker-list">
+          {matches.map((p) => (
+            <li key={`${p.kind}-${p.id}`}>
+              <a
+                href={isCall ? tel(p.phone) : whatsapp(p.phone)}
+                target={isCall ? undefined : "_blank"}
+                rel={isCall ? undefined : "noopener noreferrer"}
+                onClick={() => setTimeout(onClose, 0)}
+              >
+                <span className="cd-avatar" aria-hidden="true">
+                  {initials(p.name)}
+                </span>
+                <span className="cd-result-text">
+                  <strong>{p.name}</strong>
+                  <small>
+                    {p.phone} · {p.kind}
+                  </small>
+                </span>
+                <span className="cd-picker-go">
+                  <Icon name={isCall ? "phone" : "chat"} />
+                  {isCall ? "Call" : "WhatsApp"}
+                </span>
+              </a>
+            </li>
+          ))}
+        </ul>
       </div>
-      <label className="cd-search is-small">
-        <Icon name="search" />
-        <span className="sr-only">Search</span>
-        <input autoFocus type="search" placeholder="Name or phone number" value={query} onChange={(e) => setQuery(e.target.value)} />
-      </label>
-      {term && matches.length === 0 ? <p className="cd-muted">Nobody with a phone number matches.</p> : null}
-      <ul className="cd-picker-list">
-        {matches.map((p) => (
-          <li key={`${p.kind}-${p.id}`}>
-            <a href={mode === "call" ? tel(p.phone) : whatsapp(p.phone)} target={mode === "call" ? undefined : "_blank"} rel="noreferrer">
-              <span className="cd-avatar" aria-hidden="true">
-                {initials(p.name)}
-              </span>
-              <span className="cd-result-text">
-                <strong>{p.name}</strong>
-                <small>
-                  {p.phone} · {p.kind}
-                </small>
-              </span>
-              <Icon name={mode === "call" ? "phone" : "chat"} />
-            </a>
-          </li>
-        ))}
-      </ul>
-    </div>
+    </Dialog>
   );
 }
 
@@ -326,8 +341,6 @@ export default function ClinicDashboard({
   const [reload, setReload] = useState(0);
   const [recording, setRecording] = useState(null);
   const [picker, setPicker] = useState(null); // "call" | "message"
-  const pickerRef = useRef(null);
-  useOutside(pickerRef, Boolean(picker), () => setPicker(null));
 
   useEffect(() => {
     if (!now) return undefined;
@@ -669,8 +682,8 @@ export default function ClinicDashboard({
         </Card>
 
         <Card icon="sparkle" title="Quick actions" className="cd-quick">
-          <div className="cd-actions" ref={pickerRef}>
-            <button type="button" className="cd-action" onClick={() => setPicker(picker === "call" ? null : "call")} aria-expanded={picker === "call"}>
+          <div className="cd-actions">
+            <button type="button" className="cd-action" onClick={() => setPicker("call")} aria-haspopup="dialog">
               <Icon name="phone" />
               Call lead
             </button>
@@ -680,7 +693,7 @@ export default function ClinicDashboard({
                 Book appointment
               </button>
             ) : null}
-            <button type="button" className="cd-action" onClick={() => setPicker(picker === "message" ? null : "message")} aria-expanded={picker === "message"}>
+            <button type="button" className="cd-action" onClick={() => setPicker("message")} aria-haspopup="dialog">
               <Icon name="chat" />
               Send message
             </button>
