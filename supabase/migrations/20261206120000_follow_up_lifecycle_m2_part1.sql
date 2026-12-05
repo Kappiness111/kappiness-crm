@@ -275,9 +275,14 @@ COMMENT ON FUNCTION public._sync_follow_ups_for_appointment(uuid) IS
 /* =====================================================================
    2. Self-check
    ===================================================================== */
+-- Trigger inventory = the verified production inventory (5 Dec 2026): Sariga's 202612040001 ran after
+-- 20261205120000, so appointments_sync_follow_ups calls Sariga's follow_ups_sync_from_appointment, not M1's
+-- function. Every trigger accepted beyond the Milestone 1 list is pinned to its table, function and the
+-- production body fingerprint; any other trigger, or any change to these, still fails.
 DO $$
 DECLARE
   v text;
+  r record;
 BEGIN
   IF position('kappiness-m2p1:missed-reopens-recommendation' IN
               (SELECT prosrc FROM pg_proc WHERE oid = 'public._sync_follow_ups_for_appointment(uuid)'::regprocedure)) = 0 THEN
@@ -285,14 +290,41 @@ BEGIN
   END IF;
   SELECT string_agg(t.tgname::text, ',' ORDER BY t.tgname) INTO v
   FROM pg_trigger AS t WHERE t.tgrelid = 'public.appointments'::regclass AND NOT t.tgisinternal;
-  IF v IS DISTINCT FROM 'appointments_before_write,appointments_cancel_pending_reminders,appointments_create_reminders,appointments_log_status,appointments_respect_follow_up_holds,appointments_sync_follow_ups,appointments_sync_follow_ups_replacement' THEN
+  IF v IS DISTINCT FROM 'appointments_before_write,appointments_cancel_pending_reminders,appointments_create_reminders,appointments_log_status,appointments_respect_follow_up_holds,appointments_sync_follow_ups,appointments_sync_follow_ups_insert,appointments_sync_follow_ups_replacement' THEN
     RAISE EXCEPTION 'Self-check: appointments triggers changed (%)', v;
+  END IF;
+  SELECT string_agg(t.tgname::text, ',' ORDER BY t.tgname) INTO v
+  FROM pg_trigger AS t WHERE t.tgrelid = 'public.sessions'::regclass AND NOT t.tgisinternal;
+  IF v IS DISTINCT FROM 'sessions_audit_session_type,sessions_force_follow_up_type,sessions_link_follow_ups,sessions_log_status,sessions_log_status_insert,sessions_sync_follow_ups_insert,sessions_sync_follow_ups_status' THEN
+    RAISE EXCEPTION 'Self-check: sessions triggers changed (%)', v;
   END IF;
   IF EXISTS (SELECT 1 FROM pg_trigger AS t WHERE t.tgrelid IN ('public.follow_ups'::regclass,
                'public.follow_up_recommendations'::regclass, 'public.session_follow_up_decisions'::regclass)
-             AND NOT t.tgisinternal) THEN
-    RAISE EXCEPTION 'Self-check: no trigger may exist on follow_ups, follow_up_recommendations or session_follow_up_decisions.';
+             AND NOT t.tgisinternal
+             AND (t.tgrelid, t.tgname::text) NOT IN (('public.follow_ups'::regclass, 'follow_ups_mark_session_type'),
+               ('public.session_follow_up_decisions'::regclass, 'session_follow_up_decisions_clear_reason'))) THEN
+    RAISE EXCEPTION 'Self-check: unexpected trigger on follow_ups, follow_up_recommendations or session_follow_up_decisions.';
   END IF;
+  -- sessions_sync_follow_ups_status is pinned too: on production it is the trigger that runs the missed step
+  -- (record_attendance sets the session Missed after the appointment), because appointments_sync_follow_ups no
+  -- longer calls the Milestone 1 function.
+  FOR r IN SELECT * FROM (VALUES
+    ('public.appointments',                'appointments_sync_follow_ups',             'follow_ups_sync_from_appointment',         '22f12bbe8296d4f15f70a893748667de'),
+    ('public.appointments',                'appointments_sync_follow_ups_insert',      'follow_ups_sync_from_appointment',         '22f12bbe8296d4f15f70a893748667de'),
+    ('public.appointments',                'appointments_sync_follow_ups_replacement', 'follow_ups_lifecycle_trigger',             '4413cdff85328a6c0ed0063311a8299c'),
+    ('public.sessions',                    'sessions_sync_follow_ups_status',          'follow_ups_lifecycle_trigger',             '4413cdff85328a6c0ed0063311a8299c'),
+    ('public.sessions',                    'sessions_force_follow_up_type',            'sessions_force_follow_up_type',            '7b40ef88ff874debdb311a5b6a9f9058'),
+    ('public.sessions',                    'sessions_link_follow_ups',                 'sessions_link_follow_ups',                 '43ecf4aefa76a6bd594d80ed3cbd436d'),
+    ('public.follow_ups',                 'follow_ups_mark_session_type',             'follow_ups_mark_session_type',             'ba1bb4c02ad7ba3651b3760495282048'),
+    ('public.session_follow_up_decisions', 'session_follow_up_decisions_clear_reason', 'session_follow_up_decisions_clear_reason', '0156b31d782ba19f93015f0e8c4ef08d')
+  ) AS x(tbl, tg, fn, md5) LOOP
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger AS t JOIN pg_proc AS p ON p.oid = t.tgfoid
+                   WHERE t.tgrelid = r.tbl::regclass AND t.tgname = r.tg AND NOT t.tgisinternal
+                     AND p.pronamespace = 'public'::regnamespace AND p.proname = r.fn
+                     AND md5(replace(p.prosrc, E'\r', '')) = r.md5) THEN
+      RAISE EXCEPTION 'Self-check: trigger % on % is missing or no longer calls public.% (md5 %).', r.tg, r.tbl, r.fn, r.md5;
+    END IF;
+  END LOOP;
   IF has_function_privilege('authenticated', 'public._sync_follow_ups_for_appointment(uuid)', 'EXECUTE')
      OR has_function_privilege('anon', 'public._sync_follow_ups_for_appointment(uuid)', 'EXECUTE') THEN
     RAISE EXCEPTION 'Self-check: the sync function must not be executable through the API.';

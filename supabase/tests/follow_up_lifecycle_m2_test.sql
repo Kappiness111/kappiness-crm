@@ -162,19 +162,41 @@ BEGIN
   END IF;
   SELECT string_agg(t.tgname::text, ',' ORDER BY t.tgname) INTO v
   FROM pg_trigger AS t WHERE t.tgrelid = 'public.appointments'::regclass AND NOT t.tgisinternal;
-  IF v IS DISTINCT FROM 'appointments_before_write,appointments_cancel_pending_reminders,appointments_create_reminders,appointments_log_status,appointments_respect_follow_up_holds,appointments_sync_follow_ups,appointments_sync_follow_ups_replacement' THEN
+  -- Verified production trigger inventory (5 Dec 2026; Sariga's 202612040001 applied after 20261205120000).
+  IF v IS DISTINCT FROM 'appointments_before_write,appointments_cancel_pending_reminders,appointments_create_reminders,appointments_log_status,appointments_respect_follow_up_holds,appointments_sync_follow_ups,appointments_sync_follow_ups_insert,appointments_sync_follow_ups_replacement' THEN
     RAISE EXCEPTION 'FAIL U0: appointments triggers are %', v;
   END IF;
   SELECT string_agg(t.tgname::text, ',' ORDER BY t.tgname) INTO v
   FROM pg_trigger AS t WHERE t.tgrelid = 'public.sessions'::regclass AND NOT t.tgisinternal;
-  IF v IS DISTINCT FROM 'sessions_audit_session_type,sessions_log_status,sessions_log_status_insert,sessions_sync_follow_ups_insert,sessions_sync_follow_ups_status' THEN
+  IF v IS DISTINCT FROM 'sessions_audit_session_type,sessions_force_follow_up_type,sessions_link_follow_ups,sessions_log_status,sessions_log_status_insert,sessions_sync_follow_ups_insert,sessions_sync_follow_ups_status' THEN
     RAISE EXCEPTION 'FAIL U0: sessions triggers are %', v;
   END IF;
   IF EXISTS (SELECT 1 FROM pg_trigger AS t WHERE t.tgrelid IN ('public.follow_ups'::regclass,
                'public.follow_up_recommendations'::regclass, 'public.session_follow_up_decisions'::regclass)
-             AND NOT t.tgisinternal) THEN
-    RAISE EXCEPTION 'FAIL U0: no trigger may exist on follow_ups, follow_up_recommendations or session_follow_up_decisions';
+             AND NOT t.tgisinternal
+             AND (t.tgrelid, t.tgname::text) NOT IN (('public.follow_ups'::regclass, 'follow_ups_mark_session_type'),
+               ('public.session_follow_up_decisions'::regclass, 'session_follow_up_decisions_clear_reason'))) THEN
+    RAISE EXCEPTION 'FAIL U0: unexpected trigger on follow_ups, follow_up_recommendations or session_follow_up_decisions';
   END IF;
+  -- Each accepted extra trigger, and the trigger that runs the missed step on production, is pinned to its table,
+  -- function and production body fingerprint.
+  FOR r IN SELECT * FROM (VALUES
+    ('public.appointments',                'appointments_sync_follow_ups',             'follow_ups_sync_from_appointment',         '22f12bbe8296d4f15f70a893748667de'),
+    ('public.appointments',                'appointments_sync_follow_ups_insert',      'follow_ups_sync_from_appointment',         '22f12bbe8296d4f15f70a893748667de'),
+    ('public.appointments',                'appointments_sync_follow_ups_replacement', 'follow_ups_lifecycle_trigger',             '4413cdff85328a6c0ed0063311a8299c'),
+    ('public.sessions',                    'sessions_sync_follow_ups_status',          'follow_ups_lifecycle_trigger',             '4413cdff85328a6c0ed0063311a8299c'),
+    ('public.sessions',                    'sessions_force_follow_up_type',            'sessions_force_follow_up_type',            '7b40ef88ff874debdb311a5b6a9f9058'),
+    ('public.sessions',                    'sessions_link_follow_ups',                 'sessions_link_follow_ups',                 '43ecf4aefa76a6bd594d80ed3cbd436d'),
+    ('public.follow_ups',                  'follow_ups_mark_session_type',             'follow_ups_mark_session_type',             'ba1bb4c02ad7ba3651b3760495282048'),
+    ('public.session_follow_up_decisions', 'session_follow_up_decisions_clear_reason', 'session_follow_up_decisions_clear_reason', '0156b31d782ba19f93015f0e8c4ef08d')
+  ) AS x(tbl, tg, fn, md5) LOOP
+    IF NOT EXISTS (SELECT 1 FROM pg_trigger AS t JOIN pg_proc AS p ON p.oid = t.tgfoid
+                   WHERE t.tgrelid = r.tbl::regclass AND t.tgname = r.tg AND NOT t.tgisinternal
+                     AND p.pronamespace = 'public'::regnamespace AND p.proname = r.fn
+                     AND md5(replace(p.prosrc, E'\r', '')) = r.md5) THEN
+      RAISE EXCEPTION 'FAIL U0: trigger % on % is missing or no longer calls public.% (md5 %)', r.tg, r.tbl, r.fn, r.md5;
+    END IF;
+  END LOOP;
   IF has_function_privilege('authenticated', 'public._sync_follow_ups_for_appointment(uuid)', 'EXECUTE')
      OR has_function_privilege('anon', 'public._sync_follow_ups_for_appointment(uuid)', 'EXECUTE') THEN
     RAISE EXCEPTION 'FAIL U0: sync callable through the API';
@@ -326,11 +348,12 @@ BEGIN
         IS DISTINCT FROM '00000000-0000-4000-a0e2-0000000000a1'::uuid THEN
     RAISE EXCEPTION 'FAIL U1: reopen not logged once with the previous appointment and the actor';
   END IF;
-  -- Milestone 1 behaviour of the requirement is unchanged.
+  -- The requirement follows the production appointment trigger (Sariga's follow_ups_sync_from_appointment, confirmed
+  -- 5 Dec 2026): a missed appointment sets the follow-up to Contact Needed with its links and slot cleared.
   f := pg_temp.fu(v_fu);
-  IF f.status <> 'Upcoming' OR f.appointment_id IS NOT NULL OR f.session_id IS NOT NULL OR f.confirmation_status <> 'Not Requested'
+  IF f.status <> 'Contact Needed' OR f.appointment_id IS NOT NULL OR f.session_id IS NOT NULL OR f.confirmation_status <> 'Not Requested'
      OR f.recommendation_id IS DISTINCT FROM pg_temp.rec_id(1) THEN
-    RAISE EXCEPTION 'FAIL U1: requirement not reopened as in Milestone 1';
+    RAISE EXCEPTION 'FAIL U1: requirement not set to Contact Needed (status %)', f.status;
   END IF;
   IF EXISTS (SELECT 1 FROM public.follow_ups WHERE client_id = pg_temp.id('c01') AND id <> v_fu) THEN
     RAISE EXCEPTION 'FAIL U1: an extra follow-up (Type B or duplicate) was created';
@@ -529,19 +552,23 @@ DECLARE
   v_fu uuid;
   v_a uuid;
   b public.appointments;
-  v_conf text;
 BEGIN
   PERFORM pg_temp.as_user('00000000-0000-4000-a0e2-0000000000a1');
   v_fu := pg_temp.book_fu(pg_temp.id('c05'), pg_temp.rec_id(5), 3, 17);
   f := pg_temp.fu(v_fu);
   v_a := f.appointment_id;
-  v_conf := f.confirmation_status;
   b := public.reschedule_appointment(v_a, pg_temp.slot(5, 17), NULL, 'Moved');
   rc := pg_temp.rec(pg_temp.rec_id(5));
   f := pg_temp.fu(v_fu);
+  -- Production appointment trigger (Sariga's, confirmed 5 Dec 2026): the moved follow-up awaits the client's
+  -- confirmation of the replacement, and becomes Confirmed when the replacement is confirmed.
   IF rc.status <> 'Scheduled' OR rc.appointment_id IS DISTINCT FROM b.id OR f.appointment_id IS DISTINCT FROM b.id
-     OR f.confirmation_status IS DISTINCT FROM v_conf OR pg_temp.reopen_logs(pg_temp.rec_id(5)) <> 0 THEN
+     OR f.confirmation_status IS DISTINCT FROM 'Awaiting Client' OR pg_temp.reopen_logs(pg_temp.rec_id(5)) <> 0 THEN
     RAISE EXCEPTION 'FAIL U6: reschedule changed (rec %, follow-up appointment %, confirmation %)', rc.status, f.appointment_id, f.confirmation_status;
+  END IF;
+  PERFORM public.confirm_appointment(b.id);
+  IF (pg_temp.fu(v_fu)).confirmation_status IS DISTINCT FROM 'Confirmed' THEN
+    RAISE EXCEPTION 'FAIL U6: confirming the replacement did not confirm the follow-up (%)', (pg_temp.fu(v_fu)).confirmation_status;
   END IF;
   PERFORM pg_temp.backdate(b.id, 3);
   PERFORM public.record_attendance(b.id, false, NULL);
@@ -551,7 +578,7 @@ BEGIN
      OR (SELECT recommendation_id FROM public.appointments WHERE id = v_a) IS DISTINCT FROM pg_temp.rec_id(5) THEN
     RAISE EXCEPTION 'FAIL U6: miss after reschedule not handled (%)', rc.status;
   END IF;
-  RAISE NOTICE 'PASS U6: reschedule keeps confirmation and moves the recommendation; a later miss reopens it';
+  RAISE NOTICE 'PASS U6: reschedule moves the recommendation, follow-up Awaiting Client then Confirmed; a later miss reopens it';
 END
 $$;
 
