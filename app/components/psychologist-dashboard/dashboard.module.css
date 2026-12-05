@@ -76,6 +76,9 @@
 .cardTags { display: flex; flex-wrap: wrap; gap: 3px; margin-top: 2px; }
 .tag { display: inline-flex; align-items: center; height: 16px; padding: 0 6px; border-radius: 8px; font-size: 10px; font-weight: 600; background: var(--surface); color: var(--text-2); }
 .typeFollow { background: var(--warning-bg); box-shadow: inset 3px 0 0 var(--warning-dot); }
+/* Assigned follow-up with a proposed time, not booked yet (item 9): dashed outline so it never reads as a booking. */
+.typeHold { background: var(--surface); box-shadow: inset 3px 0 0 var(--warning-dot); outline: 1.5px dashed var(--warning-dot); outline-offset: -1.5px; }
+.swHold { background: var(--surface); box-shadow: inset 3px 0 0 var(--warning-dot); outline: 1.5px dashed var(--warning-dot); outline-offset: -1.5px; }
 .statusConfirmed .cardName { font-weight: 650; }
 .statusCompleted { background: var(--success-bg); box-shadow: inset 3px 0 0 var(--success-dot); }
 .statusCancelled { background: var(--neutral-bg); box-shadow: inset 3px 0 0 var(--neutral-dot); color: var(--text-3); }
@@ -96,6 +99,7 @@
 .monthToday .monthNum { background: var(--brand); color: var(--brand-contrast); }
 .chip { display: block; padding: 1px 6px; border-radius: 3px; font-size: 11px; font-weight: 550; background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--brand); color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chipFollow { background: var(--warning-bg); box-shadow: inset 2px 0 0 var(--warning-dot); }
+.chipHold { background: var(--surface); outline: 1px dashed var(--warning-dot); outline-offset: -1px; }
 .chipCompleted { background: var(--success-bg); box-shadow: inset 2px 0 0 var(--success-dot); }
 .chipCancelled { background: var(--neutral-bg); box-shadow: inset 2px 0 0 var(--neutral-dot); color: var(--text-3); text-decoration: line-through; }
 .chipMissed { background: var(--surface); border: 1px dashed var(--danger-dot); }

@@ -1,7 +1,7 @@
 "use client";
 
 import Glyph from "./Glyph";
-import { formatLongDate, formatRangeTitle } from "../../lib/calendar";
+import { dateKey, formatLongDate, formatRangeTitle } from "../../lib/calendar";
 import styles from "./dashboard.module.css";
 
 const VIEWS = [
@@ -10,7 +10,7 @@ const VIEWS = [
   { value: "month", label: "Month" },
 ];
 
-export default function CalendarHeader({ view, anchor, selected, today, narrow, onView, onPrev, onNext, onToday }) {
+export default function CalendarHeader({ view, anchor, selected, today, narrow, onView, onPrev, onNext, onToday, onPickDate }) {
   const views = narrow ? VIEWS.filter((item) => item.value !== "week") : VIEWS;
   const noun = view === "month" ? "month" : view === "week" ? "week" : "day";
 
@@ -36,6 +36,17 @@ export default function CalendarHeader({ view, anchor, selected, today, narrow, 
         <button className={styles.iconBtn} onClick={onNext} aria-label={`Next ${noun}`}>
           <Glyph name="chevronRight" />
         </button>
+        {onPickDate ? (
+          <input
+            type="date"
+            className={styles.btn}
+            aria-label="Go to date"
+            value={dateKey(view === "day" ? anchor : selected)}
+            onChange={(event) => {
+              if (event.target.value) onPickDate(new Date(`${event.target.value}T00:00`));
+            }}
+          />
+        ) : null}
       </div>
 
       <div className={styles.segmented} role="group" aria-label="Calendar view">

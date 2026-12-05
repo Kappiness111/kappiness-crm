@@ -43,9 +43,9 @@ function dayBounds(date) {
   return { start, end: new Date(start.getFullYear(), start.getMonth(), start.getDate() + 1) };
 }
 
-// 12-hour clinic style: "11 AM", "7:30 PM".
+// 24-hour clock: "11:00", "19:30".
 function clock(date) {
-  return date.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).replace(":00", "");
+  return `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
 }
 
 function toMinutes(value) {
@@ -169,12 +169,7 @@ export function monthOverview(psychologists, monthAnchor, data) {
   return days;
 }
 
-// "11:00–11:50 AM", or "11:30 AM–12:20 PM" when the period changes.
+// 24-hour range: "11:00–11:50", "13:30–14:20".
 export function formatSlotTime(start, end) {
-  const t = (d) => d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
-  const a = t(start);
-  const b = t(end);
-  const [aTime, aPeriod] = a.split(" ");
-  const [, bPeriod] = b.split(" ");
-  return aPeriod && aPeriod === bPeriod ? `${aTime}–${b}` : `${a}–${b}`;
+  return `${clock(start)}–${clock(end)}`;
 }

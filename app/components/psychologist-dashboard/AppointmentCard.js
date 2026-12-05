@@ -14,11 +14,13 @@ const STATUS_CLASS = {
 /* One appointment. `position` places it inside the time grid; without it the card sits in a list.
    Type and status are always written out as well as coloured, so colour is never the only signal. */
 export default function AppointmentCard({ appointment, position, onSelect }) {
-  const isFollowUp = appointment.type === "follow_up";
+  const isHold = appointment.type === "follow_up_hold";
+  const isFollowUp = appointment.type === "follow_up" || isHold;
   const showStatus = appointment.status !== "scheduled";
+  const statusText = isHold ? appointment.holdLabel : STATUS_META[appointment.status].label;
   const classes = [
     styles.card,
-    isFollowUp ? styles.typeFollow : "",
+    isHold ? styles.typeHold : isFollowUp ? styles.typeFollow : "",
     STATUS_CLASS[appointment.status] || "",
     position ? "" : styles.cardStatic,
   ].join(" ");
@@ -36,7 +38,7 @@ export default function AppointmentCard({ appointment, position, onSelect }) {
 
   const label = `${appointment.clientName}, ${formatClock(appointment.start)} to ${formatClock(appointment.end)}, ${
     TYPE_META[appointment.type].label
-  }, ${STATUS_META[appointment.status].label}`;
+  }, ${statusText}`;
 
   return (
     <button type="button" className={classes} style={style} onClick={() => onSelect(appointment)} aria-label={label}>
@@ -46,8 +48,8 @@ export default function AppointmentCard({ appointment, position, onSelect }) {
       <span className={styles.cardName}>{appointment.clientName}</span>
       {(isFollowUp || showStatus) && (!position || position.height >= 62) ? (
         <span className={styles.cardTags}>
-          {isFollowUp ? <span className={styles.tag}>Follow-up</span> : null}
-          {showStatus ? <span className={styles.tag}>{STATUS_META[appointment.status].label}</span> : null}
+          {isFollowUp ? <span className={styles.tag}>{isHold ? "Follow-up · not booked" : "Follow-up"}</span> : null}
+          {showStatus ? <span className={styles.tag}>{statusText}</span> : null}
         </span>
       ) : null}
     </button>

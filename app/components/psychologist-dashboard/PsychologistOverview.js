@@ -8,7 +8,8 @@ import { Badge, FollowUpStateBadge } from "../ui/StatusBadges";
 import { ACTIVE_APPOINTMENT_STATUSES, describeAppointmentError, isMissingBackend, listAppointments } from "../../lib/appointmentsApi";
 import { periodsFor, slotsForDay } from "../../lib/appointmentSlots";
 import { listClients } from "../../lib/clientsApi";
-import { getGreeting, formatDate, formatTime } from "../../lib/leads";
+import { getGreeting, formatDate } from "../../lib/leads";
+import { formatClock } from "../../lib/calendar";
 import { listAvailability } from "../../lib/psychologistsApi";
 import { listBlocks, listServices } from "../../lib/schedulingApi";
 import { listRecommendations, recommendationState } from "../../lib/sessionsApi";
@@ -309,7 +310,7 @@ export default function PsychologistOverview({ psychologistId, name, now, onNavi
                     {stats.needsUpdate.slice(0, 4).map((item) => (
                       <li key={item.id}>
                         <span>
-                          {item.client_name}&apos;s session on {formatDate(item.starts_at)} at {formatTime(item.starts_at)} has started. Mark it as completed or missed.
+                          {item.client_name}&apos;s session on {formatDate(item.starts_at)} at {formatClock(item.starts_at)} has started. Mark it as completed or missed.
                         </span>
                         <button type="button" className="appt-btn" onClick={() => onOpenAppointment(item)}>
                           Update session
@@ -347,8 +348,8 @@ export default function PsychologistOverview({ psychologistId, name, now, onNavi
                   return (
                     <AgendaRow
                       key={item.id}
-                      time={formatTime(item.starts_at)}
-                      timeSub={`to ${formatTime(item.ends_at)}`}
+                      time={formatClock(item.starts_at)}
+                      timeSub={`to ${formatClock(item.ends_at)}`}
                       title={item.client_name}
                       onTitle={() => onOpenClient(item.client_id)}
                       titleHint="View client profile"
@@ -384,7 +385,7 @@ export default function PsychologistOverview({ psychologistId, name, now, onNavi
                   <AgendaRow
                     key={item.id}
                     time={new Date(item.starts_at).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })}
-                    timeSub={formatTime(item.starts_at)}
+                    timeSub={formatClock(item.starts_at)}
                     title={item.client_name}
                     onTitle={() => onOpenClient(item.client_id)}
                     titleHint="View client profile"

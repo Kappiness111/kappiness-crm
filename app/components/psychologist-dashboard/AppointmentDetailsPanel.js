@@ -3,7 +3,6 @@
 import { useState } from "react";
 import Icon from "../Icon";
 import ModalShell from "../ModalShell";
-import FollowUpRecommendationForm from "./FollowUpRecommendationForm";
 import { OPEN_STATUSES, STATUS_META, TYPE_META, formatClock, formatLongDate } from "../../lib/calendar";
 
 const STATUS_TONE = {
@@ -16,10 +15,11 @@ const STATUS_TONE = {
 };
 
 /* Side drawer for one appointment in the psychologist workspace.
-   Attendance can be recorded once the start time has passed; a follow-up can be recommended after a completed
-   session. The database enforces the same rules. */
-export default function AppointmentDetailsPanel({ appointment, now = new Date(), busy, onClose, onStatus, onRecommend, onOpenClient, onReschedule }) {
-  const [form, setForm] = useState(null); // null | "recommend" | "cancel"
+   Attendance can be recorded once the start time has passed. Follow-ups are created and managed only in the
+   Follow-ups section: after a completed session this drawer links there (onOpenFollowUps). The database enforces
+   the same rules. */
+export default function AppointmentDetailsPanel({ appointment, now = new Date(), busy, onClose, onStatus, onOpenFollowUps, onOpenClient, onReschedule }) {
+  const [form, setForm] = useState(null); // null | "cancel"
   const [reason, setReason] = useState("");
   const [reasonError, setReasonError] = useState("");
   const isOpen = OPEN_STATUSES.includes(appointment.status);
@@ -80,10 +80,6 @@ export default function AppointmentDetailsPanel({ appointment, now = new Date(),
           <p className="subtle-text">Once the appointment has started, you can mark the session as completed or missed here.</p>
         )}
 
-        {form === "recommend" && (
-          <FollowUpRecommendationForm appointment={appointment} onSubmit={onRecommend} onCancel={() => setForm(null)} />
-        )}
-
         {form === "cancel" && (
           <form className="lost-prompt" onSubmit={submitCancel} noValidate style={{ display: "flex", flexDirection: "column", gap: 10 }}>
             <strong>Cancel this appointment</strong>
@@ -109,9 +105,9 @@ export default function AppointmentDetailsPanel({ appointment, now = new Date(),
             View client profile
           </button>
         )}
-        {appointment.status === "completed" && form === null && (
-          <button type="button" className="btn" onClick={() => setForm("recommend")}>
-            Recommend a follow-up
+        {appointment.status === "completed" && form === null && onOpenFollowUps && (
+          <button type="button" className="btn" onClick={() => onOpenFollowUps({ appointmentId: appointment.id })}>
+            Follow-up: open Follow-ups
           </button>
         )}
         {isOpen && form === null && (

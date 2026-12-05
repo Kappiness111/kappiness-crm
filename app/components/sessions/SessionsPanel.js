@@ -5,14 +5,12 @@ import Dialog from "../Dialog";
 import Icon from "../Icon";
 import { StatusPill } from "../AppointmentTable";
 import { sessionStatusLabel } from "../../lib/statusLabels";
-import FollowUpRecommendationForm from "../psychologist-dashboard/FollowUpRecommendationForm";
 import useAppointmentWorkflow from "../scheduling/useAppointmentWorkflow";
 import { describeAppointmentError } from "../../lib/appointmentsApi";
 import { formatDate, formatTime } from "../../lib/leads";
 import {
   SESSION_STATUSES,
   SESSION_TYPES,
-  createRecommendation,
   listSessionNotes,
   listSessions,
   updateSession,
@@ -28,7 +26,8 @@ const RANGES = [
 /* Session management. A session is what actually happened for an appointment: its status follows attendance
    (recorded after the start time), and the psychologist adds the type, an outcome summary and clinical notes.
    viewer: { isStaff, isAdmin, ownPsychologist }. psychologistId limits the list (psychologist workspace). */
-export default function SessionsPanel({ viewer, psychologistId = null, psychologistNames = {}, notify, onOpenClient }) {
+// Follow-ups are created and managed only in the Follow-ups section; onOpenFollowUps({ sessionId }) opens it.
+export default function SessionsPanel({ viewer, psychologistId = null, psychologistNames = {}, notify, onOpenClient, onOpenFollowUps = null }) {
   const [rows, setRows] = useState([]);
   const [notes, setNotes] = useState({});
   const [state, setState] = useState({ status: "loading", message: "" });
@@ -37,7 +36,6 @@ export default function SessionsPanel({ viewer, psychologistId = null, psycholog
   const [psychologistFilter, setPsychologistFilter] = useState("all");
   const [reload, setReload] = useState(0);
   const [editing, setEditing] = useState(null); // session
-  const [recommending, setRecommending] = useState(null); // session
 
   const ownId = viewer.ownPsychologist ? viewer.ownPsychologist.id : null;
   const workflow = useAppointmentWorkflow({ viewer, onChanged: () => setReload((value) => value + 1), notify });
@@ -207,9 +205,9 @@ export default function SessionsPanel({ viewer, psychologistId = null, psycholog
                             </button>
                           </>
                         )}
-                        {isOwn(session) && session.status === "Completed" && (
-                          <button type="button" className="appt-btn" onClick={() => setRecommending(session)}>
-                            Recommend a follow-up
+                        {isOwn(session) && session.status === "Completed" && onOpenFollowUps && (
+                          <button type="button" className="appt-btn" onClick={() => onOpenFollowUps({ sessionId: session.id })}>
+                            Follow-up in Follow-ups
                           </button>
                         )}
                         {canEdit(session) && (
@@ -239,33 +237,6 @@ export default function SessionsPanel({ viewer, psychologistId = null, psycholog
             setReload((value) => value + 1);
           }}
         />
-      )}
-
-      {recommending && (
-        <Dialog titleId="recommend-title" title="Recommend a follow-up" subtitle={`${recommending.client_name}, session on ${formatDate(recommending.starts_at)}`} onClose={() => setRecommending(null)}>
-          <div className="modal-body">
-            <FollowUpRecommendationForm
-              appointment={{ id: recommending.appointment_id, clientName: recommending.client_name }}
-              onCancel={() => setRecommending(null)}
-              onSubmit={async (values) => {
-                try {
-                  await createRecommendation({
-                    sessionId: recommending.id,
-                    recommendation: values.notes,
-                    date: values.date,
-                    time: values.time,
-                    priority: values.priority,
-                  });
-                  notify("Follow-up recommended. The clinic team will arrange the booking with the client.");
-                  setRecommending(null);
-                  return { ok: true };
-                } catch (error) {
-                  return { ok: false, message: describeAppointmentError(error, "Could not save the recommendation.") };
-                }
-              }}
-            />
-          </div>
-        </Dialog>
       )}
 
       {workflow.dialogs}
