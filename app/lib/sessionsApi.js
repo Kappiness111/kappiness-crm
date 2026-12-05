@@ -9,6 +9,18 @@ export const SESSION_TYPES = ["Initial", "Regular", "Follow-up", "Assessment"];
 export const RECOMMENDATION_STATUSES = ["Open", "Scheduled", "Completed", "Dismissed"];
 export const RECOMMENDATION_PRIORITIES = ["Normal", "High", "Urgent"];
 
+/* New vs follow-up sessions, strict definition agreed with Aswathy: a follow-up session is a session with
+   session_type = 'Follow-up'. Initial, Regular and Assessment are new sessions. */
+export const FOLLOW_UP_SESSION_TYPE = "Follow-up";
+
+export function isFollowUpSession(session) {
+  return Boolean(session) && session.session_type === FOLLOW_UP_SESSION_TYPE;
+}
+
+export function sessionKindLabel(session) {
+  return isFollowUpSession(session) ? "Follow-up session" : "New session";
+}
+
 const SESSION_SELECT = "*, client:clients(id, lead_id, full_name)";
 const RECOMMENDATION_SELECT = "*, client:clients(id, lead_id, full_name, phone), session:sessions(id, starts_at, session_type)";
 
@@ -139,4 +151,42 @@ export function recommendationState(rec, now = new Date()) {
   if (rec.status !== "Open") return rec.status.toLowerCase();
   const due = new Date(`${rec.recommended_date}T${rec.recommended_time || "23:59"}`);
   return due.getTime() < now.getTime() ? "overdue" : "open";
+}
+
+/* ----- daily session counts (items 12-14) ----- */
+
+const MISSING_VIEW = new Set(["PGRST205", "42P01"]);
+
+/* Completed ("handled") sessions per psychologist on one day: { [psychologistId]: { total, newSessions, followUps } }.
+   Reads public.psychologist_daily_session_counts (migration 202612040004, security_invoker so RLS applies).
+   Until that view exists, the same numbers are counted here from public.sessions with the same definition:
+   status Completed, day = local day of starts_at, follow-up = session_type 'Follow-up' (strict definition).
+   day: "YYYY-MM-DD". psychologistId: optional (a psychologist only ever sees their own rows anyway). */
+export async function listDailySessionCounts({ day, psychologistId = null }) {
+  const supabase = createClient();
+  let query = supabase
+    .from("psychologist_daily_session_counts")
+    .select("psychologist_id, session_date, total_sessions, new_sessions, follow_up_sessions")
+    .eq("session_date", day);
+  if (psychologistId) query = query.eq("psychologist_id", psychologistId);
+  const { data, error } = await query;
+  const counts = {};
+  if (!error) {
+    (data || []).forEach((row) => {
+      counts[row.psychologist_id] = { total: row.total_sessions, newSessions: row.new_sessions, followUps: row.follow_up_sessions };
+    });
+    return { counts, source: "view" };
+  }
+  if (!MISSING_VIEW.has(error.code)) throw error;
+
+  const from = new Date(`${day}T00:00`);
+  const to = new Date(from.getFullYear(), from.getMonth(), from.getDate() + 1);
+  const rows = await listSessions({ psychologistId, from, to, statuses: ["Completed"] });
+  rows.forEach((row) => {
+    const entry = counts[row.psychologist_id] || (counts[row.psychologist_id] = { total: 0, newSessions: 0, followUps: 0 });
+    entry.total += 1;
+    if (isFollowUpSession(row)) entry.followUps += 1;
+    else entry.newSessions += 1;
+  });
+  return { counts, source: "browser" };
 }

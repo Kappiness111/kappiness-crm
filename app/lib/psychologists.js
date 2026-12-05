@@ -91,11 +91,10 @@ export function timeToMinutes(value) {
 export function formatClock(value) {
   const minutes = timeToMinutes(value);
   if (minutes === null) return "";
-  const hour24 = Math.floor(minutes / 60);
+  // 24-hour clock, as in the calendars: "09:00", "17:30".
+  const hour24 = String(Math.floor(minutes / 60)).padStart(2, "0");
   const minute = String(minutes % 60).padStart(2, "0");
-  const suffix = hour24 >= 12 ? "PM" : "AM";
-  const hour12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
-  return `${hour12}:${minute} ${suffix}`;
+  return `${hour24}:${minute}`;
 }
 
 export function formatRange(start, end) {

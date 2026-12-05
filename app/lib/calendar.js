@@ -71,16 +71,16 @@ export function getVisibleRange(view, anchor) {
 
 /* ----- formatting ----- */
 
+// 24-hour clock used by every calendar: "09:05", "14:30".
 export function formatClock(date) {
-  return date
-    .toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit", hour12: true })
-    .replace(/\s?(am|pm)/i, (match) => ` ${match.trim().toUpperCase()}`);
+  const value = date instanceof Date ? date : new Date(date);
+  if (Number.isNaN(value.getTime())) return "";
+  return `${String(value.getHours()).padStart(2, "0")}:${String(value.getMinutes()).padStart(2, "0")}`;
 }
 
+// Hour labels of the time grid, 24-hour: "07:00", "14:00".
 export function formatHourLabel(hour) {
-  const suffix = hour >= 12 ? "PM" : "AM";
-  const hour12 = hour % 12 === 0 ? 12 : hour % 12;
-  return `${hour12} ${suffix}`;
+  return `${String(hour).padStart(2, "0")}:00`;
 }
 
 export function formatLongDate(date) {
@@ -104,6 +104,7 @@ export function formatRangeTitle(view, anchor) {
 export const TYPE_META = {
   regular: { label: "Appointment" },
   follow_up: { label: "Follow-up session" },
+  follow_up_hold: { label: "Follow-up, not booked yet" },
 };
 
 export const STATUS_META = {
@@ -113,7 +114,28 @@ export const STATUS_META = {
   completed: { label: "Completed" },
   cancelled: { label: "Cancelled" },
   missed: { label: "Missed" },
+  held: { label: "Held for a follow-up" },
 };
+
+/* An assigned follow-up with a proposed time (listFollowUpCalendarEntries) in the shape the calendar renders.
+   type "follow_up_hold" marks it; it is never an appointment and opens the Follow-ups section instead. */
+export function followUpHoldItem(entry) {
+  return {
+    id: `follow-up-${entry.id}`,
+    followUpId: entry.id,
+    clientId: entry.clientId,
+    clientName: entry.clientName,
+    psychologistId: entry.psychologistId,
+    start: entry.start,
+    end: entry.end,
+    type: "follow_up_hold",
+    status: "held",
+    holdLabel: entry.statusLabel,
+    serviceType: "",
+    notes: "",
+    raw: null,
+  };
+}
 
 // Statuses that still count as something to attend.
 export const OPEN_STATUSES = ["scheduled", "confirmed"];

@@ -44,6 +44,7 @@ export default function SessionDetailsPanel({
   onOpenClient,
   sessionManagement = false,
   readOnly = false,
+  onOpenFollowUps = null,
 }) {
   const isStaff = Boolean(viewer && viewer.isStaff);
   const ownId = viewer && viewer.ownPsychologist ? String(viewer.ownPsychologist.id) : null;
@@ -270,7 +271,15 @@ export default function SessionDetailsPanel({
               {!data.session ? (
                 <p className="field-error" role="alert">The session record could not be found.</p>
               ) : canEditDecision ? (
-                <SessionFollowUpDecision sessionId={data.session.id} notify={notify} onSaved={refresh} />
+                /* Follow-up management lives in the Follow-ups section: here the decision is shown read-only. */
+                <>
+                  <SessionFollowUpDecision key={`${data.session.id}|${tick}`} sessionId={data.session.id} notify={notify} canEdit={false} />
+                  {onOpenFollowUps && (
+                    <button type="button" className="btn btn-primary btn-sm" onClick={() => onOpenFollowUps({ sessionId: data.session.id })}>
+                      Record or change the follow-up in Follow-ups
+                    </button>
+                  )}
+                </>
               ) : viewer.isAdmin ? (
                 <SessionFollowUpDecision sessionId={data.session.id} notify={notify} onSaved={refresh} canEdit={false} />
               ) : (

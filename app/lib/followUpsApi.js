@@ -189,6 +189,38 @@ export async function listFollowUps(filters = {}) {
   return data || [];
 }
 
+/* Follow-ups to show on a calendar: assigned follow-ups that have a proposed date and time but are NOT a booked
+   appointment yet (Tentative, Pending Confirmation, or confirmed with a proposed time and no appointment).
+   A follow-up with appointment_id set is already on the calendar as that appointment, so it is left out here
+   (no duplicates). filters: { psychologistId?, from: Date, to: Date } ([from, to), local days).
+   Resolves to entries { id, clientId, clientName, psychologistId, start, end, status, statusLabel, followUp }. */
+export async function listFollowUpCalendarEntries({ psychologistId = null, from, to }) {
+  const pad = (n) => String(n).padStart(2, "0");
+  const day = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  const last = new Date(to.getFullYear(), to.getMonth(), to.getDate() - 1);
+  const rows = await listFollowUps({ psychologistId, openOnly: true, type: "Type A", dateFrom: day(from), dateTo: day(last) });
+  return rows
+    .filter((row) => row.proposed_starts_at && !row.appointment_id)
+    .map((row) => {
+      const start = new Date(row.proposed_starts_at);
+      const end = row.proposed_ends_at ? new Date(row.proposed_ends_at) : new Date(start.getTime() + 50 * 60000);
+      const status = displayStatus(row);
+      return {
+        id: row.id,
+        clientId: row.client_id,
+        clientName: row.client_name || "Client",
+        psychologistId: row.psychologist_id,
+        start,
+        end,
+        status,
+        statusLabel: status === "Confirmed" ? "Confirmed (not booked yet)" : status,
+        followUp: row,
+      };
+    })
+    .filter((entry) => !Number.isNaN(entry.start.getTime()) && entry.start >= from && entry.start < to)
+    .sort((a, b) => a.start - b.start);
+}
+
 export async function getFollowUp(id) {
   const supabase = createClient();
   const { data, error } = await supabase.from(VIEW).select("*").eq("id", id).maybeSingle();
