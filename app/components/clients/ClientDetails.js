@@ -17,6 +17,8 @@ import {
 import ReasonDialog from "../ReasonDialog";
 import ClientEditDialog from "./ClientEditDialog";
 import ClientFollowUpHistory from "./ClientFollowUpHistory";
+import useClientSessionStats from "./useClientSessionStats";
+import { recommendationCountLabel } from "../../lib/sessionCounts";
 import { HISTORY_STATES, historyAnchorId, recommendationBookingAction } from "../../lib/followUpHistory";
 import CommunicationPanel from "../communication/CommunicationPanel";
 import { formatDate, formatDateTime, formatTime } from "../../lib/leads";
@@ -110,6 +112,7 @@ export default function ClientDetails({ clientId, viewer, psychologists = [], on
 
   const refresh = useCallback(() => setReload((value) => value + 1), []);
   const workflow = useAppointmentWorkflow({ viewer, onChanged: refresh, notify });
+  const sessionStats = useClientSessionStats(clientId, reload);
 
   if (state.status === "loading") {
     return (
@@ -167,6 +170,9 @@ export default function ClientDetails({ clientId, viewer, psychologists = [], on
   // Same rules as public.client_directory: only Completed sessions count; the last appointment is the latest one that
   // has started and was not cancelled or moved; the next one is the earliest upcoming booking.
   const totalSessions = client.total_sessions ?? sessions.filter((item) => item.status === "Completed").length;
+  // Completed follow-up sessions: client_follow_up_session_counts, or the same rule on the loaded sessions if unavailable.
+  const followUpSessions =
+    sessionStats.followUpSessions ?? sessions.filter((item) => item.status === "Completed" && item.session_type === "Follow-up").length;
   const lastAppointment = appointments
     .filter((item) => new Date(item.starts_at) <= now && ["Completed", "Missed", "Scheduled", "Confirmed"].includes(item.status))
     .sort((a, b) => new Date(b.starts_at) - new Date(a.starts_at))[0];
@@ -288,6 +294,7 @@ export default function ClientDetails({ clientId, viewer, psychologists = [], on
             {info("Service interest", client.service_interest)}
             {info("Primary psychologist", names[client.primary_psychologist_id] || "Assigned")}
             {info("Total sessions", `${totalSessions} completed`)}
+            {info("Follow-up sessions", `${followUpSessions} completed`)}
             {info(
               "Last appointment",
               lastAppointment ? (
@@ -442,6 +449,7 @@ export default function ClientDetails({ clientId, viewer, psychologists = [], on
                     <th scope="col">Status</th>
                     <th scope="col">Session summary</th>
                     <th scope="col">Clinical notes</th>
+                    <th scope="col">Follow-up recommendations</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -457,6 +465,9 @@ export default function ClientDetails({ clientId, viewer, psychologists = [], on
                       </td>
                       <td className="wrap">{item.outcome || <span className="muted">—</span>}</td>
                       <td className="wrap">{notes[item.id] ? notes[item.id].notes : <span className="muted">—</span>}</td>
+                      <td>
+                        <SessionRecommendationCount counts={sessionStats.recommendationsBySession} sessionId={item.id} />
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -702,6 +713,20 @@ export default function ClientDetails({ clientId, viewer, psychologists = [], on
           onSubmit={changeActive}
         />
       )}
+    </>
+  );
+}
+
+// Follow-up RECOMMENDATIONS made in a session (follow_up_recommendations_with_state), with a status breakdown.
+// These are recommendations, not completed follow-ups. "—" while loading or if they could not be read.
+function SessionRecommendationCount({ counts, sessionId }) {
+  if (!counts) return <span className="muted">—</span>;
+  const { headline, breakdown } = recommendationCountLabel(counts[sessionId]);
+  if (!breakdown) return <span className="muted">{headline}</span>;
+  return (
+    <>
+      {headline}
+      <small className="muted block">{breakdown}</small>
     </>
   );
 }

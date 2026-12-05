@@ -12,6 +12,7 @@
 
 import { createClient } from "../../utils/supabase/client";
 import { isMissingBackend } from "./appointmentsApi";
+import { followUpsByClient } from "./sessionCounts";
 
 export const CLIENT_EDITABLE_FIELDS = [
   "full_name",
@@ -81,6 +82,32 @@ export async function getClient(id) {
   if (error && isMissingBackend(error)) ({ data, error } = await selectClients("clients", { id }));
   if (error) throw error;
   return mapClient((data || [])[0] || null);
+}
+
+/* Completed follow-up sessions per client (session_type 'Follow-up', status Completed) from
+   public.client_follow_up_session_counts (20261205120000, security_invoker: a psychologist counts only their own
+   sessions, as client_directory.total_sessions does). clientId limits it to one client.
+   Returns { [clientId]: number } (clients without a row have none), or null if the view is not deployed. */
+const FOLLOW_UP_COUNT_PAGE = 1000;
+export async function listClientFollowUpSessionCounts({ clientId = null } = {}) {
+  const supabase = createClient();
+  const rows = [];
+  for (let offset = 0; ; offset += FOLLOW_UP_COUNT_PAGE) {
+    let query = supabase
+      .from("client_follow_up_session_counts")
+      .select("client_id, completed")
+      .order("client_id", { ascending: true })
+      .range(offset, offset + FOLLOW_UP_COUNT_PAGE - 1);
+    if (clientId) query = query.eq("client_id", clientId);
+    const { data, error } = await query;
+    if (error) {
+      if (isMissingBackend(error)) return null;
+      throw error;
+    }
+    rows.push(...(data || []));
+    if (!data || data.length < FOLLOW_UP_COUNT_PAGE) break;
+  }
+  return followUpsByClient(rows);
 }
 
 // Staff only (database function). Also updates the lead's assigned psychologist and records history.

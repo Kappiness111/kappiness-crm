@@ -3,6 +3,7 @@
    update_session. Recommendations have their own status, separate from appointment status. */
 
 import { createClient } from "../../utils/supabase/client";
+import { countCompletedSessions, sumDailyCountRows } from "./sessionCounts";
 
 export const SESSION_STATUSES = ["Scheduled", "Completed", "Cancelled", "Missed"];
 export const SESSION_TYPES = ["Initial", "Regular", "Follow-up", "Assessment"];
@@ -158,35 +159,43 @@ export function recommendationState(rec, now = new Date()) {
 const MISSING_VIEW = new Set(["PGRST205", "42P01"]);
 
 /* Completed ("handled") sessions per psychologist on one day: { [psychologistId]: { total, newSessions, followUps } }.
+   Same as listSessionCountsForRange with from = to = day.
    Reads public.psychologist_daily_session_counts (migration 202612040004, security_invoker so RLS applies).
    Until that view exists, the same numbers are counted here from public.sessions with the same definition:
    status Completed, day = local day of starts_at, follow-up = session_type 'Follow-up' (strict definition).
    day: "YYYY-MM-DD". psychologistId: optional (a psychologist only ever sees their own rows anyway). */
 export async function listDailySessionCounts({ day, psychologistId = null }) {
-  const supabase = createClient();
-  let query = supabase
-    .from("psychologist_daily_session_counts")
-    .select("psychologist_id, session_date, total_sessions, new_sessions, follow_up_sessions")
-    .eq("session_date", day);
-  if (psychologistId) query = query.eq("psychologist_id", psychologistId);
-  const { data, error } = await query;
-  const counts = {};
-  if (!error) {
-    (data || []).forEach((row) => {
-      counts[row.psychologist_id] = { total: row.total_sessions, newSessions: row.new_sessions, followUps: row.follow_up_sessions };
-    });
-    return { counts, source: "view" };
-  }
-  if (!MISSING_VIEW.has(error.code)) throw error;
+  return listSessionCountsForRange({ from: day, to: day, psychologistId });
+}
 
-  const from = new Date(`${day}T00:00`);
-  const to = new Date(from.getFullYear(), from.getMonth(), from.getDate() + 1);
-  const rows = await listSessions({ psychologistId, from, to, statuses: ["Completed"] });
-  rows.forEach((row) => {
-    const entry = counts[row.psychologist_id] || (counts[row.psychologist_id] = { total: 0, newSessions: 0, followUps: 0 });
-    entry.total += 1;
-    if (isFollowUpSession(row)) entry.followUps += 1;
-    else entry.newSessions += 1;
-  });
-  return { counts, source: "browser" };
+/* The same totals summed over a range of clinic days, from and to "YYYY-MM-DD", both included. One view row exists per
+   psychologist per day, so a long range is read page by page (the API returns at most 1000 rows per request). */
+const COUNT_PAGE = 1000;
+export async function listSessionCountsForRange({ from, to, psychologistId = null }) {
+  const supabase = createClient();
+  const rows = [];
+  for (let offset = 0; ; offset += COUNT_PAGE) {
+    let query = supabase
+      .from("psychologist_daily_session_counts")
+      .select("psychologist_id, session_date, total_sessions, new_sessions, follow_up_sessions")
+      .gte("session_date", from)
+      .lte("session_date", to)
+      .order("session_date", { ascending: true })
+      .order("psychologist_id", { ascending: true })
+      .range(offset, offset + COUNT_PAGE - 1);
+    if (psychologistId) query = query.eq("psychologist_id", psychologistId);
+    const { data, error } = await query;
+    if (error) {
+      if (!MISSING_VIEW.has(error.code)) throw error;
+      // View not deployed: count from the sessions themselves with the view's definition.
+      const start = new Date(`${from}T00:00`);
+      const last = new Date(`${to}T00:00`);
+      const end = new Date(last.getFullYear(), last.getMonth(), last.getDate() + 1);
+      const sessions = await listSessions({ psychologistId, from: start, to: end, statuses: ["Completed"] });
+      return { counts: countCompletedSessions(sessions), source: "browser" };
+    }
+    rows.push(...(data || []));
+    if (!data || data.length < COUNT_PAGE) break;
+  }
+  return { counts: sumDailyCountRows(rows), source: "view" };
 }
