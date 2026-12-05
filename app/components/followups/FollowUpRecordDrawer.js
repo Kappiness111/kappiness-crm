@@ -356,8 +356,8 @@ export default function FollowUpRecordDrawer({
               </div>
             ) : (
               <div className="reminder-pair">
-                <ReminderCard number={1} reminder={reminder1} canManage={!closed} onRecord={(reminder, mode) => setReminderDialog({ reminder, mode })} />
-                <ReminderCard number={2} reminder={reminder2} canManage={!closed} onRecord={(reminder, mode) => setReminderDialog({ reminder, mode })} />
+                <ReminderCard number={1} reminder={reminder1} canManage={!closed} appointment={appointment} onRecord={(reminder, mode) => setReminderDialog({ reminder, mode })} />
+                <ReminderCard number={2} reminder={reminder2} canManage={!closed} appointment={appointment} onRecord={(reminder, mode) => setReminderDialog({ reminder, mode })} />
               </div>
             )}
           </section>

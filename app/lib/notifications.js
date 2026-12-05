@@ -9,6 +9,7 @@
      leads                         call-back follow-ups due today or overdue */
 
 import { createClient } from "../../utils/supabase/client";
+import { isReminderDue } from "./reminderDue";
 
 export const NOTIFICATION_CATEGORIES = {
   reschedule: { label: "Reschedule request", tone: "warning" },
@@ -126,7 +127,8 @@ export async function loadNotifications(now = new Date()) {
   });
   dueReminders.forEach((row) => {
     const appt = row.appointment;
-    if (!appt) return;
+    // Only reminders that can still be sent: appointment active and not started yet.
+    if (!appt || !isReminderDue(row, now, appt)) return;
     items.push({
       id: `reminder-${row.id}`,
       category: "reminder",
