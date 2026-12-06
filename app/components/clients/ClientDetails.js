@@ -16,6 +16,7 @@ import {
 } from "../../lib/clientsApi";
 import ReasonDialog from "../ReasonDialog";
 import ClientEditDialog from "./ClientEditDialog";
+import CaseSheets from "./CaseSheets";
 import CommunicationPanel from "../communication/CommunicationPanel";
 import { formatDate, formatDateTime, formatTime } from "../../lib/leads";
 import { appointmentStatusLabel, sessionStatusLabel } from "../../lib/statusLabels";
@@ -488,6 +489,8 @@ export default function ClientDetails({ clientId, viewer, psychologists = [], on
           )}
         </div>
       </section>
+
+      <CaseSheets clientId={client.id} viewer={viewer} notify={notify} />
 
       {viewer.isStaff && (
         <section className="section">

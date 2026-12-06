@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Dialog from "../Dialog";
 import Icon from "../Icon";
 import ReasonDialog from "../ReasonDialog";
+import { FOLLOW_UP_CANCEL_REASONS } from "../../lib/followUpReasons";
 import FollowUpDrawer from "./FollowUpDrawer";
 import ReminderUpdateDialog from "./ReminderUpdateDialog";
 import FollowUpRecommendationForm from "../psychologist-dashboard/FollowUpRecommendationForm";
@@ -316,19 +317,20 @@ export default function FollowUpSessionsPanel({ viewer, psychologistId = null, p
 
       {closing && (
         <ReasonDialog
-          title="Close follow-up"
+          title="Close or cancel follow-up"
           subtitle={`Recommended for ${formatDate(closing.recommended_date)}`}
           label="Outcome"
           confirmLabel="Close follow-up"
           choices={[
             { value: "Completed", label: "Follow-up done" },
-            { value: "Dismissed", label: "Not needed / declined" },
+            { value: "Dismissed", label: "Cancel follow-up" },
           ]}
+          reasons={{ Dismissed: FOLLOW_UP_CANCEL_REASONS }}
           onClose={() => setClosing(null)}
           onSubmit={async (outcome, status) => {
             try {
               await closeRecommendation(closing.id, status, outcome);
-              notify(status === "Completed" ? "Follow-up closed as done" : "Follow-up dismissed");
+              notify(status === "Completed" ? "Follow-up closed as done" : "Follow-up cancelled");
               refresh();
               return { ok: true };
             } catch (error) {

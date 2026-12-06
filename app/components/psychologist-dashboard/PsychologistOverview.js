@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Icon from "../Icon";
 import { BarList, Legend, LineChart, RingGauge } from "../dashboard/Charts";
 import { StatusPill } from "../AppointmentTable";
+import IncentiveProgressCard from "../incentives/IncentiveProgressCard";
 import { Badge, FollowUpStateBadge } from "../ui/StatusBadges";
 import { ACTIVE_APPOINTMENT_STATUSES, describeAppointmentError, isMissingBackend, listAppointments } from "../../lib/appointmentsApi";
 import { periodsFor, slotsForDay } from "../../lib/appointmentSlots";
@@ -438,6 +439,8 @@ export default function PsychologistOverview({ psychologistId, name, now, onNavi
           </div>
         </section>
       </div>
+
+      <IncentiveProgressCard psychologistId={psychologistId} now={now} />
 
       <div className="dash-grid halves">
         <section className="dash-card">

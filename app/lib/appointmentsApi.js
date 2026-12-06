@@ -210,7 +210,9 @@ export function appointmentActions(item, { isStaff, ownPsychologistId = null, no
   const started = new Date(item.starts_at).getTime() <= now.getTime();
   const actions = [];
   if (isStaff && item.status === "Scheduled") actions.push("confirm");
-  if (started) actions.push("attended", "missed");
+  if (started) actions.push("attended");
+  // Missed is recorded by reception (staff) only: psychologists mark completed or cancel, staff mark no-shows.
+  if (started && isStaff) actions.push("missed");
   if (!started) actions.push("reschedule");
   actions.push("cancel");
   return actions;

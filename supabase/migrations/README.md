@@ -265,3 +265,62 @@ What admin allows, given the membership-based `is_crm_admin()`:
 - Changing reminder timing (`set_reminder_offsets`).
 
 To reverse it for some or all members, use option F in `deploy/202611130003_ROLLBACK_reference.sql`.
+
+## 20261204120000_session_records_and_case_sheets.sql (Aavani, 4 Dec 2026): APPLIED to production 2026-12-06 (SQL Editor; postdeploy checks ok)
+
+Session records: keeps the reason when a psychologist records "no follow-up required", makes **Mark as missed**
+staff-only in `record_attendance`, and adds PDF case sheets on client profiles (`client_case_sheets`, private
+Storage bucket `case-sheets`, PDF only, 10 MB). Reviewers: Sariga (follow-up decision, attendance), Aswathy (case
+sheets, Storage policies).
+
+Apply by hand in the SQL Editor, in this order (do **not** use `supabase db push`, see above):
+
+1. `supabase/deploy/20261204120000_01_preflight_report.sql`: read-only; every row must be `ok = true`.
+2. `supabase/migrations/20261204120000_session_records_and_case_sheets.sql`: one transaction. It stops and changes
+   nothing if either replaced function or the CHECK differs from the version it was written against.
+3. `supabase/deploy/20261204120000_03_postdeploy_report.sql`: read-only; every row must be `ok = true`.
+
+Rollback: `supabase/deploy/20261204120000_ROLLBACK_reference.sql` (read its notes first).
+
+Tested on a disposable pglite database with Supabase auth/storage stubs: the full production path replayed, then
+this migration, then `supabase/tests/session_records_test.sql` (passes; it fails when any of the three rules is
+removed) and the five existing suites (all still pass). Not tested against real Supabase Storage: the bucket
+settings and `storage.objects` policies follow the documented Supabase schema.
+
+## 20261204130000_incentive_targets.sql (APPLIED to production 2026-12-06, SQL Editor; postdeploy checks ok)
+
+Adds `public.incentive_targets`, one row per psychologist with `period` (week | month | quarter, default month),
+`sessions_target` (1–1000), an optional note, and who changed it and when (set by a trigger). No existing objects change.
+
+- RLS: admins (`is_crm_admin()`) read and write all targets. A psychologist reads only their own
+  (`current_psychologist_id()`). Other staff see nothing.
+- Completed sessions are not stored. The app counts `Completed` appointments in the current period.
+- Apply after 20261204120000 (it does not depend on it). The guard refuses to run if the table already exists.
+- Test: `supabase/tests/incentive_targets_test.sql` (disposable DB only; ends in ROLLBACK).
+- Rollback: `DROP TABLE public.incentive_targets; DROP FUNCTION public._touch_incentive_target();`
+
+## 20261204140000_lead_direct_confirm.sql (APPLIED to production 2026-12-04, SQL Editor; postcheck md5 6825deee… ok)
+
+Lets a **New Lead** or **Contacted** lead move straight to **Confirmed** (the clinic asked to confirm and book in one
+step from the lead drawer). Only the two `allowed` lists in `public.enforce_lead_workflow()` change. Confirmed still needs
+an active psychologist, the closed statuses stay final, and only CRM staff can change a status.
+
+- Guard: refuses to run unless the function's source md5 (line endings ignored) is `7c9f820ac5dd11e57e6b4a11b2785a6b`.
+  New md5: `6825deee78111b9c4536dfa9cea23ce6`.
+- Tests updated to the new rule: `lead_status_workflow_test.sql` (28 allowed / 28 forbidden transitions) and
+  `client_management_day24_test.sql` (T0 fingerprint; T3i now uses a Lost Lead).
+- Ship together with the app change in `app/lib/leads.js` (STATUS_TRANSITIONS). Until this is applied, confirming a
+  New Lead or Contacted lead from the app is refused by the database.
+- Rollback: re-create the function from `20261123161850_lead_status_workflow_eight_statuses.sql`.
+
+## 20261204150000_reminders_for_every_appointment.sql (APPLIED to production 2026-12-06, SQL Editor; postdeploy checks ok)
+
+Every booked (Scheduled / Confirmed) appointment gets two reminders: **1 day before** and **1 hour before**. Before this,
+only follow-up appointments got them, and the second one was 2 hours before.
+- `_create_appointment_reminders(uuid)` covers every active appointment. A non follow-up appointment that has already
+  started gets none instead of an error.
+- The `appointments_create_reminders` trigger no longer requires `recommendation_id`.
+- Reminder 2 offset changes from 2 hours to 1 hour. Existing reminders keep their times.
+- Backfill: upcoming active appointments without reminders get them.
+- Guard: function md5 `3ec357e3761af94026e65c33b7b37472` (line endings ignored) and the old trigger condition.
+- Test updated: `appointment_reminders_test.sql` T1 (a regular booking now gets reminders 1 and 2).
