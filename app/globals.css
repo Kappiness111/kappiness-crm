@@ -3005,3 +3005,41 @@ h1, h2, h3, h4 { font-family: var(--font); letter-spacing: -0.01em; }
 
 a.cd-mini { display: inline-flex; align-items: center; gap: 4px; line-height: 1; text-decoration: none; }
 a.cd-mini svg { width: 14px; height: 14px; }
+
+/* ----- psychologist: one screen per session (client file | session steps) ----- */
+.modal.drawer.session-workspace { width: min(1120px, 100%); }
+.sw-head { align-items: center; }
+.sw-who { display: flex; align-items: center; gap: 12px; min-width: 0; flex-wrap: wrap; }
+.sw-who h2 { margin: 0; }
+.sw-when { margin: 2px 0 0; color: var(--text-3); font-size: 13px; }
+.sw-body { display: grid; grid-template-columns: minmax(260px, 0.85fr) minmax(0, 1.4fr); gap: 20px; align-items: start; }
+.sw-file { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.sw-card { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.sw-card h3, .sw-step-head h3 { margin: 0; font-size: 14px; font-weight: 600; color: var(--text); }
+.sw-kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; margin: 0; font-size: 13px; }
+.sw-kv dt { color: var(--text-3); }
+.sw-kv dd { margin: 0; overflow-wrap: anywhere; }
+.sw-card > .btn { align-self: flex-start; }
+.sw-history { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; max-height: 260px; overflow-y: auto; font-size: 13px; }
+.sw-history li { padding-bottom: 8px; border-bottom: 1px solid var(--divider); }
+.sw-history li:last-child { border-bottom: 0; padding-bottom: 0; }
+.sw-history p { margin: 4px 0 0; color: var(--text-2); white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.sw-cases .section { margin: 0; }
+.sw-steps { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.sw-step { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.sw-step.is-locked { background: var(--surface-2); }
+.sw-step-head { display: flex; align-items: center; gap: 10px; }
+.sw-num { display: inline-grid; place-items: center; width: 24px; height: 24px; flex: none; border-radius: 50%; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-2); font-size: 12px; font-weight: 600; }
+.sw-num svg { width: 14px; height: 14px; }
+.sw-num.is-done { background: var(--brand); border-color: var(--brand); color: var(--surface); }
+.sw-locked { margin: 0; }
+.sw-ok { margin: 0; color: var(--success-text); font-size: 13.5px; font-weight: 500; }
+.sw-notes { width: 100%; min-height: 110px; resize: vertical; }
+.sw-row { display: flex; gap: 8px; flex-wrap: wrap; }
+@media (max-width: 860px) { .sw-body { grid-template-columns: minmax(0, 1fr); } }
+
+/* Top bar: incentive progress for a psychologist */
+.incentive-chip { gap: 6px; }
+.incentive-chip b { font-size: 13px; }
+.incentive-chip.is-done { color: var(--success-text); }
+@media (max-width: 640px) { .incentive-chip-label { display: none; } }

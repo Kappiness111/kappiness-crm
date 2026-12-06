@@ -203,14 +203,15 @@ export default function PsychologistOverview({ psychologistId, name, now, onNavi
 
   const loading = state.status === "loading";
   const value = (n) => (loading || n === null ? "…" : n);
-  const pendingCount = stats.needsUpdate.length + stats.overdueReview.length;
+  // Attendance is reception's job, so only follow-up work waits for the psychologist.
+  const pendingCount = stats.overdueReview.length;
   const kpis = [
     { label: "Appointments today", value: stats.todaysActive.length, icon: "calendar", go: "calendar" },
     { label: "Next 7 days", value: stats.upcomingWeek.length, icon: "calendarCheck", go: "calendar" },
     { label: "Follow-ups to review", value: stats.toReview.length, icon: "note", go: "recommendations" },
     { label: "Open slots today", value: stats.openSlots, icon: "clock", go: "availability" },
-    { label: "Sessions completed", value: stats.completed, icon: "checkCircle", go: "sessions" },
-    { label: "Pending actions", value: pendingCount, icon: "alert", go: stats.needsUpdate.length ? "sessions" : "recommendations" },
+    { label: "Sessions completed", value: stats.completed, icon: "checkCircle", go: "calendar" },
+    { label: "Follow-ups waiting", value: pendingCount, icon: "alert", go: "recommendations" },
   ];
   const statusRows = [
     { key: "Scheduled", label: "Awaiting confirmation", value: stats.awaitingConfirmation },
@@ -308,16 +309,6 @@ export default function PsychologistOverview({ psychologistId, name, now, onNavi
                 <div>
                   <strong>Waiting for you</strong>
                   <ul className="pending-list">
-                    {stats.needsUpdate.slice(0, 4).map((item) => (
-                      <li key={item.id}>
-                        <span>
-                          {item.client_name}&apos;s session on {formatDate(item.starts_at)} at {formatClock(item.starts_at)} has started. Mark it as completed or missed.
-                        </span>
-                        <button type="button" className="appt-btn" onClick={() => onOpenAppointment(item)}>
-                          Update session
-                        </button>
-                      </li>
-                    ))}
                     {stats.overdueReview.slice(0, 3).map((rec) => (
                       <li key={rec.id}>
                         <span>
@@ -329,7 +320,7 @@ export default function PsychologistOverview({ psychologistId, name, now, onNavi
                       </li>
                     ))}
                   </ul>
-                  {pendingCount > 7 ? <small className="muted">And {pendingCount - 7} more.</small> : null}
+                  {pendingCount > 3 ? <small className="muted">And {pendingCount - 3} more.</small> : null}
                 </div>
               </div>
             )}

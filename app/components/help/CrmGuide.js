@@ -207,13 +207,13 @@ const TOPICS = [
   },
 ];
 
-export function GuideContent({ onGo }) {
-  const [active, setActive] = useState(TOPICS[0].id);
-  const topic = TOPICS.find((item) => item.id === active) || TOPICS[0];
+export function GuideContent({ onGo, topics = TOPICS }) {
+  const [active, setActive] = useState(topics[0].id);
+  const topic = topics.find((item) => item.id === active) || topics[0];
   return (
     <div className="hp">
       <nav className="hp-nav" aria-label="Help topics">
-        {TOPICS.map((item) => (
+        {topics.map((item) => (
           <button key={item.id} type="button" aria-current={item.id === active ? "true" : undefined} onClick={() => setActive(item.id)}>
             <Icon name={item.icon} />
             {item.title}
@@ -237,24 +237,25 @@ export function GuideContent({ onGo }) {
 }
 
 // Header button: opens help from any staff page. onStep(id) goes to the matching screen.
-export function HelpButton({ onStep }) {
+export function HelpButton({ onStep, topics = TOPICS, title = "How the CRM works", subtitle = "The everyday jobs, in the order they usually happen." }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button type="button" className="btn btn-ghost btn-sm help-btn" onClick={() => setOpen(true)} title="How the CRM works">
+      <button type="button" className="btn btn-ghost btn-sm help-btn" onClick={() => setOpen(true)} title={title}>
         <Icon name="info" />
         <span className="help-label">How it works</span>
       </button>
       {open && (
         <Dialog
           titleId="crm-guide-title"
-          title="How the CRM works"
-          subtitle="The everyday jobs, in the order they usually happen."
+          title={title}
+          subtitle={subtitle}
           size="lg"
           onClose={() => setOpen(false)}
         >
           <div className="modal-body hp-modal">
             <GuideContent
+              topics={topics}
               onGo={
                 onStep
                   ? (id) => {
@@ -270,3 +271,147 @@ export function HelpButton({ onStep }) {
     </>
   );
 }
+
+/* ----- Psychologist guide: the psychologist does the clinical work; the front desk does the appointments. ----- */
+
+export const PSYCHOLOGIST_STEP_SECTION = {
+  "ps-day": "dashboard",
+  "ps-session": "dashboard",
+  "ps-follow-up": "recommendations",
+  "ps-cases": "clients",
+  "ps-hours": "availability",
+};
+
+export const PSYCHOLOGIST_TOPICS = [
+  {
+    id: "ps-day",
+    icon: "calendar",
+    title: "Your day",
+    go: "Open My day",
+    body: (
+      <>
+        <p>
+          <strong>My day</strong> lists today&apos;s clients in time order. The clinic team books, confirms, cancels and
+          reschedules appointments, and marks who attended, so you only need to look after the sessions.
+        </p>
+        <p>Tap a client to open their session.</p>
+      </>
+    ),
+    preview: (
+      <div className="hp-card hp-rows">
+        <div>
+          <span>9:00 am · Meera Nair</span>
+          <Badge tone="success">Confirmed</Badge>
+        </div>
+        <div>
+          <span>11:00 am · Akhil Raj</span>
+          <Badge tone="info">Awaiting</Badge>
+        </div>
+      </div>
+    ),
+  },
+  {
+    id: "ps-session",
+    icon: "note",
+    title: "The session screen",
+    go: "Open My day",
+    body: (
+      <>
+        <p>Everything for one session is on one screen:</p>
+        <p>
+          <strong>Left:</strong> the client&apos;s file: phone, previous sessions with your notes, and case sheets.
+          <br />
+          <strong>Right:</strong> 1. the session, 2. your notes, 3. the follow-up.
+        </p>
+        <p>Write your notes during or after the session and press Save notes. Only you and administrators can read them.</p>
+      </>
+    ),
+    preview: (
+      <div className="hp-card">
+        <div className="hp-card-title">Meera Nair · 9:00 am</div>
+        <Field label="1. Session" value="Client attended" />
+        <Field label="2. Session notes" value="Discussed sleep routine…" wide />
+        <Field label="3. Follow-up" value="Needed · 18 Dec, 10:00" />
+      </div>
+    ),
+  },
+  {
+    id: "ps-follow-up",
+    icon: "check",
+    title: "Recording the follow-up",
+    go: "Open Follow-ups",
+    body: (
+      <>
+        <p>Once reception has marked the client as attended, step 3 opens:</p>
+        <p>
+          <strong>Follow-up required:</strong> add the purpose, date and time. The time is held for the client and the
+          clinic team confirms it with them.
+        </p>
+        <p>
+          <strong>No follow-up required:</strong> choose the reason (for example &quot;Goals achieved&quot;) and add a
+          remark if needed.
+        </p>
+      </>
+    ),
+    preview: (
+      <div className="hp-card">
+        <Field label="Purpose" value="Review progress" />
+        <Field label="Date" value="18 Dec 2026" />
+        <Field label="Time" value="10:00" />
+        <div className="hp-card-foot">
+          <span className="btn btn-sm btn-primary" aria-hidden="true">
+            Save
+          </span>
+        </div>
+      </div>
+    ),
+  },
+  {
+    id: "ps-cases",
+    icon: "user",
+    title: "Case sheets",
+    go: "Open My clients",
+    body: (
+      <>
+        <p>
+          Upload a client&apos;s PDF case sheet from the session screen or from their profile in <strong>My clients</strong>.
+          Up to 10 MB. Only the clinic team and the client&apos;s psychologists can open it.
+        </p>
+      </>
+    ),
+    preview: (
+      <div className="hp-card hp-rows">
+        <div>
+          <span>PDF · Intake case sheet.pdf</span>
+          <span className="muted">1.2 MB</span>
+        </div>
+      </div>
+    ),
+  },
+  {
+    id: "ps-hours",
+    icon: "clock",
+    title: "Working hours and incentive",
+    go: "Open My availability",
+    body: (
+      <>
+        <p>
+          Set the hours you work each week in <strong>My availability</strong>. For leave or a blocked day, ask the clinic
+          team.
+        </p>
+        <p>
+          <strong>Incentive</strong> in the top bar shows completed sessions against your target for this period. Only
+          completed sessions count.
+        </p>
+      </>
+    ),
+    preview: (
+      <div className="hp-card hp-rows">
+        <div>
+          <span>Incentive</span>
+          <b>12 / 40</b>
+        </div>
+      </div>
+    ),
+  },
+];

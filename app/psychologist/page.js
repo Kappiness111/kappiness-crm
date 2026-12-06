@@ -3,7 +3,9 @@
 import { useRouter } from "next/navigation";
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "../../utils/supabase/client";
-import AppointmentDetailsPanel from "../components/psychologist-dashboard/AppointmentDetailsPanel";
+import SessionWorkspace from "../components/psychologist-dashboard/SessionWorkspace";
+import IncentiveChip from "../components/incentives/IncentiveChip";
+import { HelpButton, PSYCHOLOGIST_STEP_SECTION, PSYCHOLOGIST_TOPICS } from "../components/help/CrmGuide";
 import PsychologistCalendar from "../components/psychologist-dashboard/PsychologistCalendar";
 import PsychologistOverview from "../components/psychologist-dashboard/PsychologistOverview";
 import styles from "../components/psychologist-dashboard/dashboard.module.css";
@@ -14,21 +16,16 @@ import Toast from "../components/Toast";
 import ClientDetails from "../components/clients/ClientDetails";
 import ClientList from "../components/clients/ClientList";
 import AvailabilityManager from "../components/scheduling/AvailabilityManager";
-import useAppointmentWorkflow from "../components/scheduling/useAppointmentWorkflow";
 import FollowUpSessionsPanel from "../components/followups/FollowUpSessionsPanel";
 import FollowUpsList from "../components/followups/FollowUpsList";
 import SessionDecisionQueue from "../components/followups/SessionDecisionQueue";
-import SessionsPanel from "../components/sessions/SessionsPanel";
 import DailySessionCounts from "../components/sessions/DailySessionCounts";
-import DailyChecklist from "../components/checklist/DailyChecklist";
 import { PSYCHOLOGIST_NAV } from "../lib/navigation";
 import { addDays, addMonthsClamped, followUpHoldItem, getVisibleRange, startOfDay } from "../lib/calendar";
 import { listFollowUpCalendarEntries } from "../lib/followUpsApi";
 import { describeError } from "../lib/psychologists";
 import { getPsychologist, getPsychologistByAuthUser, listAvailability } from "../lib/psychologistsApi";
-import { fetchAppointments, normalizeAppointment, updateSessionStatus } from "../lib/psychologistAppointments";
-import { getSessionByAppointment } from "../lib/sessionsApi";
-import { listClients } from "../lib/clientsApi";
+import { fetchAppointments, normalizeAppointment } from "../lib/psychologistAppointments";
 import { getStaffName } from "../lib/staff";
 
 // Preview mode exists only in `npm run dev` (never in a production build). It lets staff or admins review
@@ -68,7 +65,6 @@ function PsychologistDashboard() {
   const [apptTick, setApptTick] = useState(0);
 
   const [openAppointment, setOpenAppointment] = useState(null);
-  const [actionBusy, setActionBusy] = useState(false);
   const [toast, setToast] = useState(null);
 
   const psychologist = auth.psychologist;
@@ -228,7 +224,6 @@ function PsychologistDashboard() {
     [psychologist]
   );
   const refreshAppointments = useCallback(() => setApptTick((tick) => tick + 1), []);
-  const workflow = useAppointmentWorkflow({ viewer, onChanged: refreshAppointments, notify });
 
   /* ----- calendar navigation ----- */
 
@@ -262,38 +257,7 @@ function PsychologistDashboard() {
 
   /* ----- appointment actions ----- */
 
-  async function handleStatus(appointment, status, extra = {}) {
-    setActionBusy(true);
-    const result = await updateSessionStatus(appointment.id, status, extra);
-    setActionBusy(false);
-    if (result.ok) {
-      notify(
-        status === "cancelled"
-          ? "Appointment cancelled. The time is free for other bookings."
-          : status === "completed"
-            ? "Session marked as completed."
-            : "Session marked as missed."
-      );
-      setOpenAppointment(null);
-      refreshAppointments();
-    } else {
-      notify(result.message, "error");
-    }
-  }
 
-
-  async function bookFromCalendar() {
-    try {
-      const clients = await listClients({ psychologistId });
-      if (clients.length === 0) {
-        notify("You don't have any clients yet. The clinic team assigns clients to you.", "error");
-        return;
-      }
-      workflow.openBooking(null, null, clients.filter((item) => item.is_active));
-    } catch (error) {
-      notify(describeError(error, "We couldn't load your clients. Please try again."), "error");
-    }
-  }
 
   async function handleLogout() {
     setLoggingOut(true);
@@ -322,24 +286,6 @@ function PsychologistDashboard() {
   }, []);
 
   const openClient = useCallback((id) => navigate("clients", { clientId: id }), [navigate]);
-
-  // Every follow-up action happens in the Follow-ups section. { sessionId } or { appointmentId } opens the
-  // after-session decision of that session there.
-  const openFollowUps = useCallback(
-    async (target = {}) => {
-      let sessionId = target.sessionId || null;
-      if (!sessionId && target.appointmentId) {
-        try {
-          const session = await getSessionByAppointment(target.appointmentId);
-          sessionId = session ? session.id : null;
-        } catch (error) {
-          console.error("Could not find the session of the appointment:", error);
-        }
-      }
-      navigate("recommendations", { sessionId });
-    },
-    [navigate]
-  );
 
   /* ----- states before the dashboard ----- */
 
@@ -404,6 +350,17 @@ function PsychologistDashboard() {
       workspaceLabel="Psychologist"
       crumbs={crumbs}
       user={{ name, email: auth.user.email || "", roleLabel: "Psychologist" }}
+      headerActions={
+        <>
+          {hasProfile ? <IncentiveChip psychologistId={psychologistId} now={now} /> : null}
+          <HelpButton
+            topics={PSYCHOLOGIST_TOPICS}
+            title="How your workspace works"
+            subtitle="You look after the sessions; the clinic team looks after the appointments."
+            onStep={(id) => navigate(PSYCHOLOGIST_STEP_SECTION[id] || "dashboard")}
+          />
+        </>
+      }
     >
       <div className={styles.scope} style={{ display: "contents" }}>
         {auth.preview && (
@@ -452,15 +409,8 @@ function PsychologistDashboard() {
             <header className="page-head">
               <div>
                 <h1>Calendar</h1>
-                <p>Your appointments by day, week or month. Shaded times are your working hours; select an appointment to see its details.</p>
+                <p>Your appointments by day, week or month. Shaded times are your working hours. Select an appointment to open the session. The clinic team books and changes appointments.</p>
               </div>
-              {hasProfile && (
-                <div className="page-actions">
-                  <button type="button" className="btn btn-primary" onClick={bookFromCalendar}>
-                    <Icon name="plus" /> Book an appointment
-                  </button>
-                </div>
-              )}
             </header>
 
             {!apptLoading && !apptState.error && !apptState.supported && (
@@ -495,34 +445,6 @@ function PsychologistDashboard() {
               onSelectAppointment={(item) => (item.type === "follow_up_hold" ? navigate("recommendations", { recordId: item.followUpId }) : setOpenAppointment(item))}
               onRetry={refreshAppointments}
               onRetryPeriods={() => setPeriodsTick((tick) => tick + 1)}
-            />
-          </>
-        )}
-
-        {section === "sessions" && hasProfile && (
-          <>
-            <header className="page-head">
-              <div>
-                <h1>Sessions</h1>
-                <p>
-                  An appointment becomes a session once it takes place. After each one, mark it as completed or missed and add your
-                  notes. Follow-up decisions are recorded in Follow-ups.
-                </p>
-              </div>
-            </header>
-            <SessionsPanel viewer={viewer} psychologistId={psychologistId} notify={notify} onOpenClient={openClient} onOpenFollowUps={openFollowUps} />
-            <header className="page-head" style={{ marginTop: 24 }}>
-              <div>
-                <h2>Daily checklist</h2>
-                <p>Tick each step of your sessions for the day. It is a record only and does not change the appointment.</p>
-              </div>
-            </header>
-            <DailyChecklist
-              viewer={viewer}
-              psychologistId={psychologistId}
-              psychologistNames={psychologist && psychologist.id ? { [psychologist.id]: psychologist.name } : {}}
-              notify={notify}
-              onOpenFollowUps={openFollowUps}
             />
           </>
         )}
@@ -631,25 +553,20 @@ function PsychologistDashboard() {
       </div>
 
       {openAppointment && (
-        <AppointmentDetailsPanel
+        <SessionWorkspace
           appointment={openAppointment}
           now={now}
-          busy={actionBusy}
+          viewer={viewer}
+          notify={notify}
           onClose={() => setOpenAppointment(null)}
-          onStatus={handleStatus}
-          onOpenFollowUps={(target) => {
+          onOpenClient={(id) => {
             setOpenAppointment(null);
-            openFollowUps(target);
+            openClient(id);
           }}
-          onOpenClient={openClient}
-          onReschedule={(item) => {
-            setOpenAppointment(null);
-            workflow.openReschedule(item.raw);
-          }}
+          onChanged={refreshAppointments}
         />
       )}
 
-      {workflow.dialogs}
       <Toast toast={toast} />
     </AppShell>
   );

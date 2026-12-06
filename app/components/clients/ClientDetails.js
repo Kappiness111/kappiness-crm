@@ -141,8 +141,7 @@ export default function ClientDetails({ clientId, viewer, psychologists = [], on
   const past = appointments
     .filter((item) => !upcoming.includes(item))
     .sort((a, b) => new Date(b.starts_at) - new Date(a.starts_at));
-  const canBook =
-    client.is_active && (viewer.isStaff || (viewer.ownPsychologist && String(client.primary_psychologist_id) === String(viewer.ownPsychologist.id)));
+  const canBook = client.is_active && viewer.isStaff; // booking is the front desk's job
   const historyFor = (id) => history.filter((row) => row.appointment_id === id);
 
   // Same rules as public.client_directory: only Completed sessions count; the last appointment is the latest one that
