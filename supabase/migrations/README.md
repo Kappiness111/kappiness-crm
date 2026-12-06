@@ -325,7 +325,7 @@ only follow-up appointments got them, and the second one was 2 hours before.
 - Guard: function md5 `3ec357e3761af94026e65c33b7b37472` (line endings ignored) and the old trigger condition.
 - Test updated: `appointment_reminders_test.sql` T1 (a regular booking now gets reminders 1 and 2).
 
-## 20261206120000_follow_up_decision_reason_via_no_further_session.sql (NOT YET APPLIED)
+## 20261206120000_follow_up_decision_reason_via_no_further_session.sql (APPLIED to production 2026-12-06; postcheck ok)
 
 Fixes a clash between 20261204120000 (Aavani) and 202612040006 (Sariga). 20261204120000 made
 `record_session_follow_up_decision` require a reason for "No follow-up required". Sariga's
