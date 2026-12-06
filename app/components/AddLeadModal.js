@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { fieldProps } from "./Field";
 import Icon from "./Icon";
 import ModalShell from "./ModalShell";
+import { FilterChips } from "./ui/Controls";
 import { normalizePhone } from "../lib/phone";
 import { clientIdLabel } from "../lib/clientsApi";
 import {
@@ -48,7 +49,6 @@ function makeInitialValues(staffName = "") {
   return {
     full_name: "",
     phone: "",
-    email: "",
     source: "",
     contact_method: "",
     service_interest: "Individual counselling",
@@ -61,7 +61,6 @@ function makeInitialValues(staffName = "") {
 const FIELD_ORDER = [
   "full_name",
   "phone",
-  "email",
   "source",
   "contact_method",
   "notes",
@@ -93,11 +92,6 @@ function validate(values, leads) {
     // that is shown as a notice, and the new enquiry is linked to the existing client from the lead drawer.
     const duplicate = openLeadWithPhone(values.phone, leads);
     if (duplicate) errors.phone = `Already saved for ${duplicate.full_name} (${duplicate.lead_code}), which is still open. Update that lead instead.`;
-  }
-
-  const email = values.email.trim();
-  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    errors.email = "Enter a valid email, like name@example.com.";
   }
 
   if (values.notes.length > NOTES_LIMIT) {
@@ -187,14 +181,7 @@ export default function AddLeadModal({
 
     if (errorCount > 0) {
       const first = FIELD_ORDER.find((field) => errors[field]);
-      const focusFirst = () => first && document.getElementById(`add-${first}`)?.focus();
-      if (errors.email && !showMore) {
-        // The email field is unmounted while collapsed: open the section, then focus once it renders.
-        setShowMore(true);
-        requestAnimationFrame(focusFirst);
-      } else {
-        focusFirst();
-      }
+      if (first) document.getElementById(`add-${first}`)?.focus();
       return;
     }
 
@@ -205,7 +192,6 @@ export default function AddLeadModal({
           ...values,
           full_name: values.full_name.trim(),
           phone: values.phone.trim(),
-          email: values.email.trim(),
           notes: values.notes.trim(),
           assigned_staff: values.assigned_staff.trim(),
         },
@@ -368,6 +354,16 @@ export default function AddLeadModal({
               </div>
             </Box>
 
+            {/* Service choices are shown directly (not under "optional details"); one is always selected. */}
+            <div className="fwrap">
+              <span className="field-label" id="add-service_interest-label">Service of interest</span>
+              <FilterChips
+                label="Service of interest"
+                value={values.service_interest}
+                onChange={(service) => setField("service_interest", service)}
+                options={SERVICES.map((service) => ({ value: service, label: service }))}
+              />
+            </div>
           </div>
 
           <div className="al-col">
@@ -442,25 +438,6 @@ export default function AddLeadModal({
               </button>
               {moreOpen && (
                 <div id="add-more-fields" className="al-more-fields">
-                <Box id="add-email" label="Email ID" error={visibleError("email")}>
-                  <input
-                    {...props("email")}
-                    type="email"
-                    autoComplete="off"
-                    value={values.email}
-                    onChange={onChange("email")}
-                    onBlur={onBlur("email")}
-                  />
-                </Box>
-
-                <Box id="add-service_interest" label="Service of interest">
-                  <select {...props("service_interest")} value={values.service_interest} onChange={onChange("service_interest")}>
-                    {SERVICES.map((service) => (
-                      <option key={service}>{service}</option>
-                    ))}
-                  </select>
-                </Box>
-
                 <Box id="add-assigned_staff" label="Assigned staff">
                   <input
                     {...props("assigned_staff")}

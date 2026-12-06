@@ -324,3 +324,16 @@ only follow-up appointments got them, and the second one was 2 hours before.
 - Backfill: upcoming active appointments without reminders get them.
 - Guard: function md5 `3ec357e3761af94026e65c33b7b37472` (line endings ignored) and the old trigger condition.
 - Test updated: `appointment_reminders_test.sql` T1 (a regular booking now gets reminders 1 and 2).
+
+## 20261206120000_follow_up_decision_reason_via_no_further_session.sql (NOT YET APPLIED)
+
+Fixes a clash between 20261204120000 (Aavani) and 202612040006 (Sariga). 20261204120000 made
+`record_session_follow_up_decision` require a reason for "No follow-up required". Sariga's
+`record_session_no_further_session` calls that function without details, so it was refused. This puts the "No" branch
+back to how it was (details cleared). The reason now lives only in `no_follow_up_reason`, and the app saves it through
+`record_session_no_further_session`.
+- Guard: function md5 `bf711daeb8425667b6849354b9029079` (line endings ignored).
+- Test updated: `session_records_test.sql` T2.
+- Apply order on production was: Sariga's 202612040001–0006 and 20261205120000, then Aavani's 20261204120000–150000,
+  then this. A fresh database replayed strictly by file name trips the `record_attendance` guard in 20261205120000;
+  replay in the order above.

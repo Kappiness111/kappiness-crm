@@ -8,9 +8,9 @@ import { findOverlappingPeriod } from "../../lib/appointmentSlots";
 import { describeError } from "../../lib/psychologists";
 import { createAvailability, listAvailability, updateAvailability } from "../../lib/psychologistsApi";
 
-/* Weekly availability (several periods per day, with breaks between them) and blocked dates for one
-   psychologist. Used by a psychologist for their own schedule; RLS allows them to manage only their own rows,
-   and the database rejects overlapping active periods. onChanged() lets the caller refresh calendar shading. */
+/* Weekly availability (several periods per day, with breaks between them) for one psychologist, plus their
+   blocked dates read-only (blocking dates is done by staff). Used by a psychologist for their own schedule; RLS
+   allows them to manage only their own rows, and the database rejects overlapping active periods. onChanged() lets the caller refresh calendar shading. */
 export default function AvailabilityManager({ psychologistId, notify, onChanged }) {
   const [periods, setPeriods] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -95,7 +95,8 @@ export default function AvailabilityManager({ psychologistId, notify, onChanged 
         onToggle={toggle}
       />
 
-      <BlockedPeriods psychologistId={psychologistId} notify={notify} />
+      {/* Date blocking is staff-only (migration 202612040003): the psychologist sees their blocked dates read-only. */}
+      <BlockedPeriods psychologistId={psychologistId} notify={notify} canManage={false} />
 
       {form && (
         <AvailabilityForm period={form.period} defaultDay={form.defaultDay} existingPeriods={periods} onSubmit={save} onClose={() => setForm(null)} />

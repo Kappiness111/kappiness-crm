@@ -1,6 +1,6 @@
 "use client";
 
-import { appointmentsOnDay, isSameDay, monthGrid } from "../../lib/calendar";
+import { appointmentsOnDay, formatClock, isSameDay, monthGrid } from "../../lib/calendar";
 import styles from "./dashboard.module.css";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
@@ -10,6 +10,7 @@ function chipClass(appointment) {
   if (appointment.status === "completed") return styles.chipCompleted;
   if (appointment.status === "cancelled") return styles.chipCancelled;
   if (appointment.status === "missed") return styles.chipMissed;
+  if (appointment.type === "follow_up_hold") return styles.chipHold;
   return appointment.type === "follow_up" ? styles.chipFollow : "";
 }
 
@@ -45,14 +46,14 @@ export default function CalendarMonthView({ anchor, appointments, selected, now,
               <span className={styles.monthNum}>{day.getDate()}</span>
               {items.slice(0, MAX_CHIPS).map((item) => (
                 <span key={item.id} className={`${styles.chip} ${chipClass(item)}`}>
-                  {item.start.toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit", hour12: false })} {item.clientName}
+                  {formatClock(item.start)} {item.clientName}
                 </span>
               ))}
               {items.length > MAX_CHIPS ? <span className={styles.more}>+{items.length - MAX_CHIPS} more</span> : null}
               {items.length > 0 ? (
                 <span className={styles.dots} aria-hidden="true">
                   {items.slice(0, 4).map((item) => (
-                    <span key={item.id} className={`${styles.dot} ${item.type === "follow_up" ? styles.dotFollow : ""}`} />
+                    <span key={item.id} className={`${styles.dot} ${item.type !== "regular" ? styles.dotFollow : ""}`} />
                   ))}
                 </span>
               ) : null}

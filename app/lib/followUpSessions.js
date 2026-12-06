@@ -6,7 +6,7 @@
    The database decides all of these; this file only arranges them for the screen. */
 
 import { ACTIVE_APPOINTMENT_STATUSES } from "./appointmentsApi";
-import { isReminderDue } from "./remindersApi";
+import { isReminderDue } from "./reminderDue";
 
 // Follow-up status shown in the list (separate from appointment status and from reminder statuses).
 export const FOLLOW_UP_STATES = {
@@ -69,7 +69,8 @@ export function buildFollowUpSessions({ recommendations, appointments, reminders
       else state = String(current.status).toLowerCase(); // completed | missed | cancelled
     } else state = recommendedAt(rec).getTime() < now.getTime() ? "overdue" : "open";
 
-    const remindersDue = [reminder1, reminder2].filter((row) => row && isReminderDue(row, now)).length;
+    // Only reminders that can still be sent before the current appointment starts.
+    const remindersDue = [reminder1, reminder2].filter((row) => row && isReminderDue(row, now, current)).length;
     const needsAction =
       state === "reschedule" || state === "overdue" || state === "attendance" || remindersDue > 0 || (state === "open" && rec.priority !== "Normal");
 

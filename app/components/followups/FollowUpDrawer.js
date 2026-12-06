@@ -203,8 +203,8 @@ export default function FollowUpDrawer({
           ) : (
             <>
               <div className="reminder-pair">
-                <ReminderCard number={1} reminder={row.reminder1} canManage={viewer.isStaff} now={now} onRecord={onRecordReminder} />
-                <ReminderCard number={2} reminder={row.reminder2} canManage={viewer.isStaff} now={now} onRecord={onRecordReminder} />
+                <ReminderCard number={1} reminder={row.reminder1} canManage={viewer.isStaff} now={now} appointment={current} onRecord={onRecordReminder} />
+                <ReminderCard number={2} reminder={row.reminder2} canManage={viewer.isStaff} now={now} appointment={current} onRecord={onRecordReminder} />
               </div>
               {events.key === eventsKey && events.rows.length > 0 && (
                 <details className="reminder-history">

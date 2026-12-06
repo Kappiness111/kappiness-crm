@@ -4,6 +4,7 @@ import Icon from "../Icon";
 import AppointmentCard from "./AppointmentCard";
 import AvailabilitySummary from "./AvailabilitySummary";
 import CalendarAgendaView from "./CalendarAgendaView";
+import CalendarDayList from "./CalendarDayList";
 import CalendarDayView from "./CalendarDayView";
 import CalendarHeader from "./CalendarHeader";
 import CalendarMonthView from "./CalendarMonthView";
@@ -13,6 +14,7 @@ import styles from "./dashboard.module.css";
 
 /* The centrepiece: header, the view itself, a legend and the selected-day schedule. */
 export default function PsychologistCalendar({
+  psychologistId = null,
   view,
   anchor,
   selected,
@@ -53,6 +55,7 @@ export default function PsychologistCalendar({
           onPrev={onPrev}
           onNext={onNext}
           onToday={onToday}
+          onPickDate={onSelectDate}
         />
         {loading ? <div className={styles.loadingBar} role="status" aria-label="Loading appointments" /> : null}
 
@@ -68,10 +71,14 @@ export default function PsychologistCalendar({
             {effectiveView === "day" && !narrow && <CalendarDayView {...common} />}
             {effectiveView === "day" && narrow && <CalendarAgendaView {...common} supported={supported} />}
             {effectiveView === "month" && <CalendarMonthView {...common} />}
+            {effectiveView === "day" && (
+              <CalendarDayList psychologistId={psychologistId} day={anchor} appointments={appointments} onSelectAppointment={onSelectAppointment} />
+            )}
 
             <div className={styles.gridLegend} aria-label="Legend">
               <span className={styles.legendItem}><span className={`${styles.swatch} ${styles.swSession}`} /> Appointment</span>
               <span className={styles.legendItem}><span className={`${styles.swatch} ${styles.swFollow}`} /> Follow-up session</span>
+              <span className={styles.legendItem}><span className={`${styles.swatch} ${styles.swHold}`} /> Follow-up assigned, not booked yet (Tentative / Pending Confirmation / Confirmed)</span>
               <span className={styles.legendItem}><span className={`${styles.swatch} ${styles.swDone}`} /> Completed</span>
               <span className={styles.legendItem}><span className={`${styles.swatch} ${styles.swCancelled}`} /> Cancelled</span>
               <span className={styles.legendItem}><span className={`${styles.swatch} ${styles.swMissed}`} /> Missed</span>

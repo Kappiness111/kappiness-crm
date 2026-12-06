@@ -139,8 +139,11 @@ export function stepLabel(stepId) {
 }
 
 // Reception wording for the appointment type: only "New Session" or "Follow-up".
+/* New session vs follow-up, strict definition agreed with Aswathy: a follow-up session is a session with
+   session_type = 'Follow-up'; Initial, Regular and Assessment are new sessions. Only while the session row is not
+   loaded yet does a booking with a recommendation count as a follow-up (its session is always 'Follow-up'). */
 export function sessionKind(appointment, session = null) {
-  const followUp = Boolean(appointment && appointment.recommendation_id) || Boolean(session && session.session_type === "Follow-up");
+  const followUp = session ? session.session_type === "Follow-up" : Boolean(appointment && appointment.recommendation_id);
   return { followUp, label: followUp ? "Follow-up" : "New Session" };
 }
 

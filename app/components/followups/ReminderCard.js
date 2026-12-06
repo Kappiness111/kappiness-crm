@@ -1,12 +1,14 @@
 "use client";
 
 import { DeliveryBadge, ResponseBadge } from "../ui/StatusBadges";
-import { DELIVERY_NEXT, canRecordResponse, isReminderDue } from "../../lib/remindersApi";
+import { DELIVERY_NEXT, canRecordResponse, isReminderDue, isReminderPastAppointment } from "../../lib/remindersApi";
 import { formatDateTime } from "../../lib/leads";
 
 /* One reminder slot. Delivery and client response are two separate records, and reminder 1 and 2 are tracked
-   independently: this card never reads or changes the other reminder. */
-export default function ReminderCard({ number, reminder, canManage, now = new Date(), onRecord }) {
+   independently: this card never reads or changes the other reminder.
+   appointment (optional): the reminder's appointment. Once it has started, a Pending reminder is no longer shown as
+   due ("send now"); it is shown as not sent before the appointment. Nothing is recorded automatically. */
+export default function ReminderCard({ number, reminder, canManage, now = new Date(), appointment = null, onRecord }) {
   if (!reminder) {
     return (
       <section className="reminder-card is-empty" aria-label={`Reminder ${number}`}>
@@ -18,7 +20,8 @@ export default function ReminderCard({ number, reminder, canManage, now = new Da
     );
   }
 
-  const due = isReminderDue(reminder, now);
+  const due = isReminderDue(reminder, now, appointment);
+  const late = isReminderPastAppointment(reminder, now, appointment);
   const canDeliver = canManage && (DELIVERY_NEXT[reminder.delivery_status] || []).length > 0;
   const canRespond = canManage && canRecordResponse(reminder);
 
@@ -27,7 +30,7 @@ export default function ReminderCard({ number, reminder, canManage, now = new Da
       <header className="reminder-head">
         <strong>Reminder {number}</strong>
         <span className={due ? "reminder-due" : "muted"}>
-          {due ? "Due now · " : "Due "}
+          {due ? "Due now · " : late ? "Not sent before the appointment · was due " : "Due "}
           {formatDateTime(reminder.due_at)}
         </span>
       </header>

@@ -2,7 +2,7 @@
 -- Run after the production path (supabase/test-bootstrap/README.md) plus 20261204120000.
 --   T0  catalog: constraint, functions, RLS, grants, bucket
 --   T1  Missed is staff-only; a psychologist can still mark Completed
---   T2  no-follow-up reason is required and kept; "Yes" unchanged
+--   T2  "No" works without details; the reason is kept via record_session_no_further_session; "Yes" unchanged
 --   T3  case sheets: who can see, upload and delete (table and storage objects)
 
 BEGIN;
@@ -133,21 +133,16 @@ BEGIN
   IF (SELECT status FROM public.sessions WHERE id = s) <> 'Completed' THEN
     RAISE EXCEPTION 'FIXTURE: session not Completed';
   END IF;
-  BEGIN
-    PERFORM public.record_session_follow_up_decision(s, false, NULL, NULL, NULL);
-    RAISE EXCEPTION 'FAIL T2: "No" saved without a reason';
-  EXCEPTION WHEN invalid_parameter_value THEN NULL;
-  END;
-  BEGIN
-    PERFORM public.record_session_follow_up_decision(s, false, NULL, NULL, '  x ');
-    RAISE EXCEPTION 'FAIL T2: "No" saved with a 1-character reason';
-  EXCEPTION WHEN invalid_parameter_value THEN NULL;
-  END;
-
-  saved := public.record_session_follow_up_decision(s, false, 'ignored', current_date + 7, 'Reason: Goals achieved. Remarks: discharged');
+  -- Since 20261206120000 "No" needs no details here (Sariga's record_session_no_further_session calls it that way)
+  -- and the reason is kept in no_follow_up_reason (202612040006).
+  saved := public.record_session_follow_up_decision(s, false, 'ignored', current_date + 7, 'ignored too');
   IF saved.follow_up_required OR saved.follow_up_purpose IS NOT NULL OR saved.follow_up_date IS NOT NULL
-     OR saved.follow_up_details IS DISTINCT FROM 'Reason: Goals achieved. Remarks: discharged' THEN
+     OR saved.follow_up_details IS NOT NULL THEN
     RAISE EXCEPTION 'FAIL T2: "No" row is %', to_jsonb(saved);
+  END IF;
+  saved := public.record_session_no_further_session(s, 'Reason: Goals achieved. Remarks: discharged');
+  IF saved.follow_up_required OR saved.no_follow_up_reason IS DISTINCT FROM 'Reason: Goals achieved. Remarks: discharged' THEN
+    RAISE EXCEPTION 'FAIL T2: no-further-session reason not kept: %', to_jsonb(saved);
   END IF;
 
   saved := public.record_session_follow_up_decision(s, true, 'Review progress', current_date + 14, 'Bring worksheet');
@@ -159,7 +154,7 @@ BEGIN
     RAISE EXCEPTION 'FAIL T2: "Yes" saved without a purpose';
   EXCEPTION WHEN invalid_parameter_value THEN NULL;
   END;
-  RAISE NOTICE 'PASS T2: no-follow-up reason required and kept; Yes unchanged';
+  RAISE NOTICE 'PASS T2: No without details, reason kept via record_session_no_further_session; Yes unchanged';
 END
 $$;
 

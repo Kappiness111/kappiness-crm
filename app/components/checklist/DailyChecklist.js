@@ -78,6 +78,7 @@ export default function DailyChecklist({
   onOpenClient,
   view = "daily",
   sessionManagement = false,
+  onOpenFollowUps = null,
 }) {
   const [day, setDay] = useState(todayInputValue());
   const [psychologistFilter, setPsychologistFilter] = useState("");
@@ -582,6 +583,7 @@ export default function DailyChecklist({
           onClose={() => setOpenId(null)}
           onChanged={refresh}
           sessionManagement={sessionManagement}
+          onOpenFollowUps={onOpenFollowUps}
         />
       )}
       {sessionManagement && !loading && progressAvailable && progressPosition && typeof document !== "undefined" &&

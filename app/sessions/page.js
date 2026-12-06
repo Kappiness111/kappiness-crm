@@ -3,6 +3,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense } from "react";
 import DailyChecklist from "../components/checklist/DailyChecklist";
+import DailySessionCounts from "../components/sessions/DailySessionCounts";
 import SessionHistory from "../components/checklist/SessionHistory";
 import PageTabs from "../components/PageTabs";
 import PsychologistShell from "../components/psychologists/PsychologistShell";
@@ -48,13 +49,16 @@ function SessionsView() {
           onOpenClient={(id) => router.push(`/clients/${id}`)}
         />
       ) : (
-        <DailyChecklist
-          viewer={viewer}
-          psychologistNames={psychologistNames}
-          notify={notify}
-          onOpenClient={(id) => router.push(`/clients/${id}`)}
-          sessionManagement
-        />
+        <>
+          <DailySessionCounts psychologistNames={psychologistNames} title="Sessions handled per psychologist" />
+          <DailyChecklist
+            viewer={viewer}
+            psychologistNames={psychologistNames}
+            notify={notify}
+            onOpenClient={(id) => router.push(`/clients/${id}`)}
+            sessionManagement
+          />
+        </>
       )}
       <Toast toast={toast} />
     </PsychologistShell>

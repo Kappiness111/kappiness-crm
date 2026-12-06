@@ -1,6 +1,7 @@
 "use client";
 
-import { formatDate, formatTime } from "../lib/leads";
+import { formatClock } from "../lib/calendar";
+import { formatDate } from "../lib/leads";
 import { ACTION_LABELS } from "../lib/appointmentsApi";
 
 export function initialsOf(name) {
@@ -78,7 +79,7 @@ export default function AppointmentTable({
           <div className="appt-row" role="row" key={item.id}>
             <span role="cell" className="appt-when">
               <strong>
-                {formatTime(item.starts_at)}–{formatTime(item.ends_at)}
+                {formatClock(item.starts_at)}–{formatClock(item.ends_at)}
               </strong>
               <small>
                 {formatDate(item.starts_at)} · {minutes} min

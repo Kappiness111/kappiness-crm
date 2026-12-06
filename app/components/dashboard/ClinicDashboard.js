@@ -493,22 +493,25 @@ export default function ClinicDashboard({
         <div className="cd-hero-main">
           <div className="cd-top">
             <GlobalSearch leads={leads} clients={clients} appointments={appointments} onOpenLead={onOpenLead} onOpenClient={onOpenClient} onOpenAppointments={onSeeAppointments} />
-            <button type="button" className="cd-add-lead" onClick={onAddLead}>
-              <Icon name="plus" /> Add lead
-            </button>
             <span className="cd-date">
               <Icon name="calendar" />
               {now ? now.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short", year: "numeric" }) : ""}
             </span>
           </div>
     
-          <header className="cd-hello">
-            <h1>
-              {greeting}
-              {firstName ? `, ${firstName}` : ""}
-            </h1>
-            <p>Here&apos;s what needs your attention today.</p>
-          </header>
+          {/* Greeting on the left; "Add lead" on the right, under the date chip (wraps below on narrow screens). */}
+          <div style={{ display: "flex", alignItems: "flex-start", justifyContent: "space-between", gap: 12, flexWrap: "wrap" }}>
+            <header className="cd-hello">
+              <h1>
+                {greeting}
+                {firstName ? `, ${firstName}` : ""}
+              </h1>
+              <p>Here&apos;s what needs your attention today.</p>
+            </header>
+            <button type="button" className="btn btn-primary" onClick={onAddLead}>
+              <Icon name="plus" /> Add lead
+            </button>
+          </div>
         </div>
         <WeekBars appointments={appointments} now={now} />
       </section>
