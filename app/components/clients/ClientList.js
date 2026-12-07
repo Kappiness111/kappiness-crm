@@ -62,9 +62,8 @@ export default function ClientList({ psychologistId = null, psychologistNames = 
   const [psychologistFilter, setPsychologistFilter] = useState("all");
   const [statusFilter, setStatusFilter] = useState("all");
   const [reload, setReload] = useState(0);
-  // Date-wise filter (My clients): clients with an appointment or session between these days (inclusive).
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
+  // Date filter (My clients): clients with an appointment or session on one chosen day.
+  const [filterDay, setFilterDay] = useState("");
   const [dateClients, setDateClients] = useState({ key: "", ids: null, error: "" });
 
   useEffect(() => {
@@ -108,17 +107,15 @@ export default function ClientList({ psychologistId = null, psychologistNames = 
     };
   }, [psychologistId, psychologistView, reload]);
 
-  /* Basis of the date filter: an appointment of this psychologist starting on a day in the range, any status
+  /* Basis of the date filter: an appointment of this psychologist starting on the chosen (local) day, any status
      except Rescheduled (the replacement appointment counts instead). Every session belongs to an appointment, so
-     this also covers sessions. Days are local (clinic) days. */
-  const dateRangeError = dateFrom && dateTo && dateFrom > dateTo ? "The 'from' date must be on or before the 'to' date." : "";
-  const dateKey = (dateFrom || dateTo) && !dateRangeError ? `${psychologistId}|${dateFrom}|${dateTo}|${reload}` : "";
+     this also covers sessions. */
+  const dateKey = filterDay ? `${psychologistId}|${filterDay}|${reload}` : "";
   useEffect(() => {
     if (!dateKey) return undefined;
     let cancelled = false;
-    const from = dateFrom ? new Date(`${dateFrom}T00:00`) : null;
-    const to = dateTo ? new Date(`${dateTo}T00:00`) : null;
-    if (to) to.setDate(to.getDate() + 1);
+    const from = new Date(`${filterDay}T00:00`);
+    const to = new Date(from.getFullYear(), from.getMonth(), from.getDate() + 1);
     listAppointments({ psychologistId, from, to })
       .then((items) => {
         if (cancelled) return;
@@ -126,12 +123,12 @@ export default function ClientList({ psychologistId = null, psychologistNames = 
         setDateClients({ key: dateKey, ids, error: "" });
       })
       .catch((error) => {
-        if (!cancelled) setDateClients({ key: dateKey, ids: null, error: describeAppointmentError(error, "Could not apply the date filter.") });
+        if (!cancelled) setDateClients({ key: dateKey, ids: null, error: describeAppointmentError(error, "The date filter could not be applied.") });
       });
     return () => {
       cancelled = true;
     };
-  }, [dateKey, dateFrom, dateTo, psychologistId]);
+  }, [dateKey, filterDay, psychologistId]);
   const dateFilterActive = Boolean(dateKey);
   const dateFilterReady = dateFilterActive && dateClients.key === dateKey;
 
@@ -196,25 +193,14 @@ export default function ClientList({ psychologistId = null, psychologistNames = 
           ))}
         </div>
         {psychologistView && (
-          <div className="field-row" role="group" aria-label="Clients with an appointment or session between these dates" style={{ alignItems: "end", gap: 8 }}>
-            <div className="field">
-              <label htmlFor="clients-date-from">Appointment or session from</label>
-              <input id="clients-date-from" type="date" value={dateFrom} max={dateTo || undefined} onChange={(event) => setDateFrom(event.target.value)} />
-            </div>
-            <div className="field">
-              <label htmlFor="clients-date-to">to</label>
-              <input id="clients-date-to" type="date" value={dateTo} min={dateFrom || undefined} onChange={(event) => setDateTo(event.target.value)} />
-            </div>
-            {(dateFrom || dateTo) && (
-              <button
-                type="button"
-                className="btn btn-sm"
-                onClick={() => {
-                  setDateFrom("");
-                  setDateTo("");
-                }}
-              >
-                Clear dates
+          <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <label htmlFor="clients-day" style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
+              <span className="sr-only">Show clients seen on this date</span>
+              <input id="clients-day" type="date" value={filterDay} onChange={(event) => setFilterDay(event.target.value)} />
+            </label>
+            {filterDay && (
+              <button type="button" className="btn btn-sm" onClick={() => setFilterDay("")}>
+                Show all clients
               </button>
             )}
           </div>
@@ -231,13 +217,14 @@ export default function ClientList({ psychologistId = null, psychologistNames = 
         )}
       </div>
 
-      {psychologistView && (dateFrom || dateTo) && (
+      {psychologistView && (
         <p className="subtle-text" role="status" style={{ margin: "0 0 8px" }}>
-          {dateRangeError ||
-            dateClients.error ||
-            (dateFilterReady
-              ? `Showing clients with an appointment or session (any status except rescheduled) ${dateFrom ? `from ${dateFrom}` : ""}${dateFrom && dateTo ? " " : ""}${dateTo ? `to ${dateTo}` : ""}: ${rows.length}.`
-              : "Applying the date filter…")}
+          {!filterDay
+            ? "Choose a date to see only the clients who have an appointment or session that day."
+            : dateClients.error ||
+              (dateFilterReady
+                ? `Clients with an appointment or session on ${formatDate(filterDay)}: ${rows.length}.`
+                : "Applying the date filter…")}
         </p>
       )}
 

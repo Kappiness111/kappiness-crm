@@ -2,37 +2,57 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Icon from "../Icon";
-import { Badge } from "../ui/StatusBadges";
-import { NOTIFICATION_CATEGORIES, loadNotifications, readIds, saveReadIds } from "../../lib/notifications";
+import NotificationToast from "./NotificationToast";
+import useUnreadTitle from "./useUnreadTitle";
+import NotificationSummary from "./NotificationSummary";
+import styles from "./NotificationToast.module.css";
+import { displayOf, useNotificationParts } from "./notificationDisplay";
+import { loadNotifications, NOTIFICATION_CATEGORIES, readIds, saveReadIds } from "../../lib/notifications";
+import { EVENT_CATEGORIES, loadNotificationEvents } from "../../lib/notificationEvents";
 
-/* Bell + panel for staff pages. Built from real records on open (and every 5 minutes); nothing is sent to
-   clients from here. sessionItems: changes made in this browser tab ({ id, text, at, read }).
-   onNavigate(href): opens the related page. */
+const RECENT = 5; // notifications shown before "View all notifications"
+
+/* Bell + notification box for staff pages. Built from real records on open (and every minute); nothing is sent to
+   clients from here. The bell shows the unread count; the box shows the latest notifications and, after
+   "View all notifications", the complete list (read and unread, newest first). Psychologist-related events
+   (bookings, status changes, availability, time off, new profiles) come from app/lib/notificationEvents.js.
+   Read state is kept in this browser (saveReadIds) and shared by the bell, the box and the toast.
+   sessionItems: changes made in this browser tab ({ id, text, at, read }). onNavigate(href): opens the related page. */
 export default function NotificationCenter({ onNavigate, sessionItems = [], onSessionRead }) {
   const [open, setOpen] = useState(false);
+  const [showAll, setShowAll] = useState(false);
   const [items, setItems] = useState([]);
+  const [failed, setFailed] = useState([]); // sources that could not be read, shown in the box
   const [status, setStatus] = useState("idle"); // idle | loading | ready | error
   const [read, setRead] = useState(() => new Set());
   const [filter, setFilter] = useState("all");
+  const [now, setNow] = useState(null); // set on each load, so server and browser render the same HTML
   const wrapRef = useRef(null);
 
   const refresh = useCallback(async () => {
     setStatus((current) => (current === "ready" ? "ready" : "loading"));
     try {
-      setItems(await loadNotifications(new Date()));
+      const at = new Date();
+      const [base, events] = await Promise.all([loadNotifications(at), loadNotificationEvents(at)]);
+      // Events replace base items with the same id (clearer wording, same read state).
+      const byId = new Map(base.map((item) => [item.id, item]));
+      events.forEach((item) => byId.set(item.id, item));
+      setItems([...byId.values()]);
+      setFailed([...(base.failedSources || []), ...(events.failedSources || [])]);
+      setNow(at);
       setStatus("ready");
     } catch (error) {
-      console.error("Failed to load notifications:", error);
+      console.error(`Failed to load notifications: ${(error && error.message) || error}`, error);
       setStatus("error");
     }
   }, []);
 
   useEffect(() => {
-    // First load after mount, then every 5 minutes so the unread count stays current.
+    // First load after mount, then every minute so the unread count and the live pop-up stay current.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setRead(readIds());
     refresh();
-    const timer = setInterval(refresh, 5 * 60000);
+    const timer = setInterval(refresh, 60000);
     return () => clearInterval(timer);
   }, [refresh]);
 
@@ -53,11 +73,33 @@ export default function NotificationCenter({ onNavigate, sessionItems = [], onSe
   }, [open]);
 
   const unread = items.filter((item) => !read.has(item.id)).length + sessionItems.filter((item) => !item.read).length;
-  const categories = useMemo(() => {
-    const present = new Set(items.map((item) => item.category));
-    return Object.keys(NOTIFICATION_CATEGORIES).filter((key) => present.has(key));
+  useUnreadTitle(unread);
+  const parts = useNotificationParts(items); // real details for availability and profile items
+  const ordered = useMemo(() => {
+    const local = sessionItems.map((item) => ({ ...item, sessionItem: true }));
+    const past = [...items.filter((item) => !item.upcoming), ...local].sort((a, b) => new Date(b.at) - new Date(a.at));
+    const upcoming = items.filter((item) => item.upcoming).sort((a, b) => new Date(a.at) - new Date(b.at));
+    return [...past, ...upcoming];
+  }, [items, sessionItems]);
+  const filters = useMemo(() => {
+    const labels = { ...NOTIFICATION_CATEGORIES, ...EVENT_CATEGORIES };
+    const categories = [...new Set(items.map((item) => item.category))];
+    return [
+      { id: "all", label: "All" },
+      { id: "unread", label: "Unread" },
+      ...categories.map((id) => ({ id, label: labels[id]?.label || id })),
+    ];
   }, [items]);
-  const visible = filter === "all" ? items : items.filter((item) => item.category === filter);
+  const matches = (item, id) =>
+    item.sessionItem
+      ? id === "all" || (id === "unread" && !item.read)
+      : id === "all"
+        ? true
+        : id === "unread"
+          ? !read.has(item.id)
+          : item.category === id;
+  const filtered = showAll ? ordered.filter((item) => matches(item, filter)) : ordered;
+  const visible = showAll ? filtered : ordered.slice(0, RECENT);
 
   function markRead(ids) {
     setRead((current) => {
@@ -74,6 +116,13 @@ export default function NotificationCenter({ onNavigate, sessionItems = [], onSe
     onNavigate(item.href);
   }
 
+  function openBox(all) {
+    setShowAll(all);
+    setFilter("all");
+    setOpen(true);
+    refresh();
+  }
+
   return (
     <div className="popover-wrap" ref={wrapRef}>
       <button
@@ -82,20 +131,31 @@ export default function NotificationCenter({ onNavigate, sessionItems = [], onSe
         aria-label={`Notifications${unread ? `, ${unread} unread` : ""}`}
         aria-expanded={open}
         aria-haspopup="dialog"
-        onClick={() => {
-          setOpen((value) => !value);
-          if (!open) refresh();
-        }}
+        onClick={() => (open ? setOpen(false) : openBox(false))}
       >
         <Icon name="bell" />
-        {unread > 0 && <span className="dot" />}
+        {unread > 0 && (
+          <span className={styles.count} aria-hidden="true">
+            {unread > 9 ? "9+" : unread}
+          </span>
+        )}
       </button>
+      <NotificationToast
+        items={items}
+        ready={status === "ready"}
+        read={read}
+        hidden={open}
+        parts={parts}
+        onAcknowledge={markRead}
+        onView={() => openBox(true)}
+      />
 
       {open && (
-        <div className="menu notif-panel notif-center" role="dialog" aria-label="Notifications">
+        <div className={`menu notif-panel notif-center ${styles.box}`} role="dialog" aria-label="Notifications">
           <div className="notif-head">
             <strong>
-              Notifications {unread > 0 ? <span className="muted num">· {unread} unread</span> : null}
+              Notifications
+              {unread > 0 ? <span className={styles.newLabel}>{unread} New</span> : null}
             </strong>
             {unread > 0 && (
               <button
@@ -111,11 +171,12 @@ export default function NotificationCenter({ onNavigate, sessionItems = [], onSe
             )}
           </div>
 
-          {categories.length > 1 && (
-            <div className="notif-filters" role="radiogroup" aria-label="Show">
-              {["all", ...categories].map((key) => (
-                <button key={key} type="button" role="radio" aria-checked={filter === key} className={filter === key ? "is-active" : ""} onClick={() => setFilter(key)}>
-                  {key === "all" ? "All" : NOTIFICATION_CATEGORIES[key].label}
+          {showAll && (
+            <div className={styles.filters} role="radiogroup" aria-label="Show notifications">
+              {filters.map((item) => (
+                <button key={item.id} type="button" role="radio" aria-checked={filter === item.id} onClick={() => setFilter(item.id)}>
+                  {item.label}
+                  <span className={styles.chipCount}>{ordered.filter((entry) => matches(entry, item.id)).length}</span>
                 </button>
               ))}
             </div>
@@ -123,42 +184,58 @@ export default function NotificationCenter({ onNavigate, sessionItems = [], onSe
 
           <div className="notif-list">
             {status === "loading" && <p className="notif-empty">Loading notifications…</p>}
-            {status === "error" && <p className="notif-empty">We couldn&apos;t load notifications. Close and open this panel to try again.</p>}
+            {status === "error" && <p className="notif-empty">We couldn&apos;t load notifications. Close and open this box to try again.</p>}
 
-            {filter === "all" &&
-              sessionItems.map((item) => (
-                <div className={`notif-item ${item.read ? "" : "unread"}`} key={item.id}>
-                  <span className="notif-meta">
-                    <Badge tone="neutral">Just now</Badge>
-                  </span>
-                  <strong>{item.text}</strong>
-                  <small>{new Date(item.at).toLocaleString("en-GB", { hour: "numeric", minute: "2-digit", day: "numeric", month: "short" })}</small>
-                </div>
-              ))}
-
-            {status === "ready" &&
-              visible.map((item) => {
-                const meta = NOTIFICATION_CATEGORIES[item.category];
-                const isRead = read.has(item.id);
+            {visible.map((item) => {
+              if (item.sessionItem) {
                 return (
-                  <button type="button" className={`notif-item ${isRead ? "" : "unread"}`} key={item.id} onClick={() => openItem(item)}>
-                    <span className="notif-meta">
-                      <Badge tone={meta.tone}>{meta.label}</Badge>
-                      {!isRead && <span className="sr-only">Unread.</span>}
-                    </span>
-                    <strong>{item.title}</strong>
-                    <small>{item.message}</small>
-                    <span className="notif-action">
-                      {item.action} <Icon name="arrowRight" />
-                    </span>
-                  </button>
+                  <div className={`notif-item ${item.read ? "" : "unread"}`} key={item.id}>
+                    <NotificationSummary
+                      display={{ title: item.text, description: "", icon: "check", tone: "info" }}
+                      at={item.at}
+                      now={now}
+                      unread={!item.read}
+                    />
+                  </div>
                 );
-              })}
+              }
+              if (status !== "ready") return null;
+              const isRead = read.has(item.id);
+              return (
+                <button type="button" className={`notif-item ${isRead ? "" : "unread"}`} key={item.id} onClick={() => openItem(item)}>
+                  <NotificationSummary display={displayOf(item, parts)} at={item.at} now={now} unread={!isRead} />
+                </button>
+              );
+            })}
 
-            {status === "ready" && visible.length === 0 && sessionItems.length === 0 && (
-              <p className="notif-empty">You&apos;re all caught up. There are no notifications at the moment.</p>
+            {status === "ready" && visible.length === 0 && (
+              <p className="notif-empty">
+                {filter === "all" ? "You’re all caught up. There are no notifications at the moment." : "No notifications match this filter."}
+              </p>
             )}
           </div>
+
+          {failed.length > 0 && (
+            <p className={styles.problem} role="status">
+              Some notifications could not be loaded ({[...new Set(failed.map((item) => item.source))].join(", ")}). Details are in the browser console.
+            </p>
+          )}
+
+          {status === "ready" && ordered.length > RECENT && (
+            <div className={styles.foot}>
+              <span className="muted">{showAll ? `${filtered.length} notifications` : `Latest ${RECENT} of ${ordered.length}`}</span>
+              <button
+                type="button"
+                className="text-button"
+                onClick={() => {
+                  setShowAll((value) => !value);
+                  setFilter("all");
+                }}
+              >
+                {showAll ? "Show recent only" : "View all notifications"}
+              </button>
+            </div>
+          )}
         </div>
       )}
     </div>

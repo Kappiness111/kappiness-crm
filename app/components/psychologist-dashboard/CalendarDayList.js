@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { STATUS_META, addDays, appointmentsOnDay, formatClock, startOfDay } from "../../lib/calendar";
+import { STATUS_META, addDays, appointmentsOnDay, formatClock24, startOfDay } from "../../lib/calendar";
 import { isFollowUpSession, listSessions } from "../../lib/sessionsApi";
 import styles from "./dashboard.module.css";
 
@@ -62,7 +62,7 @@ export default function CalendarDayList({ psychologistId, day, appointments, onS
                 return (
                   <tr key={item.id}>
                     <td className="num">
-                      {formatClock(item.start)}–{formatClock(item.end)}
+                      {formatClock24(item.start)}–{formatClock24(item.end)}
                     </td>
                     <td>
                       <button type="button" className="link-btn" onClick={() => onSelectAppointment(item)}>
@@ -80,7 +80,7 @@ export default function CalendarDayList({ psychologistId, day, appointments, onS
               {followUps.map((entry) => (
                 <tr key={`fu-${entry.id}`}>
                   <td className="num">
-                    {formatClock(entry.start)}–{formatClock(entry.end)}
+                    {formatClock24(entry.start)}–{formatClock24(entry.end)}
                   </td>
                   <td>
                     <button type="button" className="link-btn" onClick={() => onSelectAppointment(entry)}>
