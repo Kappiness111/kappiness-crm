@@ -158,6 +158,11 @@ export async function loadNotifications(now = new Date()) {
 
   const items = [];
   const name = (row) => (row && row.client && row.client.full_name) || "A client";
+  // Saved actor / profile names can be an account's email address; never show those.
+  const shown = (value, fallback) => {
+    const text = String(value || "").trim();
+    return text && text !== "System" && !/\S+@\S+\.\S+/.test(text) ? text : fallback;
+  };
 
   rescheduleAsks.forEach((row) => {
     const appt = row.appointment;
@@ -223,7 +228,7 @@ export async function loadNotifications(now = new Date()) {
   availabilityChanges.forEach((row) => {
     const details = row.details || {};
     if (details.changed_by === "staff") return; // staff made it themselves: nothing to tell staff
-    const who = details.psychologist_name || row.actor_name || "A psychologist";
+    const who = shown(details.psychologist_name, shown(row.actor_name, "A psychologist"));
     if (row.entity_type === "psychologist_profile") {
       const sections = Array.isArray(details.sections) && details.sections.length ? details.sections.join(", ") : "profile details";
       items.push({
@@ -253,7 +258,7 @@ export async function loadNotifications(now = new Date()) {
       id: `status-${row.id}`,
       category: "status",
       title: `${name(appt)}: appointment ${String(row.new_status).toLowerCase()}`,
-      message: `${appt ? `Appointment on ${fmt(appt.starts_at)}. ` : ""}${row.changed_by_name ? `By ${row.changed_by_name}.` : ""}${row.reason ? ` ${row.reason}` : ""}`,
+      message: `${appt ? `Appointment on ${fmt(appt.starts_at)}. ` : ""}${row.changed_by_name ? `By ${shown(row.changed_by_name, "a team member")}.` : ""}${row.reason ? ` ${row.reason}` : ""}`,
       at: row.changed_at,
       href: appt && appt.client_id ? `/clients/${appt.client_id}` : "/?view=Confirmed",
       action: "View client",
