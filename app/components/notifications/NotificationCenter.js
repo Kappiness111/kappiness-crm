@@ -22,6 +22,7 @@ export default function NotificationCenter({ onNavigate, sessionItems = [], onSe
   const [open, setOpen] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const [items, setItems] = useState([]);
+  const [sourceStatus, setSourceStatus] = useState({});
   const [failed, setFailed] = useState([]); // sources that could not be read, shown in the box
   const [status, setStatus] = useState("idle"); // idle | loading | ready | error
   const [read, setRead] = useState(() => new Set());
@@ -36,13 +37,23 @@ export default function NotificationCenter({ onNavigate, sessionItems = [], onSe
       const [base, events] = await Promise.all([loadNotifications(at), loadNotificationEvents(at)]);
       // Events replace base items with the same id (clearer wording, same read state).
       const byId = new Map(base.map((item) => [item.id, item]));
-      events.forEach((item) => byId.set(item.id, item));
+      events.forEach((item) => {
+        const existing = byId.get(item.id);
+        byId.set(
+          item.id,
+          existing
+            ? { ...existing, ...item, sources: [...new Set([...(existing.sources || []), ...(item.sources || [])])] }
+            : item
+        );
+      });
       setItems([...byId.values()]);
+      setSourceStatus({ ...(base.sourceStatus || {}), ...(events.sourceStatus || {}) });
       setFailed([...(base.failedSources || []), ...(events.failedSources || [])]);
       setNow(at);
       setStatus("ready");
     } catch (error) {
       console.error(`Failed to load notifications: ${(error && error.message) || error}`, error);
+      setSourceStatus((current) => Object.fromEntries(Object.keys(current).map((source) => [source, false])));
       setStatus("error");
     }
   }, []);
@@ -142,8 +153,9 @@ export default function NotificationCenter({ onNavigate, sessionItems = [], onSe
       </button>
       <NotificationToast
         items={items}
-        ready={status === "ready"}
+        ready={status !== "loading" && status !== "idle"}
         read={read}
+        sourceStatus={sourceStatus}
         hidden={open}
         parts={parts}
         onAcknowledge={markRead}

@@ -267,8 +267,22 @@ export async function loadNotifications(now = new Date()) {
 
   // Needs-action first (reschedule, reminders, overdue), then upcoming in time order, then recent changes.
   const order = { reschedule: 0, reminder: 1, followup: 2, lead: 3, appointment: 4, availability: 5, profile: 5, status: 6 };
-  const sorted = items.sort((a, b) => order[a.category] - order[b.category] || (a.upcoming ? new Date(a.at) - new Date(b.at) : new Date(b.at) - new Date(a.at)));
+  const sourceByCategory = {
+    reschedule: "reschedule requests",
+    reminder: "due reminders",
+    appointment: "upcoming appointments",
+    followup: "follow-ups not booked",
+    lead: "lead call-backs",
+    availability: "availability and profile changes",
+    profile: "availability and profile changes",
+    status: "appointment status changes",
+  };
+  const sorted = items
+    .map((item) => ({ ...item, sources: [sourceByCategory[item.category]] }))
+    .sort((a, b) => order[a.category] - order[b.category] || (a.upcoming ? new Date(a.at) - new Date(b.at) : new Date(b.at) - new Date(a.at)));
   sorted.failedSources = failures; // [{ source, message, details, hint, code, status }]
+  const sourceNames = Object.values(sourceByCategory).filter((source, index, sources) => sources.indexOf(source) === index);
+  sorted.sourceStatus = Object.fromEntries(sourceNames.map((source) => [source, !failures.some((failure) => failure.source === source)]));
   return sorted;
 }
 

@@ -44,8 +44,8 @@ function playDing() {
      ×                       dismisses the toast only: the notification stays unread in the box
    A short ding plays once per toast. hidden: true while the notification box is open.
    items / ready / read: the bell's list, load state and read ids. parts: display details (useNotificationParts). */
-export default function NotificationToast({ items, ready, read, hidden = false, parts = {}, onAcknowledge, onView }) {
-  const { current, waiting, done } = useNewNotificationQueue({ items, ready, read });
+export default function NotificationToast({ items, ready, read, sourceStatus = {}, hidden = false, parts = {}, onAcknowledge, onView }) {
+  const { current, waiting, done } = useNewNotificationQueue({ items, ready, read, sourceStatus });
   const currentId = current ? current.id : "";
   const visible = Boolean(current) && !hidden;
   const [now, setNow] = useState(null); // set after mount, so server and browser render the same HTML

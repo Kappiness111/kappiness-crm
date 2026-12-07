@@ -262,6 +262,16 @@ export async function loadNotificationEvents(now = new Date()) {
       });
     });
 
-  items.failedSources = failures; // [{ source, message, details, hint, code, status }]
-  return items;
+  const sourceByCategory = {
+    booking: "new bookings",
+    status: "appointment status changes (7 days)",
+    availability: "availability changes by staff",
+    timeoff: "time off",
+    psychologist: "psychologists",
+  };
+  const sourcedItems = items.map((item) => ({ ...item, sources: [sourceByCategory[item.category]] }));
+  sourcedItems.failedSources = failures; // [{ source, message, details, hint, code, status }]
+  const sources = Object.values(sourceByCategory);
+  sourcedItems.sourceStatus = Object.fromEntries(sources.map((source) => [source, !failures.some((failure) => failure.source === source)]));
+  return sourcedItems;
 }
