@@ -42,7 +42,21 @@ export async function getSessionFollowUpDecision(sessionId) {
   const supabase = createClient();
   const { data, error } = await supabase.rpc("get_session_follow_up_decision", { p_session_id: sessionId });
   if (error) throw error;
-  return Array.isArray(data) ? data[0] || null : data;
+  const decision = Array.isArray(data) ? data[0] || null : data;
+  if (decision && !decision.follow_up_required && decision.no_follow_up_reason === undefined) {
+    // The reason column (202612040006) is not part of get_session_follow_up_decision; read it directly.
+    const reason = await supabase.from("session_follow_up_decisions").select("no_follow_up_reason").eq("session_id", sessionId).maybeSingle();
+    if (!reason.error && reason.data) decision.no_follow_up_reason = reason.data.no_follow_up_reason;
+  }
+  return decision;
+}
+
+// "No further session needed", with the reason (record_session_no_further_session, 202612040006).
+export async function saveNoFurtherSession(sessionId, reason) {
+  const supabase = createClient();
+  const { data, error } = await supabase.rpc("record_session_no_further_session", { p_session_id: sessionId, p_reason: reason });
+  if (error) throw error;
+  return Array.isArray(data) ? data[0] : data;
 }
 
 export async function saveSessionFollowUpDecision(sessionId, values) {
@@ -95,6 +109,12 @@ export function followUpStart(date, time) {
    Resolves to { decision, followUp, steps: [{ ok, text }] }. Throws only when step 1 fails. */
 export async function recordFollowUpDecision(context, values) {
   const steps = [];
+  if (!values.followUpRequired && values.noFollowUpReason) {
+    // One call records the decision and keeps the reason (no_follow_up_reason, 202612040006).
+    const saved = await saveNoFurtherSession(context.id, values.noFollowUpReason);
+    steps.push({ ok: true, text: "Recorded: no follow-up required, with the reason. No follow-up record was created." });
+    return { decision: saved, followUp: null, steps };
+  }
   const decision = await saveSessionFollowUpDecision(context.id, {
     followUpRequired: values.followUpRequired,
     purpose: values.followUpRequired ? values.purpose : "",

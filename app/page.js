@@ -13,6 +13,8 @@ import { CRM_NAV, CRM_VIEWS, crmSectionOf, roleLabel } from "./lib/navigation";
 import PageTabs from "./components/PageTabs";
 import NotificationCenter from "./components/notifications/NotificationCenter";
 import FollowUpReport from "./components/reports/FollowUpReport";
+import IncentiveReport from "./components/reports/IncentiveReport";
+import { isCrmAdmin } from "./lib/incentivesApi";
 import ClinicDashboard from "./components/dashboard/ClinicDashboard";
 import { daySummary, scheduleForDay } from "./lib/scheduleCapacity";
 import { HelpButton } from "./components/help/CrmGuide";
@@ -234,7 +236,8 @@ export default function DashboardPage() {
   const [dashRange, setDashRange] = useState(DEFAULT_RANGE);
   const [dashScope, setDashScope] = useState("all"); // all | mine
   const [dashTab, setDashTab] = useState("appointments"); // schedule card tab
-  const [reportTab, setReportTab] = useState("leads"); // leads | followups
+  const [reportTab, setReportTab] = useState("leads"); // leads | followups | incentives
+  const [isAdmin, setIsAdmin] = useState(false); // from is_crm_admin(): only admins see the Incentives tab
   const [dashSearch, setDashSearch] = useState("");
   // Follow Ups view filters (Day 22). They narrow the grouped lists only; the summary cards keep the totals.
   const [followUpSearch, setFollowUpSearch] = useState("");
@@ -297,6 +300,17 @@ export default function DashboardPage() {
       cancelled = true;
     };
   }, [psychologistsReload]);
+
+  useEffect(() => {
+    if (!currentStaff.id || currentStaff.role === "psychologist") return undefined;
+    let cancelled = false;
+    isCrmAdmin().then((admin) => {
+      if (!cancelled) setIsAdmin(admin);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [currentStaff.id, currentStaff.role]);
 
   useEffect(() => {
     if (currentStaff.role !== "psychologist" || !currentStaff.id) return undefined;
@@ -2809,7 +2823,9 @@ const filteredLeads = useMemo(() => {
               <p>
                 {reportTab === "leads"
                   ? "Where leads come from, how psychologists convert them, why leads are lost and who handles them."
-                  : "Every booked follow-up session, by psychologist and status."}
+                  : reportTab === "incentives"
+                    ? "Sessions required, completed and remaining against each psychologist's incentive target."
+                    : "Every booked follow-up session, by psychologist and status."}
               </p>
             </div>
           </header>
@@ -2821,6 +2837,7 @@ const filteredLeads = useMemo(() => {
             items={[
               { id: "leads", label: "Leads" },
               { id: "followups", label: "Follow-up sessions" },
+              ...(isAdmin ? [{ id: "incentives", label: "Incentives" }] : []),
             ]}
           />
 
@@ -2840,6 +2857,10 @@ const filteredLeads = useMemo(() => {
               </div>
               {renderDashboardAnalytics()}
             </div>
+          )}
+
+          {reportTab === "incentives" && isAdmin && (
+            <IncentiveReport psychologists={psychologists} isAdmin={isAdmin} now={now || undefined} notify={flash} />
           )}
 
           {reportTab === "followups" && <FollowUpReport psychologistNames={psychologistNames} onOpenClient={(id) => router.push(`/clients/${id}`)} />}

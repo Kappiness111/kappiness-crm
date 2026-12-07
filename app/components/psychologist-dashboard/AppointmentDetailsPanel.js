@@ -120,15 +120,11 @@ export default function AppointmentDetailsPanel({ appointment, now = new Date(),
             <button type="button" className="btn" disabled={busy} onClick={() => setForm("cancel")}>
               Cancel appointment
             </button>
+            {/* No "Mark as missed" here: missed sessions are recorded by reception on the staff side. */}
             {started && (
-              <>
-                <button type="button" className="btn" disabled={busy} onClick={() => onStatus(appointment, "missed")}>
-                  Mark as missed
-                </button>
-                <button type="button" className="btn btn-primary" disabled={busy} onClick={() => onStatus(appointment, "completed")}>
-                  <Icon name="check" /> Mark as completed
-                </button>
-              </>
+              <button type="button" className="btn btn-primary" disabled={busy} onClick={() => onStatus(appointment, "completed")}>
+                <Icon name="check" /> Mark as completed
+              </button>
             )}
           </>
         )}

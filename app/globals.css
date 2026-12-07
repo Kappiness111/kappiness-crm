@@ -2896,3 +2896,150 @@ h1, h2, h3, h4 { font-family: var(--font); letter-spacing: -0.01em; }
   .lead-booking { padding: 12px; }
   .booking-inline-foot > * { flex: 1 1 auto; }
 }
+
+/* Client profile: case sheets (PDF upload, list) */
+.case-sheets { display: flex; flex-direction: column; gap: 14px; }
+.cs-upload { display: flex; flex-direction: column; gap: 10px; }
+.cs-drop { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border: 1px dashed var(--border-strong, var(--divider)); border-radius: 8px; background: var(--surface-2); color: var(--text-2); cursor: pointer; transition: border-color 140ms, background 140ms; }
+.cs-drop:hover, .cs-drop.is-over, .cs-drop:focus-within { border-color: var(--brand); background: var(--surface); }
+.cs-drop.has-file { border-style: solid; }
+.cs-drop .ui-svg { width: 22px; height: 22px; flex: none; color: var(--brand); }
+.cs-drop span { display: flex; flex-direction: column; min-width: 0; }
+.cs-drop strong { color: var(--text); font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cs-drop small { font-size: 12.5px; }
+.cs-upload-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.cs-upload-row input { flex: 1 1 220px; min-width: 0; }
+.cs-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.cs-list li { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--divider); }
+.cs-list li:first-child { border-top: 0; }
+.cs-file { flex: none; display: grid; place-items: center; width: 38px; height: 44px; border: 1px solid var(--divider); border-radius: 4px; background: var(--surface-2); color: var(--danger, #b42318); font: 600 11px/1 var(--font-mono, monospace); }
+.cs-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.cs-main strong { font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cs-main small { font-size: 12.5px; overflow-wrap: anywhere; }
+.cs-actions { flex: none; display: flex; gap: 6px; }
+@media (max-width: 599px) {
+  .cs-list li { flex-wrap: wrap; }
+  .cs-actions { width: 100%; padding-left: 50px; }
+  .cs-upload-row .btn { flex: 1 1 100%; }
+}
+
+/* ----- incentive progress (psychologist card + admin report) ----- */
+.meter-track.tone-success span { background: var(--chart-2); }
+.meter-track.tone-warning span { background: var(--warning-dot); }
+.incentive-body { display: flex; align-items: center; gap: 20px; flex-wrap: wrap; }
+.incentive-stats { flex: 1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; min-width: 240px; margin: 0; }
+.incentive-stats div { display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; }
+.incentive-stats dt { font-size: 12px; color: var(--text-3); }
+.incentive-stats dd { margin: 0; font-size: 20px; font-weight: 600; }
+.incentive-note { margin: 0; }
+@media (max-width: 560px) { .incentive-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+.incentive-list { list-style: none; margin: 0; padding: 0; }
+.incentive-list > li { border-top: 1px solid var(--border); }
+.incentive-list > li:first-child { border-top: 0; }
+.incentive-list > li.is-editing { background: var(--surface-2); }
+.incentive-row { display: grid; grid-template-columns: minmax(160px, 1.2fr) minmax(180px, 2fr) auto auto; align-items: center; gap: 10px 16px; padding: 12px 16px; }
+.incentive-who { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.incentive-who small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.incentive-meter { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.incentive-meter small { font-size: 12px; color: var(--text-3); }
+.incentive-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px 12px; padding: 0 16px 14px; }
+.incentive-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-3); }
+.incentive-form label.grow { flex: 1; min-width: 200px; }
+.incentive-form input[type="number"] { width: 110px; }
+.incentive-form-actions { display: flex; gap: 8px; margin-left: auto; }
+.incentive-form .field-error, .incentive-form .subtle-text { flex-basis: 100%; margin: 0; }
+@media (max-width: 767px) {
+  .incentive-row { grid-template-columns: minmax(0, 1fr) auto; }
+  .incentive-meter { grid-column: 1 / -1; grid-row: 2; }
+}
+
+/* ----- lead drawer: confirm and book on one screen ----- */
+/* Three numbered steps side by side (psychologist & service | date | time), then one bar with the summary and button. */
+.drawer-columns[hidden] { display: none; }
+.lead-booking { container-type: inline-size; margin-top: 0; padding: 0; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); overflow: hidden; }
+.booking-inline { display: flex; flex-direction: column; gap: 0; min-width: 0; }
+.booking-inline-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; border-bottom: 1px solid var(--divider); }
+.booking-inline-head h4 { margin: 0; font-size: 15px; font-weight: 600; color: var(--text); text-transform: none; letter-spacing: 0; }
+.booking-inline > .notice, .booking-inline > fieldset { margin: 12px 16px 0; }
+
+.bk-steps { display: grid; grid-template-columns: minmax(210px, 1fr) minmax(270px, 310px) minmax(200px, 1fr); }
+.bk-step { display: flex; flex-direction: column; gap: 12px; min-width: 0; padding: 14px 16px; }
+.bk-step + .bk-step { border-left: 1px solid var(--divider); }
+.bk-step-head { display: flex; align-items: center; gap: 8px; min-height: 24px; }
+.bk-num { display: inline-grid; place-items: center; width: 22px; height: 22px; flex: none; border-radius: 50%; background: var(--surface-2); border: 1px solid var(--border); color: var(--text-2); font-size: 12px; font-weight: 600; }
+.bk-num svg { width: 14px; height: 14px; }
+.bk-step-head.is-done .bk-num { background: var(--brand); border-color: var(--brand); color: var(--surface); }
+.bk-step-title { font-size: 13.5px; font-weight: 600; color: var(--text); }
+.bk-step-value { margin-left: auto; font-size: 12.5px; font-weight: 600; color: var(--brand); white-space: nowrap; }
+.bk-step .field-grid { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.bk-step .slot-panel h4 { display: none; }
+.bk-step-times .slot-panel { max-height: 330px; overflow-y: auto; }
+.bk-step-times .slot-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(92px, 1fr)); }
+.bk-add-note { align-self: flex-start; display: inline-flex; align-items: center; gap: 4px; padding: 0; border: 0; background: none; color: var(--brand); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
+.bk-add-note svg { width: 16px; height: 16px; }
+.bk-step textarea { min-height: 0; resize: vertical; }
+
+.bk-bar { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-top: 1px solid var(--divider); background: var(--surface-2); }
+.bk-bar-summary { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.bk-bar-summary strong { color: var(--text); }
+.bk-bar-summary span { color: var(--text-2); }
+.bk-bar-summary .field-error { margin: 0; }
+
+@container (max-width: 780px) {
+  .bk-steps { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .bk-steps > :first-child { grid-column: 1 / -1; border-bottom: 1px solid var(--divider); }
+  .bk-steps > :nth-child(2) { border-left: 0; }
+  .bk-step .field-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+}
+@container (max-width: 540px) {
+  .bk-steps, .bk-step .field-grid { grid-template-columns: minmax(0, 1fr); }
+  .bk-step + .bk-step { border-left: 0; border-top: 1px solid var(--divider); }
+  .bk-steps > :first-child { border-bottom: 0; }
+  .bk-step-times .slot-panel { max-height: none; }
+  .bk-bar { flex-wrap: wrap; }
+  .bk-bar-summary { flex-basis: 100%; }
+  .bk-bar > button { flex: 1; }
+}
+
+
+a.cd-mini { display: inline-flex; align-items: center; gap: 4px; line-height: 1; text-decoration: none; }
+a.cd-mini svg { width: 14px; height: 14px; }
+
+/* ----- psychologist: one screen per session (client file | session steps) ----- */
+.modal.drawer.session-workspace { width: min(1120px, 100%); }
+.sw-head { align-items: center; }
+.sw-who { display: flex; align-items: center; gap: 12px; min-width: 0; flex-wrap: wrap; }
+.sw-who h2 { margin: 0; }
+.sw-when { margin: 2px 0 0; color: var(--text-3); font-size: 13px; }
+.sw-body { display: grid; grid-template-columns: minmax(260px, 0.85fr) minmax(0, 1.4fr); gap: 20px; align-items: start; }
+.sw-file { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.sw-card { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.sw-card h3, .sw-step-head h3 { margin: 0; font-size: 14px; font-weight: 600; color: var(--text); }
+.sw-kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; margin: 0; font-size: 13px; }
+.sw-kv dt { color: var(--text-3); }
+.sw-kv dd { margin: 0; overflow-wrap: anywhere; }
+.sw-card > .btn { align-self: flex-start; }
+.sw-history { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; max-height: 260px; overflow-y: auto; font-size: 13px; }
+.sw-history li { padding-bottom: 8px; border-bottom: 1px solid var(--divider); }
+.sw-history li:last-child { border-bottom: 0; padding-bottom: 0; }
+.sw-history p { margin: 4px 0 0; color: var(--text-2); white-space: pre-wrap; display: -webkit-box; -webkit-line-clamp: 3; line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.sw-cases .section { margin: 0; }
+.sw-steps { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.sw-step { display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.sw-step.is-locked { background: var(--surface-2); }
+.sw-step-head { display: flex; align-items: center; gap: 10px; }
+.sw-num { display: inline-grid; place-items: center; width: 24px; height: 24px; flex: none; border-radius: 50%; border: 1px solid var(--border); background: var(--surface-2); color: var(--text-2); font-size: 12px; font-weight: 600; }
+.sw-num svg { width: 14px; height: 14px; }
+.sw-num.is-done { background: var(--brand); border-color: var(--brand); color: var(--surface); }
+.sw-locked { margin: 0; }
+.sw-ok { margin: 0; color: var(--success-text); font-size: 13.5px; font-weight: 500; }
+.sw-notes { width: 100%; min-height: 110px; resize: vertical; }
+.sw-row { display: flex; gap: 8px; flex-wrap: wrap; }
+@media (max-width: 860px) { .sw-body { grid-template-columns: minmax(0, 1fr); } }
+
+/* Top bar: incentive progress for a psychologist */
+.incentive-chip { gap: 6px; }
+.incentive-chip b { font-size: 13px; }
+.incentive-chip.is-done { color: var(--success-text); }
+@media (max-width: 640px) { .incentive-chip-label { display: none; } }

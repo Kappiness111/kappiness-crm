@@ -42,7 +42,6 @@ export const PSYCHOLOGIST_NAV = [
   { id: "dashboard", label: "My day", icon: "dashboard", section: "My workspace" },
   { id: "clients", label: "My clients", icon: "user", section: "My workspace" },
   { id: "calendar", label: "Calendar", icon: "calendar", section: "My workspace" },
-  { id: "sessions", label: "Sessions", icon: "clipboard", section: "My workspace" },
   { id: "recommendations", label: "Follow-ups", icon: "note", section: "My workspace" },
   { id: "availability", label: "My availability", icon: "clock", section: "My workspace" },
   { id: "profile", label: "My profile", icon: "user", section: "Account" },

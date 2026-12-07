@@ -11,7 +11,16 @@ import {
   getSessionFollowUpDecision,
   recordFollowUpDecision,
 } from "../../lib/sessionFollowUpApi";
+import { NO_FOLLOW_UP_REASONS } from "../../lib/followUpReasons";
+import { OTHER_REASON, reasonWithRemarks } from "../ReasonDialog";
 import styles from "./checklist.module.css";
+
+// "Reason: X. Remarks: Y" back into its parts, so a saved reason shows in the form again.
+function splitReason(text) {
+  const match = /^Reason: (.*?)(?:\. Remarks: ([\s\S]*))?$/.exec(String(text || ""));
+  if (!match) return { reason: text ? OTHER_REASON : "", remarks: String(text || "") };
+  return { reason: match[1], remarks: match[2] || "" };
+}
 
 const pad = (value) => String(value).padStart(2, "0");
 const clock24 = (value) => {
@@ -30,6 +39,8 @@ export default function SessionFollowUpDecision({ sessionId, notify, onSaved, ca
   const [date, setDate] = useState("");
   const [time, setTime] = useState("");
   const [details, setDetails] = useState("");
+  const [noReason, setNoReason] = useState(""); // why no further session is needed
+  const [noRemarks, setNoRemarks] = useState("");
   const [submitted, setSubmitted] = useState(false);
   const [steps, setSteps] = useState([]);
   const [busy, setBusy] = useState(false);
@@ -47,6 +58,11 @@ export default function SessionFollowUpDecision({ sessionId, notify, onSaved, ca
           setPurpose(saved.follow_up_purpose || "");
           setDate(saved.follow_up_date || "");
           setDetails(saved.follow_up_details || "");
+          if (!saved.follow_up_required && saved.no_follow_up_reason) {
+            const parts = splitReason(saved.no_follow_up_reason);
+            setNoReason(parts.reason);
+            setNoRemarks(parts.remarks);
+          }
           if (saved.follow_up_required && followUp && followUp.proposed_starts_at) setTime(clock24(followUp.proposed_starts_at));
         }
         setState({ status: "ready", error: "", saved, context, followUp });
@@ -83,6 +99,11 @@ export default function SessionFollowUpDecision({ sessionId, notify, onSaved, ca
     }
     if (details.length > 1000) errors.details = "Keep the details under 1000 characters.";
   }
+  if (required === "no") {
+    if (!noReason) errors.noReason = "Choose why no further session is needed.";
+    else if (noReason === OTHER_REASON && noRemarks.trim().length < 3) errors.noReason = "Add a short note explaining the reason.";
+    else if (reasonWithRemarks(noReason, noRemarks).length > 500) errors.noReason = "Keep the reason and remarks under 500 characters.";
+  }
   const show = (field) => (submitted ? errors[field] : undefined);
 
   async function save(event) {
@@ -104,6 +125,7 @@ export default function SessionFollowUpDecision({ sessionId, notify, onSaved, ca
         date,
         time,
         details: details.trim(),
+        noFollowUpReason: required === "no" ? reasonWithRemarks(noReason, noRemarks) : "",
       });
       setSteps(result.steps);
       setState((current) => ({ ...current, saved: result.decision, followUp: result.followUp || current.followUp }));
@@ -151,6 +173,37 @@ export default function SessionFollowUpDecision({ sessionId, notify, onSaved, ca
             No follow-up required
           </label>
         </div>
+        {required === "no" && (
+          <div className={styles.sessionFollowUpFields}>
+            <div className="field">
+              <label htmlFor={`no-follow-up-reason-${sessionId}`}>Why is no further session needed?</label>
+              <select
+                id={`no-follow-up-reason-${sessionId}`}
+                value={noReason}
+                aria-invalid={Boolean(show("noReason"))}
+                onChange={(event) => setNoReason(event.target.value)}
+              >
+                <option value="">Choose a reason</option>
+                {NO_FOLLOW_UP_REASONS.map((item) => (
+                  <option key={item} value={item}>
+                    {item}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="field">
+              <label htmlFor={`no-follow-up-remarks-${sessionId}`}>Remarks{noReason === OTHER_REASON ? "" : " (optional)"}</label>
+              <textarea
+                id={`no-follow-up-remarks-${sessionId}`}
+                rows={2}
+                maxLength={400}
+                value={noRemarks}
+                onChange={(event) => setNoRemarks(event.target.value)}
+              />
+            </div>
+            {show("noReason") && <p className="field-error" role="alert">{errors.noReason}</p>}
+          </div>
+        )}
         {required === "yes" && (
           <div className={styles.sessionFollowUpFields}>
             <div className="field">

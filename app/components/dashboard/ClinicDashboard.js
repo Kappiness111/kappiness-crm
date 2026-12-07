@@ -6,6 +6,7 @@ import Icon from "../Icon";
 import StatusBadge from "../StatusBadge";
 import ReminderUpdateDialog from "../followups/ReminderUpdateDialog";
 import { listDueReminders } from "../../lib/remindersApi";
+import { whatsappMessageLink } from "../../lib/followUpMessages";
 import { listRecommendations } from "../../lib/sessionsApi";
 import { APPOINTMENT_STATUS_LABEL } from "../../lib/statusLabels";
 import { CLOSED_STATUSES, CONFIRMED_STATUS } from "../../lib/leads";
@@ -16,6 +17,17 @@ import { CountUp, Ring, SlotBar } from "../ui/MiniCharts";
    follow-up reminders · quick actions · recent activity. Every number comes from the CRM records. */
 
 const tel = (phone) => `tel:${String(phone || "").replace(/[^\d+]/g, "")}`;
+// The reminder message, ready to send from WhatsApp.
+function reminderText(row) {
+  const name = (row.appointment.client?.full_name || "").split(/\s+/)[0];
+  const start = new Date(row.appointment.starts_at);
+  const day = start.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
+  const time = start.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
+  return row.reminder_number === 1
+    ? `Hi ${name}, this is a reminder of your session at Kappiness tomorrow, ${day} at ${time}. Reply to confirm, or let us know if you need to change it.`
+    : `Hi ${name}, your session at Kappiness starts at ${time} today. See you soon!`;
+}
+
 const whatsapp = (phone) => {
   let digits = String(phone || "").replace(/\D/g, "");
   if (digits.length === 10) digits = `91${digits}`;
@@ -648,7 +660,7 @@ export default function ClinicDashboard({
       </div>
 
       <div className="cd-row cd-row-b">
-        <Card icon="bell" title="Follow-up reminders" action="View all" onAction={() => onSeeFollowUps("action")}>
+        <Card icon="bell" title="Appointment reminders" action="View all" onAction={() => onSeeFollowUps("action")}>
           {reminders.status === "loading" ? <p className="cd-muted">Loading…</p> : null}
           {reminders.status === "error" ? (
             <p className="cd-muted">
@@ -672,13 +684,24 @@ export default function ClinicDashboard({
                 </span>
                 <span className="cd-list-text">
                   <strong>
-                    Reminder {row.reminder_number} for {row.appointment.client?.full_name || "client"}
+                    {row.reminder_number === 1 ? "Day-before" : "1-hour"} reminder · {row.appointment.client?.full_name || "client"}
                   </strong>
                   <small>
                     Session {shortDay(row.appointment.starts_at)}, {clock(row.appointment.starts_at)}
                   </small>
                 </span>
                 <span className={`cd-prio ${late ? "is-high" : "is-medium"}`}>{late ? "Due now" : `By ${clock(row.due_at)}`}</span>
+                {row.appointment.client?.phone ? (
+                  <a
+                    className="cd-mini"
+                    href={whatsappMessageLink(row.appointment.client.phone, reminderText(row))}
+                    target="_blank"
+                    rel="noreferrer"
+                    aria-label={`Send the reminder to ${row.appointment.client.full_name} on WhatsApp`}
+                  >
+                    <Icon name="chat" /> WhatsApp
+                  </a>
+                ) : null}
                 <button type="button" className="cd-mini" onClick={() => setRecording(row)}>
                   Mark sent
                 </button>

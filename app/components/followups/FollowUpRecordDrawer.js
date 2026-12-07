@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Icon from "../Icon";
 import ModalShell from "../ModalShell";
 import ReasonDialog from "../ReasonDialog";
+import { FOLLOW_UP_CANCEL_REASONS } from "../../lib/followUpReasons";
 import { StatusPill } from "../AppointmentTable";
 import CommunicationButtons from "./CommunicationButtons";
 import FollowUpBookingDialog from "./FollowUpBookingDialog";
@@ -450,14 +451,15 @@ export default function FollowUpRecordDrawer({
 
       {closing && (
         <ReasonDialog
-          title="Close follow-up"
+          title="Close or cancel follow-up"
           subtitle={followUp.client_name}
           label="Note"
           confirmLabel="Close follow-up"
           choices={[
             { value: "Completed", label: "Completed" },
-            { value: "No Follow-up Required", label: "No Follow-up Required" },
+            { value: "No Follow-up Required", label: "Cancel: no follow-up required" },
           ]}
+          reasons={{ "No Follow-up Required": FOLLOW_UP_CANCEL_REASONS }}
           onClose={() => setClosing(false)}
           onSubmit={async (note, status) => {
             try {

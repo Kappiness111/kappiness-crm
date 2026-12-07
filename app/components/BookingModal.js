@@ -89,7 +89,8 @@ export function BookingForm({
     else if (preset && preset.day) base = preset.day;
     return new Date(base.getFullYear(), base.getMonth(), 1);
   });
-  const [day, setDay] = useState(() => (preset && preset.day ? startOfDay(preset.day) : null));
+  const [pickedDay, setDay] = useState(() => (preset && preset.day ? startOfDay(preset.day) : null));
+  const [showNotes, setShowNotes] = useState(false);
   const [slotStart, setSlotStart] = useState(() => (preset && preset.slotStart ? new Date(preset.slotStart).toISOString() : null)); // ISO string
   const [notes, setNotes] = useState(reschedule ? appointment.notes || "" : "");
   const [reason, setReason] = useState("");
@@ -118,6 +119,15 @@ export function BookingForm({
     blocks,
   };
   const ready = Boolean(psychologistId && durationMinutes);
+  // In the lead drawer the first date with a free time is opened for you, so the times show straight away.
+  let autoDay = null;
+  if (inline && ready && !pickedDay) {
+    for (let i = 0; i < 62 && !autoDay; i += 1) {
+      const candidate = new Date(today.getFullYear(), today.getMonth(), today.getDate() + i);
+      if (dayHasFreeSlot(periods, candidate, appointments, slotOptions)) autoDay = candidate;
+    }
+  }
+  const day = pickedDay || autoDay;
   const slots = day && ready ? slotsForDay(periods, day, appointments, slotOptions) : [];
 
   const errors = {};
@@ -215,15 +225,8 @@ export function BookingForm({
         : "Confirms this lead, creates its client profile and books the first session in one step. If any part fails, nothing is saved."
       : "Choose a client, a psychologist, a service and a free time. New bookings wait for the client's confirmation.";
 
-  const form = (
-      <form noValidate onSubmit={submit} className={inline ? "booking-inline" : undefined} aria-labelledby={inline ? "booking-title" : undefined}>
-        {inline ? (
-          <div className="booking-inline-head">
-            <h4 id="booking-title">{title}</h4>
-            <p>{subtitle}</p>
-          </div>
-        ) : null}
-        <div className={inline ? "booking-inline-body" : "modal-body"}>
+  const noticesBlock = (
+        <>
           {reschedule && (
             <p className="subtle-text">
               Currently booked for <strong>{formatDateTime(appointment.starts_at)}</strong>
@@ -299,8 +302,13 @@ export function BookingForm({
               </div>
             </div>
           )}
+        </>
+  );
 
+  const fixedClient = convert || lockedClient || reschedule || recommendation;
+  const fieldsBlock = (
           <div className="field-grid">
+            {inline && fixedClient ? null : (
             <Field id="booking-client" label={convert ? "Lead" : "Client"} required error={visible("client")}>
               {convert ? (
                 <input id="booking-client" value={`${lead.full_name}${lead.lead_code ? ` · ${lead.lead_code}` : ""}`} readOnly />
@@ -317,6 +325,7 @@ export function BookingForm({
                 />
               )}
             </Field>
+            )}
 
             <Field id="booking-psychologist" label="Psychologist" required error={visible("psychologist")}>
               <select
@@ -357,14 +366,15 @@ export function BookingForm({
               </Field>
             )}
           </div>
+  );
 
-          {psychologistId && periods.length === 0 && (
+  const availabilityNote = psychologistId && periods.length === 0 && (
             <p className="subtle-text" role="status">
               This psychologist has no active weekly availability yet, so there are no slots to offer.
             </p>
-          )}
+  );
 
-          <div className="booking-picker">
+  const calendarBlock = (
             <MonthGrid
               anchor={anchor}
               onAnchorChange={setAnchor}
@@ -376,7 +386,9 @@ export function BookingForm({
                 setSlotStart(null);
               }}
             />
+  );
 
+  const slotBlock = (
             <div className="slot-panel">
               <h4>{day ? day.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" }) : "Available slots"}</h4>
 
@@ -396,9 +408,9 @@ export function BookingForm({
                 </p>
               )}
             </div>
-          </div>
+  );
 
-          {reschedule ? (
+  const extraBlock = reschedule ? (
             <Field id="booking-reason" label="Reason (optional)">
               <input id="booking-reason" value={reason} maxLength={200} onChange={(event) => setReason(event.target.value)} />
             </Field>
@@ -416,11 +428,11 @@ export function BookingForm({
                 </>
               }
             >
-              <textarea {...fieldProps("booking-notes", visible("notes"), "notes")} rows={2} value={notes} onChange={(event) => setNotes(event.target.value)} />
+              <textarea {...fieldProps("booking-notes", visible("notes"), "notes")} rows={inline ? 1 : 2} value={notes} onChange={(event) => setNotes(event.target.value)} />
             </Field>
-          )}
+  );
 
-          {chosenSlot && (
+  const reviewBlock = chosenSlot && (
             <div className="booking-review" role="status" aria-live="polite">
               <strong>{reschedule ? "Please check the new time" : "Please check before booking"}</strong>
               <dl>
@@ -489,7 +501,109 @@ export function BookingForm({
                 The time is checked again when you save.
               </small>
             </div>
+  );
+
+  const dayLabel = day ? day.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" }) : "";
+  const stepHead = (number, label, done, extra = null) => (
+    <header className={`bk-step-head ${done ? "is-done" : ""}`}>
+      <span className="bk-num" aria-hidden="true">
+        {done ? <Icon name="check" /> : number}
+      </span>
+      <span className="bk-step-title">{label}</span>
+      {extra}
+    </header>
+  );
+
+  // Lead drawer layout: three numbered steps side by side, then one bar with the summary and the button.
+  const inlineBody = (
+    <>
+      {noticesBlock}
+      <div className="bk-steps">
+        <section className="bk-step" aria-label="Step 1: psychologist and service">
+          {stepHead(1, reschedule ? "Psychologist" : "Psychologist & service", Boolean(psychologistId && (reschedule || serviceId)))}
+          {fieldsBlock}
+          {availabilityNote}
+          {reschedule || showNotes || notes ? (
+            extraBlock
+          ) : (
+            <button type="button" className="bk-add-note" onClick={() => setShowNotes(true)}>
+              <Icon name="plus" /> Add a note
+            </button>
           )}
+        </section>
+        <section className="bk-step" aria-label="Step 2: date">
+          {stepHead(2, "Date", Boolean(day), day ? <span className="bk-step-value">{dayLabel}</span> : null)}
+          {calendarBlock}
+        </section>
+        <section className="bk-step bk-step-times" aria-label="Step 3: time">
+          {stepHead(3, "Time", Boolean(chosenSlot), chosenSlot ? <span className="bk-step-value">{formatClock(chosenSlot.start)}</span> : null)}
+          {slotBlock}
+        </section>
+      </div>
+    </>
+  );
+
+  const inlineBar = (
+    <div className="bk-bar">
+      <div className="bk-bar-summary" role="status" aria-live="polite">
+        {chosenSlot ? (
+          <>
+            <strong>
+              {when(chosenSlot.start, chosenSlot.end)}
+            </strong>
+            <span>
+              {psychologistName}
+              {service ? ` · ${service.name}` : ""}
+              {convert ? ` · ${lead.status} → Confirmed` : ""}
+              {convert ? (existingClient ? ` · linked to ${existingClient.full_name}` : " · new client profile") : ""}
+            </span>
+          </>
+        ) : (
+          <span className="muted">{ready ? "Pick a time to continue." : `Choose a psychologist${reschedule ? "" : " and a service"} first.`}</span>
+        )}
+        {error && (
+          <span className="field-error" role="alert">
+            {error}
+          </span>
+        )}
+      </div>
+      <button type="button" className="secondary-button" onClick={onClose} disabled={saving}>
+        Cancel
+      </button>
+      <button type="submit" className="primary-button" disabled={saving || existingInactive || !chosenSlot}>
+        {saving ? "Saving…" : reschedule ? "Save changes" : convert ? "Confirm and book" : "Book appointment"}
+      </button>
+    </div>
+  );
+
+  if (inline) {
+    return (
+      <form noValidate onSubmit={submit} className="booking-inline" aria-labelledby="booking-title">
+        <div className="booking-inline-head">
+          <h4 id="booking-title">{convert ? `Confirm ${lead.full_name} and book the first session` : reschedule ? "Edit appointment" : title}</h4>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close booking" disabled={saving}>
+            <Icon name="close" />
+          </button>
+        </div>
+        {inlineBody}
+        {inlineBar}
+      </form>
+    );
+  }
+
+  const form = (
+      <form noValidate onSubmit={submit}>
+        <div className="modal-body">
+          {noticesBlock}
+          {fieldsBlock}
+          {availabilityNote}
+          <div className="booking-picker">
+            {calendarBlock}
+            {slotBlock}
+          </div>
+          {extraBlock}
+
+          {reviewBlock}
 
           {error && (
             <p className="field-error" role="alert">
@@ -498,7 +612,7 @@ export function BookingForm({
           )}
         </div>
 
-        <div className={inline ? "booking-inline-foot" : "modal-foot"}>
+        <div className="modal-foot">
           <button type="button" className="secondary-button" onClick={onClose} disabled={saving}>
             Cancel
           </button>
@@ -509,7 +623,6 @@ export function BookingForm({
       </form>
   );
 
-  if (inline) return form;
   return (
     <ModalShell labelledBy="booking-title" onRequestClose={saving ? () => {} : onClose} size="lg">
       <header className="modal-head">

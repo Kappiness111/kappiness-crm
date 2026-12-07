@@ -9,7 +9,9 @@ export const APPOINTMENT_STATUSES = ["Scheduled", "Confirmed", "Rescheduled", "C
 export const ACTIVE_APPOINTMENT_STATUSES = ["Scheduled", "Confirmed"];
 
 // Agreed permission: psychologists may schedule and manage their own appointments (enforced in the database).
-export const PSYCHOLOGIST_CAN_SCHEDULE = true;
+// Appointment work (booking, attendance, cancelling, rescheduling) is the front desk's job. Psychologists record
+// session notes and the follow-up decision; the follow-up date and time they choose is confirmed by the front desk.
+export const PSYCHOLOGIST_CAN_SCHEDULE = false;
 
 const SELECT = "*, client:clients(id, lead_id, full_name, phone, primary_psychologist_id)";
 
@@ -205,12 +207,12 @@ export async function listAppointmentHistory(appointmentIds) {
 // action ids: confirm | attended | missed | reschedule | cancel
 export function appointmentActions(item, { isStaff, ownPsychologistId = null, now = new Date() }) {
   if (!item || !ACTIVE_APPOINTMENT_STATUSES.includes(item.status)) return [];
-  const own = ownPsychologistId && String(item.psychologist_id) === String(ownPsychologistId);
-  if (!isStaff && !own) return [];
+  if (!isStaff) return []; // psychologists: no appointment actions (see PSYCHOLOGIST_CAN_SCHEDULE)
   const started = new Date(item.starts_at).getTime() <= now.getTime();
   const actions = [];
   if (isStaff && item.status === "Scheduled") actions.push("confirm");
-  if (started) actions.push("attended", "missed");
+  if (started) actions.push("attended");
+  if (started) actions.push("missed");
   if (!started) actions.push("reschedule");
   actions.push("cancel");
   return actions;

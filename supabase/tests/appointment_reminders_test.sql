@@ -227,19 +227,19 @@ BEGIN
     RAISE EXCEPTION 'FAIL T1: expected two Created events attributed to the booking staff member';
   END IF;
 
-  -- A regular (non follow-up) booking gets no reminders.
+  -- A regular (non follow-up) booking also gets reminders 1 and 2 (20261204150000).
   regular := public.book_appointment(current_setting('t.client')::uuid, '00000000-0000-4000-b000-000000000001',
                '00000000-0000-4000-f000-000000000001', pg_temp.slot(3, 14), 'RM regular');
   PERFORM set_config('t.regular', regular.id::text, true);
-  IF EXISTS (SELECT 1 FROM public.appointment_reminders WHERE appointment_id = regular.id) THEN
-    RAISE EXCEPTION 'FAIL T1: a non follow-up appointment got reminders';
+  IF (SELECT count(*) FROM public.appointment_reminders WHERE appointment_id = regular.id AND delivery_status = 'Pending') <> 2 THEN
+    RAISE EXCEPTION 'FAIL T1: a regular appointment did not get reminders 1 and 2';
   END IF;
 
   PERFORM set_config('t.a1r1', (SELECT id::text FROM public.appointment_reminders
                                 WHERE appointment_id = appt.id AND reminder_number = 1), true);
   PERFORM set_config('t.a1r2', (SELECT id::text FROM public.appointment_reminders
                                 WHERE appointment_id = appt.id AND reminder_number = 2), true);
-  RAISE NOTICE 'PASS T1: follow-up booking created reminders 1 and 2 (Pending, due starts_at - %, - %); regular booking none',
+  RAISE NOTICE 'PASS T1: follow-up and regular bookings created reminders 1 and 2 (Pending, due starts_at - %, - %)',
     (SELECT offset_before_start FROM public.appointment_reminder_settings WHERE reminder_number = 1),
     (SELECT offset_before_start FROM public.appointment_reminder_settings WHERE reminder_number = 2);
 END
