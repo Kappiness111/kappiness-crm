@@ -1,6 +1,6 @@
 "use client";
 
-import { STATUS_META, TYPE_META, formatClock } from "../../lib/calendar";
+import { STATUS_META, TYPE_META, formatClock24 } from "../../lib/calendar";
 import styles from "./dashboard.module.css";
 
 const STATUS_CLASS = {
@@ -36,14 +36,14 @@ export default function AppointmentCard({ appointment, position, onSelect }) {
     };
   }
 
-  const label = `${appointment.clientName}, ${formatClock(appointment.start)} to ${formatClock(appointment.end)}, ${
+  const label = `${appointment.clientName}, ${formatClock24(appointment.start)} to ${formatClock24(appointment.end)}, ${
     TYPE_META[appointment.type].label
   }, ${statusText}`;
 
   return (
     <button type="button" className={classes} style={style} onClick={() => onSelect(appointment)} aria-label={label}>
       <span className={styles.cardTime}>
-        {formatClock(appointment.start)} – {formatClock(appointment.end)}
+        {formatClock24(appointment.start)} – {formatClock24(appointment.end)}
       </span>
       <span className={styles.cardName}>{appointment.clientName}</span>
       {(isFollowUp || showStatus) && (!position || position.height >= 62) ? (

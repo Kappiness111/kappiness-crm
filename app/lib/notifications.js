@@ -7,9 +7,11 @@
      appointment_reminders         client asked to reschedule; reminders due to be sent
      follow_up_recommendations     recommended date passed and not booked yet
      leads                         call-back follow-ups due today or overdue
-     activity_log                  weekly availability added / edited / deactivated by a psychologist in the last
-                                   7 days (written by the trigger in migration 202612040002; empty until applied) */
+     activity_log                  in the last 7 days, changes made by a psychologist to their weekly availability
+                                   (trigger in 202612040002) or to their profile details (trigger in 202612040005;
+                                   section names only, never values). Empty until those migrations are applied. */
 
+import { describeAvailabilityChange } from "./availabilityChangeText";
 import { createClient } from "../../utils/supabase/client";
 import { isReminderDue } from "./reminderDue";
 
@@ -21,10 +23,8 @@ export const NOTIFICATION_CATEGORIES = {
   lead: { label: "Lead call-back", tone: "info" },
   status: { label: "Status change", tone: "neutral" },
   availability: { label: "Availability change", tone: "info" },
+  profile: { label: "Profile change", tone: "info" },
 };
-
-const WEEKDAY_NAMES = ["", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
-const hhmm = (value) => String(value || "").slice(0, 5);
 
 const HOUR = 3600000;
 const READ_KEY = "kappiness-notifications-read";
@@ -34,23 +34,42 @@ function fmt(value) {
   return d.toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
 }
 
-// Each source is optional: one failing (for example no access) never hides the others.
-async function safe(promise) {
+// The useful parts of a Supabase / fetch error. Logging the error object itself shows "{}" in the browser console,
+// because its properties are not enumerable.
+export function describeSourceError(error, status) {
+  return {
+    message: (error && error.message) || String(error || "Unknown error"),
+    details: (error && error.details) || null,
+    hint: (error && error.hint) || null,
+    code: (error && error.code) || null,
+    status: status ?? (error && error.status) ?? null,
+  };
+}
+
+// Each source is optional: one failing (for example no access) never hides the others. Every failure is reported:
+// in the console with the source name and the error's message, details, hint, code and HTTP status, and in
+// `failures` (returned as items.failedSources so the notification box can say which part did not load).
+async function safe(source, promise, failures) {
   try {
-    const { data, error } = await promise;
+    const { data, error, status } = await promise;
     if (error) {
-      console.error("Notification source failed:", error);
+      const info = describeSourceError(error, status);
+      console.error(`Notification source "${source}" failed: ${info.message}`, info);
+      failures.push({ source, ...info });
       return [];
     }
     return data || [];
   } catch (error) {
-    console.error("Notification source failed:", error);
+    const info = describeSourceError(error);
+    console.error(`Notification source "${source}" failed: ${info.message}`, info);
+    failures.push({ source, ...info });
     return [];
   }
 }
 
 export async function loadNotifications(now = new Date()) {
   const supabase = createClient();
+  const failures = []; // sources that could not be read (reported, never silently dropped)
   const soon = new Date(now.getTime() + 24 * HOUR).toISOString();
   const recent = new Date(now.getTime() - 48 * HOUR).toISOString();
   const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).toISOString();
@@ -58,6 +77,7 @@ export async function loadNotifications(now = new Date()) {
 
   const [upcoming, changes, rescheduleAsks, dueReminders, lateFollowUps, leadCalls, availabilityChanges] = await Promise.all([
     safe(
+      "upcoming appointments",
       supabase
         .from("appointments")
         .select("id, client_id, starts_at, status, service_type, client:clients(full_name)")
@@ -65,45 +85,55 @@ export async function loadNotifications(now = new Date()) {
         .gte("starts_at", now.toISOString())
         .lt("starts_at", soon)
         .order("starts_at", { ascending: true })
-        .limit(50)
+        .limit(50),
+      failures
     ),
     safe(
+      "appointment status changes",
       supabase
         .from("appointment_status_history")
         .select("id, appointment_id, previous_status, new_status, changed_at, changed_by_name, reason, appointment:appointments(client_id, starts_at, client:clients(full_name))")
         .gte("changed_at", recent)
         .not("previous_status", "is", null)
         .order("changed_at", { ascending: false })
-        .limit(40)
+        .limit(40),
+      failures
     ),
     safe(
+      "reschedule requests",
       supabase
         .from("appointment_reminders")
         .select("id, reminder_number, responded_at, response_note, appointment:appointments(id, status, starts_at, recommendation_id, client:clients(full_name))")
         .eq("client_response", "Wants to Reschedule")
         .gte("responded_at", new Date(now.getTime() - 14 * 24 * HOUR).toISOString())
         .order("responded_at", { ascending: false })
-        .limit(40)
+        .limit(40),
+      failures
     ),
     safe(
+      "due reminders",
       supabase
         .from("appointment_reminders")
         .select("id, reminder_number, due_at, appointment:appointments(id, status, starts_at, recommendation_id, client:clients(full_name))")
         .eq("delivery_status", "Pending")
         .lte("due_at", now.toISOString())
         .order("due_at", { ascending: true })
-        .limit(40)
+        .limit(40),
+      failures
     ),
     safe(
+      "follow-ups not booked",
       supabase
         .from("follow_up_recommendations")
         .select("id, client_id, recommended_date, client:clients(full_name)")
         .eq("status", "Open")
         .lt("recommended_date", todayKey)
         .order("recommended_date", { ascending: true })
-        .limit(40)
+        .limit(40),
+      failures
     ),
     safe(
+      "lead call-backs",
       supabase
         .from("leads")
         .select("id, full_name, next_follow_up_at, status")
@@ -111,21 +141,29 @@ export async function loadNotifications(now = new Date()) {
         .lt("next_follow_up_at", endOfToday)
         .not("status", "in", "(Confirmed,Lost)")
         .order("next_follow_up_at", { ascending: true })
-        .limit(40)
+        .limit(40),
+      failures
     ),
     safe(
+      "availability and profile changes",
       supabase
         .from("activity_log")
-        .select("id, entity_id, action, actor_name, details, psychologist_id, created_at")
-        .eq("entity_type", "psychologist_availability")
+        .select("id, entity_type, entity_id, action, actor_name, details, psychologist_id, created_at")
+        .in("entity_type", ["psychologist_availability", "psychologist_profile"])
         .gte("created_at", new Date(now.getTime() - 7 * 24 * HOUR).toISOString())
         .order("created_at", { ascending: false })
-        .limit(40)
+        .limit(40),
+      failures
     ),
   ]);
 
   const items = [];
   const name = (row) => (row && row.client && row.client.full_name) || "A client";
+  // Saved actor / profile names can be an account's email address; never show those.
+  const shown = (value, fallback) => {
+    const text = String(value || "").trim();
+    return text && text !== "System" && !/\S+@\S+\.\S+/.test(text) ? text : fallback;
+  };
 
   rescheduleAsks.forEach((row) => {
     const appt = row.appointment;
@@ -192,14 +230,25 @@ export async function loadNotifications(now = new Date()) {
   availabilityChanges.forEach((row) => {
     const details = row.details || {};
     if (details.changed_by === "staff") return; // staff made it themselves: nothing to tell staff
-    const who = details.psychologist_name || row.actor_name || "A psychologist";
-    const period = `${WEEKDAY_NAMES[details.day_of_week] || "A day"} ${hhmm(details.start_time)}–${hhmm(details.end_time)}`;
-    const before = details.previous ? ` (was ${WEEKDAY_NAMES[details.previous.day_of_week] || ""} ${hhmm(details.previous.start_time)}–${hhmm(details.previous.end_time)})` : "";
+    const who = shown(details.psychologist_name, shown(row.actor_name, "A psychologist"));
+    if (row.entity_type === "psychologist_profile") {
+      const sections = Array.isArray(details.sections) && details.sections.length ? details.sections.join(", ") : "profile details";
+      items.push({
+        id: `profile-${row.id}`,
+        category: "profile",
+        title: `${who} updated their profile`,
+        message: `Changed: ${sections}. Please check that their details are still correct for bookings.`,
+        at: row.created_at,
+        href: row.psychologist_id ? `/psychologists/${row.psychologist_id}` : "/psychologists",
+        action: "View psychologist",
+      });
+      return;
+    }
     items.push({
       id: `availability-${row.id}`,
       category: "availability",
-      title: `${who}: ${String(row.action || "Availability changed").replace(/^Availability /, "availability ")}`,
-      message: `${period}${row.action === "Availability edited" ? before : ""}. Check bookings planned on these hours.`,
+      title: describeAvailabilityChange(row.action, details, who),
+      message: "Please check any bookings planned for these hours.",
       at: row.created_at,
       href: row.psychologist_id ? `/psychologists/${row.psychologist_id}` : "/schedule",
       action: "View psychologist",
@@ -211,7 +260,7 @@ export async function loadNotifications(now = new Date()) {
       id: `status-${row.id}`,
       category: "status",
       title: `${name(appt)}: appointment ${String(row.new_status).toLowerCase()}`,
-      message: `${appt ? `Appointment on ${fmt(appt.starts_at)}. ` : ""}${row.changed_by_name ? `By ${row.changed_by_name}.` : ""}${row.reason ? ` ${row.reason}` : ""}`,
+      message: `${appt ? `Appointment on ${fmt(appt.starts_at)}. ` : ""}${row.changed_by_name ? `By ${shown(row.changed_by_name, "a team member")}.` : ""}${row.reason ? ` ${row.reason}` : ""}`,
       at: row.changed_at,
       href: appt && appt.client_id ? `/clients/${appt.client_id}` : "/?view=Confirmed",
       action: "View client",
@@ -219,8 +268,24 @@ export async function loadNotifications(now = new Date()) {
   });
 
   // Needs-action first (reschedule, reminders, overdue), then upcoming in time order, then recent changes.
-  const order = { reschedule: 0, reminder: 1, followup: 2, lead: 3, appointment: 4, availability: 5, status: 6 };
-  return items.sort((a, b) => order[a.category] - order[b.category] || (a.upcoming ? new Date(a.at) - new Date(b.at) : new Date(b.at) - new Date(a.at)));
+  const order = { reschedule: 0, reminder: 1, followup: 2, lead: 3, appointment: 4, availability: 5, profile: 5, status: 6 };
+  const sourceByCategory = {
+    reschedule: "reschedule requests",
+    reminder: "due reminders",
+    appointment: "upcoming appointments",
+    followup: "follow-ups not booked",
+    lead: "lead call-backs",
+    availability: "availability and profile changes",
+    profile: "availability and profile changes",
+    status: "appointment status changes",
+  };
+  const sorted = items
+    .map((item) => ({ ...item, sources: [sourceByCategory[item.category]] }))
+    .sort((a, b) => order[a.category] - order[b.category] || (a.upcoming ? new Date(a.at) - new Date(b.at) : new Date(b.at) - new Date(a.at)));
+  sorted.failedSources = failures; // [{ source, message, details, hint, code, status }]
+  const sourceNames = Object.values(sourceByCategory).filter((source, index, sources) => sources.indexOf(source) === index);
+  sorted.sourceStatus = Object.fromEntries(sourceNames.map((source) => [source, !failures.some((failure) => failure.source === source)]));
+  return sorted;
 }
 
 export function readIds() {

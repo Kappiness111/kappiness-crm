@@ -78,6 +78,11 @@ export function formatClock(date) {
   return `${String(value.getHours()).padStart(2, "0")}:${String(value.getMinutes()).padStart(2, "0")}`;
 }
 
+// Explicit name for 24-hour values used throughout calendar views.
+export function formatClock24(date) {
+  return formatClock(date);
+}
+
 // Hour labels of the time grid, 24-hour: "07:00", "14:00".
 export function formatHourLabel(hour) {
   return `${String(hour).padStart(2, "0")}:00`;
