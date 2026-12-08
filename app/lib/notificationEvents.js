@@ -25,11 +25,14 @@ export const EVENT_CATEGORIES = {
   booking: { label: "Booking", tone: "success" },
   timeoff: { label: "Time off", tone: "info" },
   psychologist: { label: "Psychologist", tone: "info" },
+  followuprecorded: { label: "Follow-up", tone: "info" },
 };
 
 const when = (value) =>
   new Date(value).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
 const day = (value) => new Date(value).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+// Follow-up times use the 12-hour AM/PM form of the follow-up time picker: "04:00 PM".
+const time12 = (value) => new Date(value).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: true }).toUpperCase();
 
 const looksLikeEmail = (value) => /\S+@\S+\.\S+/.test(String(value || ""));
 
@@ -46,6 +49,7 @@ export function nameResolvers(psychologists = []) {
   });
   return {
     psychologistName: (id) => byId[id] || "a psychologist",
+    isPsychologistLogin: (userId) => Boolean(userId && byLogin[userId]),
     actorName: (userId, savedName) => {
       if (userId && byLogin[userId]) return byLogin[userId];
       const saved = String(savedName || "").trim();
@@ -95,7 +99,7 @@ export async function loadNotificationEvents(now = new Date()) {
   const since = new Date(now.getTime() - 7 * DAY).toISOString();
   const failures = [];
 
-  const [psychologists, booked, history, staffAvailability, timeOff] = await Promise.all([
+  const [psychologists, booked, history, staffAvailability, timeOff, recordedFollowUps] = await Promise.all([
     rows(
       "psychologists",
       supabase.from("psychologists").select("*").limit(500),
@@ -145,9 +149,20 @@ export async function loadNotificationEvents(now = new Date()) {
         .limit(40),
       failures
     ),
+    rows(
+      "recorded follow-ups",
+      supabase
+        .from("follow_ups_with_status")
+        .select("id, follow_up_type, status, client_name, psychologist_id, due_on, due_date, proposed_starts_at, created_by, created_at, updated_at")
+        .eq("follow_up_type", "Type A")
+        .gte("created_at", since)
+        .order("created_at", { ascending: false })
+        .limit(40),
+      failures
+    ),
   ]);
 
-  const { psychologistName, actorName } = nameResolvers(psychologists);
+  const { psychologistName, actorName, isPsychologistLogin } = nameResolvers(psychologists);
   const items = [];
   const push = (item) => items.push({ ...item, message: plainText(item.display.description) });
 
@@ -212,7 +227,7 @@ export async function loadNotificationEvents(now = new Date()) {
       title: `${row.action || "Availability changed"}: ${psychologistName(row.psychologist_id)}`,
       message: `${DAY_NAMES[details.day_of_week] || "A day"} ${hhmm(details.start_time)}–${hhmm(details.end_time)}.`,
       at: row.created_at,
-      href: row.psychologist_id ? `/psychologists/${row.psychologist_id}` : "/schedule",
+      href: row.psychologist_id ? `/psychologists/${row.psychologist_id}` : "/follow-ups",
       action: "View psychologist",
     });
   });
@@ -226,8 +241,8 @@ export async function loadNotificationEvents(now = new Date()) {
       group: "availability",
       title: "Time Off Added",
       at: row.created_at,
-      href: "/schedule",
-      action: "View availability",
+      href: "/follow-ups",
+      action: "View Follow-ups",
       display: {
         title: "Time Off Added",
         description: [
@@ -262,7 +277,45 @@ export async function loadNotificationEvents(now = new Date()) {
       });
     });
 
+  /* Follow-ups a psychologist recorded for a client (after-session decision), with the date and, when a time was
+     chosen, the held time. Only follow-ups created by a psychologist's own login; a saved row only exists after a
+     successful save. The id includes the date and time, so a later change of date or time shows once as a new
+     unread notification (the old one disappears from the list) and an unchanged follow-up is never repeated. */
+  recordedFollowUps
+    .filter((row) => row.status !== "No Follow-up Required" && isPsychologistLogin(row.created_by))
+    .forEach((row) => {
+      const date = row.proposed_starts_at || (row.due_on ? `${String(row.due_on).slice(0, 10)}T00:00` : null);
+      if (!date) return;
+      const changed = row.updated_at && row.created_at && new Date(row.updated_at) - new Date(row.created_at) > 60000;
+      const title = changed ? "Follow-up Updated" : "Follow-up Recorded";
+      push({
+        id: `followuprecorded-${row.id}-${row.proposed_starts_at || row.due_on}`,
+        category: "followuprecorded",
+        group: "sessions",
+        title,
+        at: changed ? row.updated_at : row.created_at,
+        href: "/follow-ups",
+        action: "Open in Follow-ups",
+        display: {
+          title,
+          description: [
+            { text: psychologistName(row.psychologist_id), strong: true },
+            { text: ` ${changed ? "updated" : "recorded"} a follow-up for ` },
+            { text: row.client_name || "a client", strong: true },
+            {
+              text: row.proposed_starts_at
+                ? ` on ${day(row.proposed_starts_at)} at ${time12(row.proposed_starts_at)}.`
+                : ` on ${day(date)} (time to be set by the clinic team).`,
+            },
+          ],
+          icon: "calendarCheck",
+          tone: "info",
+        },
+      });
+    });
+
   const sourceByCategory = {
+    followuprecorded: "recorded follow-ups",
     booking: "new bookings",
     status: "appointment status changes (7 days)",
     availability: "availability changes by staff",
