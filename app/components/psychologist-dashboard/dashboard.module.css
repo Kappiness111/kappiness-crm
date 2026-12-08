@@ -85,6 +85,12 @@
 .statusCancelled .cardName { text-decoration: line-through; }
 .statusMissed { background: var(--surface); border: 1px dashed var(--danger-dot); box-shadow: inset 3px 0 0 var(--danger-dot); }
 .cardStatic { position: relative; display: block; width: 100%; padding: 8px 10px 8px 12px; }
+/* All-day row (follow-ups with a date but no time yet), between the day headings and the hours. */
+.allDayRow { display: grid; border-bottom: 1px solid var(--border); background: var(--surface); }
+.allDayLabel { padding: 6px 6px 0 0; border-right: 1px solid var(--divider); font-size: 10.5px; color: var(--text-3); text-align: right; }
+.allDayCell { display: flex; flex-direction: column; gap: 3px; min-width: 0; padding: 4px 3px; border-right: 1px solid var(--divider); }
+.allDayCell:last-child { border-right: 0; }
+.allDayCell .cardStatic { padding: 4px 6px 4px 8px; }
 
 /* Month */
 .monthHead { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); border-bottom: 1px solid var(--border); }

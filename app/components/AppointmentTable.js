@@ -1,7 +1,8 @@
 "use client";
 
-import { formatClock } from "../lib/calendar";
-import { formatDate } from "../lib/leads";
+import { formatClock24 } from "../lib/calendar";
+import { formatDate, formatTime } from "../lib/leads";
+import { SessionKindTag } from "./ui/StatusBadges";
 import { ACTION_LABELS } from "../lib/appointmentsApi";
 
 export function initialsOf(name) {
@@ -56,6 +57,8 @@ export default function AppointmentTable({
   onOpen, // (item) => open the client / lead
   busyId = null,
   empty = "Nothing here yet.",
+  clock24 = false, // true only in calendar views
+  kindFor = null, // (item) => true for a follow-up session; shows the New / Follow-up tag when given
 }) {
   if (items.length === 0) return <p className="appt-empty">{empty}</p>;
 
@@ -79,7 +82,7 @@ export default function AppointmentTable({
           <div className="appt-row" role="row" key={item.id}>
             <span role="cell" className="appt-when">
               <strong>
-                {formatClock(item.starts_at)}–{formatClock(item.ends_at)}
+                {clock24 ? `${formatClock24(item.starts_at)}–${formatClock24(item.ends_at)}` : `${formatTime(item.starts_at)}–${formatTime(item.ends_at)}`}
               </strong>
               <small>
                 {formatDate(item.starts_at)} · {minutes} min
@@ -90,7 +93,9 @@ export default function AppointmentTable({
               <Avatar name={name} />
               <span>
                 <strong>{name}</strong>
-                <small>{item.service_type || ""}</small>
+                <small>
+                  {item.service_type || ""} {kindFor ? <SessionKindTag followUp={kindFor(item)} /> : null}
+                </small>
               </span>
             </span>
 

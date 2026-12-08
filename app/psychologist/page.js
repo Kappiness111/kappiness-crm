@@ -10,6 +10,7 @@ import { HelpButton, PSYCHOLOGIST_STEP_SECTION, PSYCHOLOGIST_TOPICS } from "../c
 import PsychologistCalendar from "../components/psychologist-dashboard/PsychologistCalendar";
 import PsychologistOverview from "../components/psychologist-dashboard/PsychologistOverview";
 import styles from "../components/psychologist-dashboard/dashboard.module.css";
+import followUpStyles from "../components/followups/followups.module.css";
 import useIsNarrow from "../components/psychologist-dashboard/useIsNarrow";
 import AppShell from "../components/AppShell";
 import Icon from "../components/Icon";
@@ -20,9 +21,10 @@ import AvailabilityManager from "../components/scheduling/AvailabilityManager";
 import FollowUpSessionsPanel from "../components/followups/FollowUpSessionsPanel";
 import FollowUpsList from "../components/followups/FollowUpsList";
 import SessionDecisionQueue from "../components/followups/SessionDecisionQueue";
-import DailySessionCounts from "../components/sessions/DailySessionCounts";
+import SessionsPanel from "../components/sessions/SessionsPanel";
+import SessionsToolbar, { DEFAULT_SESSION_FILTERS } from "../components/sessions/SessionsToolbar";
 import { PSYCHOLOGIST_NAV } from "../lib/navigation";
-import { addDays, addMonthsClamped, followUpHoldItem, getVisibleRange, startOfDay } from "../lib/calendar";
+import { addDays, addMonthsClamped, dateKey, followUpHoldItem, getVisibleRange, startOfDay } from "../lib/calendar";
 import { listFollowUpCalendarEntries } from "../lib/followUpsApi";
 import { describeError } from "../lib/psychologists";
 import { getPsychologist, getPsychologistByAuthUser, listAvailability } from "../lib/psychologistsApi";
@@ -48,6 +50,13 @@ function PsychologistDashboard() {
   const [clientId, setClientId] = useState(null); // client profile open in "My clients"
   const [followUpFocus, setFollowUpFocus] = useState(null); // follow-up to open in "Follow-ups"
   const [recordFocus, setRecordFocus] = useState(null); // follow-up record (follow_ups.id) to open in "Follow-ups"
+  const [followUpRecordsView, setFollowUpRecordsView] = useState("today");
+  const [followUpRecordsDate, setFollowUpRecordsDate] = useState("");
+  const [followUpDecisionsView, setFollowUpDecisionsView] = useState("today");
+  const [showAllRecommendations, setShowAllRecommendations] = useState(false);
+  // Sessions section filters (day heading, range, kind). The My day cards open it on today with a kind.
+  const [sessionFilters, setSessionFilters] = useState(() => ({ ...DEFAULT_SESSION_FILTERS, day: dateKey(new Date()) }));
+  const [sessionStatusCounts, setSessionStatusCounts] = useState({});
   const [decisionFocus, setDecisionFocus] = useState(null); // session whose follow-up decision opens in "Follow-ups"
   const [loggingOut, setLoggingOut] = useState(false);
 
@@ -70,7 +79,26 @@ function PsychologistDashboard() {
 
   const psychologist = auth.psychologist;
   const psychologistId = psychologist ? psychologist.id : null;
+  const localToday = dateKey(now);
+  const selectedFollowUpDateLabel = followUpRecordsDate
+    ? new Date(`${followUpRecordsDate}T00:00:00`).toLocaleDateString(undefined, {
+        weekday: "long",
+        month: "long",
+        day: "numeric",
+        year: "numeric",
+      })
+    : "";
   const notify = useCallback((message, tone = "success") => setToast({ message, tone }), []);
+  const selectDecisionView = (nextView) => {
+    setFollowUpRecordsDate("");
+    setFollowUpRecordsView("today");
+    setFollowUpDecisionsView(nextView);
+  };
+  const selectRecordView = (nextView) => {
+    setFollowUpRecordsDate("");
+    setFollowUpDecisionsView("today");
+    setFollowUpRecordsView(nextView);
+  };
 
   // Keeps "today" and the current-time line fresh.
   useEffect(() => {
@@ -169,11 +197,11 @@ function PsychologistDashboard() {
   const periodsLoading = Boolean(psychologistId) && periodsState.key !== periodsKey;
 
   // Appointments for what the calendar shows.
-  const effectiveView = narrow && view === "week" ? "day" : view;
+  const effectiveView = view; // Day, Week and Month on every screen width
   const fetchRange = useMemo(() => {
-    const visible = getVisibleRange(narrow && effectiveView === "day" ? "week" : effectiveView, anchor);
+    const visible = getVisibleRange(effectiveView, anchor);
     return { start: visible.start, end: visible.end };
-  }, [narrow, effectiveView, anchor]);
+  }, [effectiveView, anchor]);
 
   const apptKey = psychologistId ? `${psychologistId}|${+fetchRange.start}|${+fetchRange.end}|${apptTick}` : "";
 
@@ -197,7 +225,8 @@ function PsychologistDashboard() {
 
   const apptLoading = Boolean(psychologistId) && apptState.key !== apptKey;
 
-  // Assigned follow-ups with a proposed time that are not booked yet, shown as marked entries (never duplicates:
+  // Assigned follow-ups that are not booked yet (at the held time, or all day "Follow-up - time to be set"), shown as
+  // marked entries (never duplicates:
   // a booked follow-up is already in the appointments above). Optional: a failure only hides these entries.
   const [holdState, setHoldState] = useState({ key: "", items: [] });
   useEffect(() => {
@@ -277,6 +306,19 @@ function PsychologistDashboard() {
     setFollowUpFocus(options.focusId || null);
     setRecordFocus(options.recordId || null);
     setDecisionFocus(options.sessionId || null);
+    if (options.sessionsKind) {
+      setSessionFilters((current) => ({
+        ...current,
+        range: "daily",
+        kind: options.sessionsKind,
+        day: options.day || dateKey(new Date()),
+      }));
+    }
+    if (id === "calendar" && options.day) {
+      const selectedDate = startOfDay(new Date(`${options.day}T00:00`));
+      setAnchor(selectedDate);
+      setSelected(selectedDate);
+    }
     setOpenAppointment(null);
     const params = new URLSearchParams();
     if (id !== "dashboard") params.set("section", id);
@@ -387,8 +429,6 @@ function PsychologistDashboard() {
           />
         )}
 
-        {section === "dashboard" && hasProfile && <DailySessionCounts key={`counts-${apptTick}`} psychologistId={psychologistId} title="Your sessions by day" />}
-
         {section === "clients" && hasProfile && !clientId && (
           <>
             <header className="page-head">
@@ -450,6 +490,45 @@ function PsychologistDashboard() {
           </>
         )}
 
+        {section === "sessions" && hasProfile && (
+          <>
+            <header className="page-head">
+              <div>
+                <h1>Sessions</h1>
+                <p>
+                  An appointment becomes a session once it takes place. After each one, mark it as completed and add your notes.
+                  Record each client&apos;s follow-up decision in Follow-ups.
+                </p>
+              </div>
+            </header>
+            <SessionsToolbar
+              day={sessionFilters.day}
+              range={sessionFilters.range}
+              kind={sessionFilters.kind}
+              onDayChange={(day) => setSessionFilters((current) => ({ ...current, day }))}
+              onRangeChange={(range) => setSessionFilters((current) => ({ ...current, range }))}
+              onKindChange={(kind) => setSessionFilters((current) => ({ ...current, kind }))}
+              status={sessionFilters.status}
+              statusCounts={sessionStatusCounts}
+              onStatusChange={(status) => setSessionFilters((current) => ({ ...current, status }))}
+              showCounts
+              psychologistId={psychologistId}
+            />
+            <SessionsPanel
+              viewer={viewer}
+              psychologistId={psychologistId}
+              notify={notify}
+              onOpenClient={openClient}
+              onOpenFollowUps={openFollowUps}
+              day={sessionFilters.day}
+              range={sessionFilters.range}
+              kind={sessionFilters.kind}
+              statusFilter={sessionFilters.status}
+              onStatusCountsChange={setSessionStatusCounts}
+            />
+          </>
+        )}
+
         {section === "availability" && hasProfile && (
           <>
             <header className="page-head">
@@ -471,23 +550,78 @@ function PsychologistDashboard() {
               <div>
                 <h1>Follow-ups</h1>
                 <p>
-                  Everything about follow-ups happens here: record the after-session decision (with the follow-up date and time),
-                  review your recommendations and follow the follow-up records. The clinic team handles reminders and client
-                  confirmation.
+                  Everything about follow-ups happens here: record each client&apos;s follow-up decision after a session, review your
+                  recommendations and see the follow-up records. The clinic team agrees times with clients and sends reminders.
                 </p>
               </div>
             </header>
+            <div className={followUpStyles.recordViewRow} role="group" aria-label="Filter all follow-up sections by date">
+              <button
+                type="button"
+                className={followUpStyles.recordViewButton}
+                aria-pressed={!followUpRecordsDate}
+                onClick={() => {
+                  setFollowUpRecordsDate("");
+                  setFollowUpRecordsView("today");
+                  setFollowUpDecisionsView("today");
+                }}
+              >
+                Today
+              </button>
+              <label className={`${followUpStyles.recordCalendar} ${followUpRecordsDate ? followUpStyles.recordCalendarSelected : ""}`} title="Choose a specific date">
+                <Icon name="calendar" />
+                <input
+                  type="date"
+                  value={followUpRecordsDate}
+                  aria-label="Choose a date for all follow-up sections"
+                  onChange={(event) => {
+                    const date = event.target.value;
+                    setFollowUpRecordsDate(date);
+                    setFollowUpRecordsView(date ? "date" : "today");
+                    setFollowUpDecisionsView(date ? "date" : "today");
+                  }}
+                />
+              </label>
+              {followUpRecordsDate && (
+                <span className={followUpStyles.recordDateLabel} role="status">
+                  {showAllRecommendations
+                    ? `Showing decisions and records for ${selectedFollowUpDateLabel}; recommendations show all dates.`
+                    : `Showing all sections for ${selectedFollowUpDateLabel}`}
+                </span>
+              )}
+            </div>
             <SessionDecisionQueue
               key={decisionFocus || "decisions"}
               psychologistId={psychologistId}
               notify={notify}
               initialSessionId={decisionFocus}
               onSaved={refreshAppointments}
+              view={followUpDecisionsView}
+              onViewChange={selectDecisionView}
+              localToday={localToday}
+              selectedDate={followUpRecordsDate}
             />
             <header className="page-head" style={{ marginTop: 24 }}>
               <div>
                 <h2>Recommendations</h2>
                 <p>Follow-ups you recommended after a session. A recommendation becomes a scheduled session once a date and time are booked.</p>
+                <p className="muted" role="status">
+                  {showAllRecommendations
+                    ? "Showing recommendations from all dates."
+                    : followUpRecordsDate
+                      ? `Showing recommendations from sessions on ${selectedFollowUpDateLabel}.`
+                      : "Showing recommendations from sessions today."}
+                </p>
+              </div>
+              <div className="page-head-actions">
+                <button
+                  type="button"
+                  className="btn btn-sm"
+                  aria-pressed={showAllRecommendations}
+                  onClick={() => setShowAllRecommendations((current) => !current)}
+                >
+                  {showAllRecommendations ? "Show selected-date recommendations" : "Show all recommendations"}
+                </button>
               </div>
             </header>
             <FollowUpSessionsPanel
@@ -497,6 +631,7 @@ function PsychologistDashboard() {
               notify={notify}
               onOpenClient={openClient}
               initialFocusId={followUpFocus}
+              dateFilter={showAllRecommendations ? "" : followUpRecordsDate || localToday}
             />
             <header className="page-head" style={{ marginTop: 24 }}>
               <div>
@@ -508,6 +643,10 @@ function PsychologistDashboard() {
               key={recordFocus || "all-records"}
               viewer={viewer}
               psychologistId={psychologistId}
+              recordView={followUpRecordsView}
+              onRecordViewChange={selectRecordView}
+              localToday={localToday}
+              selectedDate={followUpRecordsDate}
               initialFocusId={recordFocus}
               psychologistNames={psychologist && psychologist.id ? { [psychologist.id]: psychologist.name } : {}}
               notify={notify}

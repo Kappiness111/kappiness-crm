@@ -77,7 +77,7 @@ export default function AppointmentDetailsPanel({ appointment, now = new Date(),
         </dl>
 
         {isOpen && !started && (
-          <p className="subtle-text">Once the appointment has started, you can mark the session as completed or missed here.</p>
+          <p className="subtle-text">Once the appointment has started, you can mark the session as completed here.</p>
         )}
 
         {form === "cancel" && (
@@ -107,7 +107,7 @@ export default function AppointmentDetailsPanel({ appointment, now = new Date(),
         )}
         {appointment.status === "completed" && form === null && onOpenFollowUps && (
           <button type="button" className="btn" onClick={() => onOpenFollowUps({ appointmentId: appointment.id })}>
-            Follow-up: open Follow-ups
+            Record follow-up decision
           </button>
         )}
         {isOpen && form === null && (

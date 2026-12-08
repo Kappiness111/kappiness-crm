@@ -16,7 +16,7 @@ export const STEP_HREF = {
   "follow-up": "/?view=Follow%20Ups",
   book: "/",
   "follow-ups": "/follow-ups",
-  leave: "/schedule",
+  leave: "/follow-ups?tab=availability",
 };
 
 function Field({ label, value, wide = false }) {
@@ -169,7 +169,7 @@ const TOPICS = [
   {
     id: "leave",
     icon: "clock",
-    title: "Leave and free slots",
+    title: "Availability, leave and capacity",
     go: "Open Availability & Leave",
     body: (
       <>

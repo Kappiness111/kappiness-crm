@@ -4,6 +4,8 @@ import { useEffect, useMemo, useState } from "react";
 import Dialog from "../Dialog";
 import Icon from "../Icon";
 import { StatusPill } from "../AppointmentTable";
+import { SessionKindTag } from "../ui/StatusBadges";
+import { matchesKind, sessionRangeWindow } from "./SessionsToolbar";
 import { sessionStatusLabel } from "../../lib/statusLabels";
 import useAppointmentWorkflow from "../scheduling/useAppointmentWorkflow";
 import { describeAppointmentError } from "../../lib/appointmentsApi";
@@ -11,28 +13,33 @@ import { formatDate, formatTime } from "../../lib/leads";
 import {
   SESSION_STATUSES,
   SESSION_TYPES,
+  isFollowUpSession,
   listSessionNotes,
   listSessions,
   updateSession,
 } from "../../lib/sessionsApi";
 
-const RANGES = [
-  { id: "upcoming", label: "Upcoming sessions" },
-  { id: "30", label: "Last 30 days" },
-  { id: "90", label: "Last 90 days" },
-  { id: "all", label: "All" },
-];
-
 /* Session management. A session is what actually happened for an appointment: its status follows attendance
    (recorded after the start time), and the psychologist adds the type, an outcome summary and clinical notes.
-   viewer: { isStaff, isAdmin, ownPsychologist }. psychologistId limits the list (psychologist workspace). */
+   viewer: { isStaff, isAdmin, ownPsychologist }. psychologistId limits the list (psychologist workspace).
+   day / range / kind / status come from SessionsToolbar above the list. */
 // Follow-ups are created and managed only in the Follow-ups section; onOpenFollowUps({ sessionId }) opens it.
-export default function SessionsPanel({ viewer, psychologistId = null, psychologistNames = {}, notify, onOpenClient, onOpenFollowUps = null }) {
+export default function SessionsPanel({
+  viewer,
+  psychologistId = null,
+  psychologistNames = {},
+  notify,
+  onOpenClient,
+  onOpenFollowUps = null,
+  day,
+  range = "daily",
+  kind = "all",
+  statusFilter = "All",
+  onStatusCountsChange,
+}) {
   const [rows, setRows] = useState([]);
   const [notes, setNotes] = useState({});
   const [state, setState] = useState({ status: "loading", message: "" });
-  const [range, setRange] = useState("30");
-  const [statusFilter, setStatusFilter] = useState("All");
   const [psychologistFilter, setPsychologistFilter] = useState("all");
   const [reload, setReload] = useState(0);
   const [editing, setEditing] = useState(null); // session
@@ -43,18 +50,13 @@ export default function SessionsPanel({ viewer, psychologistId = null, psycholog
   useEffect(() => {
     let cancelled = false;
     async function load() {
-      const now = new Date();
-      const filters = { psychologistId };
-      if (range === "upcoming") filters.from = now;
-      else if (range !== "all") {
-        filters.from = new Date(now.getTime() - Number(range) * 86400000);
-        filters.to = new Date(now.getTime() + 86400000);
-      }
+      const { from, to } = sessionRangeWindow(range, day);
       try {
-        const list = await listSessions(filters);
+        const list = await listSessions({ psychologistId, from, to });
         const noteMap = await listSessionNotes(list.map((item) => item.id)).catch(() => ({}));
         if (cancelled) return;
-        setRows(range === "upcoming" ? [...list].reverse() : list);
+        // Daily and Upcoming read earliest first; past ranges newest first.
+        setRows(range === "daily" || range === "upcoming" ? [...list].reverse() : list);
         setNotes(noteMap);
         setState({ status: "ready", message: "" });
       } catch (error) {
@@ -66,25 +68,30 @@ export default function SessionsPanel({ viewer, psychologistId = null, psycholog
     return () => {
       cancelled = true;
     };
-  }, [psychologistId, range, reload]);
+  }, [psychologistId, range, day, reload]);
 
   const visible = useMemo(
     () =>
       rows.filter(
         (item) =>
           (statusFilter === "All" || item.status === statusFilter) &&
-          (psychologistFilter === "all" || String(item.psychologist_id) === psychologistFilter)
+          (psychologistFilter === "all" || String(item.psychologist_id) === psychologistFilter) &&
+          matchesKind(kind, isFollowUpSession(item))
       ),
-    [rows, statusFilter, psychologistFilter]
+    [rows, statusFilter, psychologistFilter, kind]
   );
   const psychologistIds = [...new Set(rows.map((item) => String(item.psychologist_id)))];
   const counts = useMemo(() => {
     const map = {};
+    map.All = rows.length;
     SESSION_STATUSES.forEach((status) => {
       map[status] = rows.filter((item) => item.status === status).length;
     });
     return map;
   }, [rows]);
+  useEffect(() => {
+    if (onStatusCountsChange) onStatusCountsChange(counts);
+  }, [counts, onStatusCountsChange]);
 
   const now = new Date();
   const isOwn = (session) => ownId && String(session.psychologist_id) === String(ownId);
@@ -101,33 +108,16 @@ export default function SessionsPanel({ viewer, psychologistId = null, psycholog
 
   return (
     <>
-      <div className="toolbar">
-        <div className="range-tabs" role="radiogroup" aria-label="Period">
-          {RANGES.map((item) => (
-            <button key={item.id} type="button" role="radio" aria-checked={range === item.id} className={range === item.id ? "is-active" : ""} onClick={() => setRange(item.id)}>
-              {item.label}
-            </button>
-          ))}
-        </div>
-        {!psychologistId && psychologistIds.length > 1 && (
-          <select value={psychologistFilter} onChange={(event) => setPsychologistFilter(event.target.value)} aria-label="Filter by psychologist">
-            <option value="all">All psychologists</option>
-            {psychologistIds.map((id) => (
-              <option key={id} value={id}>
-                {psychologistNames[id] || "Psychologist"}
-              </option>
-            ))}
-          </select>
-        )}
-        <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)} aria-label="Filter by status">
-          <option value="All">All statuses ({rows.length})</option>
-          {SESSION_STATUSES.map((status) => (
-            <option key={status} value={status}>
-              {sessionStatusLabel(status)} ({counts[status]})
+      {!psychologistId && psychologistIds.length > 1 && <div className="toolbar">
+        <select value={psychologistFilter} onChange={(event) => setPsychologistFilter(event.target.value)} aria-label="Filter by psychologist">
+          <option value="all">All psychologists</option>
+          {psychologistIds.map((id) => (
+            <option key={id} value={id}>
+              {psychologistNames[id] || "Psychologist"}
             </option>
           ))}
         </select>
-      </div>
+      </div>}
 
       <div className="panel">
         {state.status === "loading" && <p className="appt-empty">Loading sessions…</p>}
@@ -145,15 +135,15 @@ export default function SessionsPanel({ viewer, psychologistId = null, psycholog
           <div className="state">
             <Icon name="clipboard" />
             <strong>No sessions here</strong>
-            <span>Each booked appointment has a session. Try another time range or status.</span>
+            <span>{range === "daily" ? "There are no sessions on this day. Use the arrows or the calendar to choose another day." : "Each booked appointment has a session. Try another time range or status."}</span>
           </div>
         )}
         {state.status === "ready" && visible.length > 0 && (
           <div className="table-wrap">
-            <table className="table">
+            <table className="table" style={{ minWidth: psychologistId ? 900 : 1040 }}>
               <thead>
                 <tr>
-                  <th scope="col">Date</th>
+                  <th scope="col">Time</th>
                   <th scope="col">Client</th>
                   {!psychologistId && <th scope="col">Psychologist</th>}
                   <th scope="col">Session type</th>
@@ -165,14 +155,11 @@ export default function SessionsPanel({ viewer, psychologistId = null, psycholog
                 </tr>
               </thead>
               <tbody>
-                {visible.map((session) => (
+                {visible.map((session) => {
+                  return (
                   <tr key={session.id}>
                     <td>
-                      {formatDate(session.starts_at)}
-                      <small className="muted">
-                        {" "}
-                        {formatTime(session.starts_at)}–{formatTime(session.ends_at)}
-                      </small>
+                      {formatTime(session.starts_at)}–{formatTime(session.ends_at)}
                     </td>
                     <td>
                       {onOpenClient ? (
@@ -184,7 +171,10 @@ export default function SessionsPanel({ viewer, psychologistId = null, psycholog
                       )}
                     </td>
                     {!psychologistId && <td>{psychologistNames[session.psychologist_id] || "—"}</td>}
-                    <td>{session.session_type}</td>
+                    <td>
+                      <SessionKindTag followUp={isFollowUpSession(session)} />{" "}
+                      <small className="muted">{session.session_type}</small>
+                    </td>
                     <td>
                       <StatusPill status={session.status} label={sessionStatusLabel(session.status)} />
                       {awaitingAttendance(session) && <small className="muted block">Started: please update</small>}
@@ -200,14 +190,11 @@ export default function SessionsPanel({ viewer, psychologistId = null, psycholog
                             <button type="button" className="appt-btn dark" disabled={workflow.busyId === session.appointment_id} onClick={() => workflow.runAction(asAppointment(session), "attended")}>
                               Mark as completed
                             </button>
-                            <button type="button" className="appt-btn" disabled={workflow.busyId === session.appointment_id} onClick={() => workflow.runAction(asAppointment(session), "missed")}>
-                              Mark as missed
-                            </button>
                           </>
                         )}
                         {isOwn(session) && session.status === "Completed" && onOpenFollowUps && (
                           <button type="button" className="appt-btn" onClick={() => onOpenFollowUps({ sessionId: session.id })}>
-                            Follow-up in Follow-ups
+                            Record follow-up decision
                           </button>
                         )}
                         {canEdit(session) && (
@@ -218,7 +205,8 @@ export default function SessionsPanel({ viewer, psychologistId = null, psycholog
                       </span>
                     </td>
                   </tr>
-                ))}
+                  );
+                })}
               </tbody>
             </table>
           </div>

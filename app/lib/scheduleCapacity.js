@@ -32,7 +32,7 @@ export const SLOT_STATUS = {
   Rescheduled: { label: "Rescheduled", tone: "rescheduled" },
   Cancelled: { label: "Cancelled", tone: "cancelled" },
   Completed: { label: "Completed", tone: "completed" },
-  Missed: { label: "Missed", tone: "missed" },
+  Missed: { label: "Did not attend", tone: "missed" },
 };
 
 // Quick labels used in the clinic spreadsheet. Their meaning is not defined here; they are kept as note text.

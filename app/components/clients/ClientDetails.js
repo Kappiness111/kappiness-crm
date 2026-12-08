@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Icon from "../Icon";
 import AppointmentTable, { StatusPill } from "../AppointmentTable";
+import { SessionKindTag } from "../ui/StatusBadges";
 import useAppointmentWorkflow from "../scheduling/useAppointmentWorkflow";
 import { ACTIVE_APPOINTMENT_STATUSES, describeAppointmentError, listAppointmentHistory, listAppointments } from "../../lib/appointmentsApi";
 import {
@@ -20,7 +21,7 @@ import CaseSheets from "./CaseSheets";
 import CommunicationPanel from "../communication/CommunicationPanel";
 import { formatDate, formatDateTime, formatTime } from "../../lib/leads";
 import { appointmentStatusLabel, sessionStatusLabel } from "../../lib/statusLabels";
-import { listRecommendations, listSessionNotes, listSessions, recommendationState } from "../../lib/sessionsApi";
+import { isFollowUpSession, listRecommendations, listSessionNotes, listSessions, recommendationState } from "../../lib/sessionsApi";
 
 /* Client profile: personal and contact details, assigned psychologist, service, appointments (upcoming and
    history, with every status change), sessions, follow-up recommendations and the original lead history.
@@ -430,7 +431,10 @@ export default function ClientDetails({ clientId, viewer, psychologists = [], on
                       <td>
                         {formatDate(item.starts_at)}, {formatTime(item.starts_at)}
                       </td>
-                      <td>{item.session_type}</td>
+                      <td>
+                        <SessionKindTag followUp={isFollowUpSession(item)} />{" "}
+                        <small className="muted">{item.session_type}</small>
+                      </td>
                       <td>{names[item.psychologist_id] || "—"}</td>
                       <td>
                         <StatusPill status={item.status} label={sessionStatusLabel(item.status)} />
@@ -664,7 +668,7 @@ function AppointmentActionsInline({ item, workflow }) {
       )}
       {actions.includes("missed") && (
         <button type="button" className="appt-btn" disabled={workflow.busyId === item.id} onClick={() => workflow.runAction(item, "missed")}>
-          Mark as missed
+          Mark as did not attend
         </button>
       )}
     </div>

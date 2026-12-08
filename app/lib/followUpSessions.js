@@ -19,7 +19,7 @@ export const FOLLOW_UP_STATES = {
   confirmed: { label: "Follow-up scheduled", tone: "success" },
   attendance: { label: "Started: update needed", tone: "warning" },
   completed: { label: "Follow-up completed", tone: "success" },
-  missed: { label: "Missed", tone: "danger" },
+  missed: { label: "Did not attend", tone: "danger" },
   cancelled: { label: "Cancelled", tone: "neutral" },
   closed: { label: "Closed", tone: "neutral" },
   dismissed: { label: "Not needed", tone: "neutral" },

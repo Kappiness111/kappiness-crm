@@ -25,8 +25,9 @@ export default function ReceptionContactList({ viewer, psychologistNames = {}, n
     () => ({
       psychologistId: filters.psychologistId || null,
       status: filters.status || null,
-      dateFrom: filters.dateFrom || null,
-      dateTo: filters.dateTo || null,
+      // One due date: the list reads due_date between dateFrom and dateTo (inclusive), so both are that day.
+      dateFrom: filters.dueOn || null,
+      dateTo: filters.dueOn || null,
       openOnly: true,
     }),
     [filters]

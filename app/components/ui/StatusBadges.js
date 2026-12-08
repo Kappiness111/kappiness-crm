@@ -82,3 +82,10 @@ export function CommunicationBadge({ delivery, response, due = null, now = null 
 export function SessionStatusBadge({ status }) {
   return <Badge tone={SESSION_TONE[status] || "neutral"}>{SESSION_LABEL[status] || status}</Badge>;
 }
+
+/* New session vs follow-up session (strict definition: session_type 'Follow-up'), written out and coloured so the
+   two never look alike: New = info tone, Follow-up = warning tone (the follow-up colour of the calendars). */
+export function SessionKindTag({ followUp }) {
+  if (followUp === null || followUp === undefined) return null;
+  return followUp ? <Badge tone="warning">Follow-up</Badge> : <Badge tone="info">New</Badge>;
+}

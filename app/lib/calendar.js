@@ -71,19 +71,33 @@ export function getVisibleRange(view, anchor) {
 
 /* ----- formatting ----- */
 
-// 24-hour clock used by every calendar: "09:05", "14:30".
 export function formatClock(date) {
+  return date
+    .toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit", hour12: true })
+    .replace(/\s?(am|pm)/i, (match) => ` ${match.trim().toUpperCase()}`);
+}
+
+// 24-hour clock for the calendar views only (month, week, day and schedule views): "09:05", "14:30".
+export function formatClock24(date) {
   const value = date instanceof Date ? date : new Date(date);
   if (Number.isNaN(value.getTime())) return "";
   return `${String(value.getHours()).padStart(2, "0")}:${String(value.getMinutes()).padStart(2, "0")}`;
 }
 
-// Explicit name for 24-hour values used throughout calendar views.
-export function formatClock24(date) {
-  return formatClock(date);
+// Day heading for day-wise lists: "Today, 14 Nov 2026", "Tomorrow, …", "Yesterday, …", else "Mon, 16 Nov 2026".
+// day: a Date or "YYYY-MM-DD" (local day).
+export function dayHeadingLabel(day, now = new Date()) {
+  const date = typeof day === "string" ? new Date(`${day}T00:00`) : startOfDay(day);
+  const today = startOfDay(now);
+  const diff = Math.round((date - today) / 86400000);
+  const plain = date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  if (diff === 0) return `Today, ${plain}`;
+  if (diff === 1) return `Tomorrow, ${plain}`;
+  if (diff === -1) return `Yesterday, ${plain}`;
+  return `${date.toLocaleDateString("en-GB", { weekday: "short" })}, ${plain}`;
 }
 
-// Hour labels of the time grid, 24-hour: "07:00", "14:00".
+// Hour labels of the calendar time grid, 24-hour: "07:00", "14:00".
 export function formatHourLabel(hour) {
   return `${String(hour).padStart(2, "0")}:00`;
 }
@@ -118,13 +132,15 @@ export const STATUS_META = {
   rescheduled: { label: "Rescheduled" },
   completed: { label: "Completed" },
   cancelled: { label: "Cancelled" },
-  missed: { label: "Missed" },
+  missed: { label: "Did not attend" },
   held: { label: "Held for a follow-up" },
 };
 
-/* An assigned follow-up with a proposed time (listFollowUpCalendarEntries) in the shape the calendar renders.
-   type "follow_up_hold" marks it; it is never an appointment and opens the Follow-ups section instead. */
-export function followUpHoldItem(entry) {
+/* An assigned follow-up that is not booked yet (listFollowUpCalendarEntries) in the shape the calendar renders.
+   type "follow_up_hold" marks it; it is never an appointment and opens the Follow-ups section instead.
+   allDay = no time yet: shown on its date as "Follow-up - time to be set" (not placed in the time grid).
+   psychologistName (optional) is shown on staff calendars. */
+export function followUpHoldItem(entry, psychologistName = "") {
   return {
     id: `follow-up-${entry.id}`,
     followUpId: entry.id,
@@ -135,6 +151,8 @@ export function followUpHoldItem(entry) {
     end: entry.end,
     type: "follow_up_hold",
     status: "held",
+    allDay: Boolean(entry.allDay),
+    psychologistName,
     holdLabel: entry.statusLabel,
     serviceType: "",
     notes: "",
@@ -163,6 +181,7 @@ export function gridHours(appointments, periods) {
   let last = DEFAULT_END_HOUR;
 
   appointments.forEach((item) => {
+    if (item.allDay) return; // shown in the all-day row, not in the hours
     first = Math.min(first, item.start.getHours());
     last = Math.max(last, item.end.getHours() + (item.end.getMinutes() > 0 ? 1 : 0));
   });
