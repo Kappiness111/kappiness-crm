@@ -26,7 +26,7 @@
 .sched-kpi-bar { display: block; height: 4px; margin-top: 6px; border-radius: 2px; background: var(--chart-track); overflow: hidden; }
 .sched-kpi-bar span { display: block; height: 100%; background: var(--chart-1); }
 .sched-filters { flex-wrap: wrap; padding: 0; border: 0; background: none; }
-.sched-note { margin-top: -6px; }
+.sched-note { margin: 8px 0 14px; }
 
 /* status labels: colour plus text, never colour alone */
 .slot-tags { display: inline-flex; flex-wrap: wrap; gap: 4px; }

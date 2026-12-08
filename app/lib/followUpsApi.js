@@ -22,7 +22,7 @@ export const FOLLOW_UP_TYPES = ["Type A", "Type B"];
 // What each type means, written out so the two never look alike.
 export const FOLLOW_UP_TYPE_META = {
   "Type A": { short: "Type A", label: "Next session", description: "The client's next therapy session", tone: "info" },
-  "Type B": { short: "Type B", label: "Contact client", description: "Reception contacts the client again", tone: "warning" },
+  "Type B": { short: "Type B", label: "Contact client", description: "The clinic contacts the client again", tone: "warning" },
 };
 
 // Stored statuses (follow_ups.status).
@@ -104,13 +104,6 @@ export function sortFollowUps(rows) {
     if (dueA !== dueB) return dueA - dueB;
     return followUpWhen(a) - followUpWhen(b);
   });
-}
-
-// Reception must contact the client: Type B, Contact Needed, or due/overdue with no answer yet.
-export function needsContact(row) {
-  if (!row || isClosedFollowUp(row)) return false;
-  if (row.follow_up_type === "Type B" || row.status === "Contact Needed") return true;
-  return DUE_STATUSES.includes(row.due_state) && ["Reminder Pending", "No Response"].includes(row.communication_status);
 }
 
 /* ----- errors ----- */
@@ -284,22 +277,6 @@ export async function getSessionSummary(sessionId) {
     .maybeSingle();
   if (error) throw error;
   return data;
-}
-
-// Phone numbers for a quick WhatsApp / call link. Returns { [clientId]: phone }.
-export async function listClientPhones(clientIds) {
-  const ids = [...new Set(clientIds.filter(Boolean))];
-  if (!ids.length) return {};
-  const supabase = createClient();
-  const phones = {};
-  for (let i = 0; i < ids.length; i += 150) {
-    const { data, error } = await supabase.from("clients").select("id, phone").in("id", ids.slice(i, i + 150));
-    if (error) throw error;
-    (data || []).forEach((row) => {
-      if (row.phone) phones[row.id] = row.phone;
-    });
-  }
-  return phones;
 }
 
 /* Staff names known from follow-up activity. crm_staff_members has no names and each user may read only their

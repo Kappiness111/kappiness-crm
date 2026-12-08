@@ -16,7 +16,7 @@ export const STEP_HREF = {
   "follow-up": "/?view=Follow%20Ups",
   book: "/",
   "follow-ups": "/follow-ups",
-  leave: "/follow-ups?tab=availability",
+  leave: "/follow-ups",
 };
 
 function Field({ label, value, wide = false }) {
