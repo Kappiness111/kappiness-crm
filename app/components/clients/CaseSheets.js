@@ -13,15 +13,35 @@ import {
   uploadCaseSheet,
   validateCaseSheet,
 } from "../../lib/caseSheetsApi";
+import { MAX_IMAGES, imagesToPdf, isImageFile } from "../../lib/imagesToPdf";
 
-/* Case sheets on a client profile: upload PDFs, open or download them, delete (staff, or the person who uploaded).
+// What was chosen: one PDF, or one or more photos that become one PDF. Returns an error message, or "".
+function checkChoice(files) {
+  if (files.length === 0) return "Choose a PDF or photos of the case sheet.";
+  if (files.every(isImageFile)) {
+    if (files.length > MAX_IMAGES) return `Choose up to ${MAX_IMAGES} photos at a time.`;
+    if (files.some((f) => f.size > 25 * 1024 * 1024)) return "Each photo must be 25 MB or smaller.";
+    return "";
+  }
+  if (files.length > 1) return "Choose one PDF, or only photos (they are joined into one PDF).";
+  return validateCaseSheet(files[0]).replace("Only PDF files can be uploaded as case sheets.", "Choose a PDF or photos (JPG or PNG).");
+}
+
+function pdfNameFor(files) {
+  const base = String(files[0].name || "case-sheet").replace(/\.[^.]+$/, "").slice(0, 150) || "case-sheet";
+  return `${base}${files.length > 1 ? ` (${files.length} pages)` : ""}.pdf`;
+}
+
+/* Case sheets on a client profile: upload a PDF or photos of a paper case sheet (joined into one PDF before upload),
+   open or download them, delete (staff, or the person who uploaded).
    Staff and the client's psychologists see this section; the database decides who may do what. */
 export default function CaseSheets({ clientId, viewer, notify }) {
   const [state, setState] = useState({ status: "loading", rows: [], error: "" }); // loading | ready | unsupported | error
-  const [file, setFile] = useState(null);
+  const [files, setFiles] = useState([]);
+  const [phase, setPhase] = useState(""); // "" | converting | uploading
   const [note, setNote] = useState("");
   const [formError, setFormError] = useState("");
-  const [uploading, setUploading] = useState(false);
+  const uploading = Boolean(phase);
   const [busyId, setBusyId] = useState(null);
   const [deleting, setDeleting] = useState(null);
   const [userId, setUserId] = useState(null);
@@ -53,34 +73,42 @@ export default function CaseSheets({ clientId, viewer, notify }) {
     };
   }, [clientId, reloadKey]);
 
-  function choose(chosen) {
-    setFormError(validateCaseSheet(chosen));
-    setFile(chosen || null);
+  function choose(list) {
+    const chosen = Array.from(list || []);
+    setFormError(chosen.length ? checkChoice(chosen) : "");
+    setFiles(chosen);
   }
 
   async function upload(event) {
     event.preventDefault();
     if (uploading) return;
-    const problem = validateCaseSheet(file);
+    const problem = checkChoice(files);
     if (problem) {
       setFormError(problem);
       return;
     }
-    setUploading(true);
     setFormError("");
     try {
-      const saved = await uploadCaseSheet(clientId, file, note);
+      let pdf = files[0];
+      if (files.every(isImageFile)) {
+        setPhase("converting");
+        pdf = await imagesToPdf(files, { fileName: pdfNameFor(files) });
+      }
+      setPhase("uploading");
+      const saved = await uploadCaseSheet(clientId, pdf, note);
       setState((current) => ({ ...current, rows: [saved, ...current.rows] }));
-      setFile(null);
+      setFiles([]);
       setNote("");
       if (inputRef.current) inputRef.current.value = "";
-      if (notify) notify("Case sheet uploaded");
+      if (notify) notify(pdf === files[0] ? "Case sheet uploaded" : "Photos saved as one PDF case sheet");
     } catch (error) {
       setFormError((error && error.message) || "Could not upload the case sheet. Please try again.");
     } finally {
-      setUploading(false);
+      setPhase("");
     }
   }
+
+  const photos = files.length > 0 && files.every(isImageFile);
 
   async function open(sheet, download = false) {
     setBusyId(sheet.id);
@@ -120,7 +148,10 @@ export default function CaseSheets({ clientId, viewer, notify }) {
           <h2>
             Case sheets {state.status === "ready" ? <span className="muted num">{state.rows.length}</span> : null}
           </h2>
-          <p>PDF case sheets for this client. Only staff and this client&apos;s psychologists can open them.</p>
+          <p>
+            Upload a PDF, or photos of a paper case sheet (saved as one PDF). Only staff and this client&apos;s psychologists can
+            open them.
+          </p>
         </div>
       </div>
       <div className="panel panel-pad case-sheets">
@@ -144,7 +175,7 @@ export default function CaseSheets({ clientId, viewer, notify }) {
           <>
             <form className="cs-upload" onSubmit={upload} noValidate>
               <label
-                className={`cs-drop ${dragOver ? "is-over" : ""} ${file ? "has-file" : ""}`}
+                className={`cs-drop ${dragOver ? "is-over" : ""} ${files.length ? "has-file" : ""}`}
                 onDragOver={(event) => {
                   event.preventDefault();
                   setDragOver(true);
@@ -153,26 +184,37 @@ export default function CaseSheets({ clientId, viewer, notify }) {
                 onDrop={(event) => {
                   event.preventDefault();
                   setDragOver(false);
-                  choose(event.dataTransfer.files && event.dataTransfer.files[0]);
+                  choose(event.dataTransfer.files);
                 }}
               >
                 <input
                   ref={inputRef}
                   type="file"
-                  accept="application/pdf,.pdf"
+                  multiple
+                  accept="application/pdf,.pdf,image/jpeg,image/png,image/webp,.jpg,.jpeg,.png,.webp"
                   className="sr-only"
-                  onChange={(event) => choose(event.target.files && event.target.files[0])}
+                  onChange={(event) => choose(event.target.files)}
                 />
                 <Icon name="note" />
-                {file ? (
+                {files.length === 0 ? (
                   <span>
-                    <strong>{file.name}</strong>
-                    <small>{formatFileSize(file.size)} · click to choose another</small>
+                    <strong>Choose a PDF or photos</strong>
+                    <small>or drop them here · photos are joined into one PDF, one page each</small>
+                  </span>
+                ) : photos ? (
+                  <span>
+                    <strong>
+                      {files.length === 1 ? "1 photo" : `${files.length} photos`} → one PDF ({files.length}{" "}
+                      {files.length === 1 ? "page" : "pages"})
+                    </strong>
+                    <small>
+                      {files.map((f) => f.name).join(", ")} · click to choose again
+                    </small>
                   </span>
                 ) : (
                   <span>
-                    <strong>Choose a PDF</strong>
-                    <small>or drop it here · up to 10 MB</small>
+                    <strong>{files[0].name}</strong>
+                    <small>{formatFileSize(files[0].size)} · click to choose another</small>
                   </span>
                 )}
               </label>
@@ -185,8 +227,8 @@ export default function CaseSheets({ clientId, viewer, notify }) {
                   value={note}
                   onChange={(event) => setNote(event.target.value)}
                 />
-                <button type="submit" className="btn btn-primary btn-sm" disabled={uploading || !file}>
-                  {uploading ? "Uploading…" : "Upload case sheet"}
+                <button type="submit" className="btn btn-primary btn-sm" disabled={uploading || files.length === 0}>
+                  {phase === "converting" ? "Making PDF…" : phase === "uploading" ? "Uploading…" : "Upload case sheet"}
                 </button>
               </div>
               {formError && (

@@ -8,9 +8,10 @@ import { PACE_LABELS, computeProgress, listCompletedSince, listIncentiveTargets,
 
 const PACE_TONE = { achieved: "success", "on-track": "info", behind: "warning", none: "neutral" };
 
-/* A psychologist's own incentive progress: Completed sessions this period against their target.
-   Row-level security returns only their own target, and only their own appointments. */
-export default function IncentiveProgressCard({ psychologistId, now }) {
+/* Incentive progress for one psychologist: Completed sessions this period against their target.
+   Row-level security returns a psychologist only their own target and appointments; admins see everyone's.
+   forAdmin: the admin's view of another psychologist (different wording). */
+export default function IncentiveProgressCard({ psychologistId, now, forAdmin = false }) {
   const [state, setState] = useState({ status: "loading", target: null, completed: [], message: "" });
 
   useEffect(() => {
@@ -51,7 +52,7 @@ export default function IncentiveProgressCard({ psychologistId, now }) {
           <p>
             {progress
               ? `Completed sessions this ${periodNoun(progress.period)} · ${progress.range.label}`
-              : "Completed sessions against your incentive target."}
+              : `Completed sessions against ${forAdmin ? "their" : "your"} incentive target.`}
           </p>
         </div>
         {progress && <Badge tone={PACE_TONE[progress.pace]}>{PACE_LABELS[progress.pace]}</Badge>}
@@ -64,7 +65,11 @@ export default function IncentiveProgressCard({ psychologistId, now }) {
           </p>
         )}
         {state.status === "ready" && !progress && (
-          <p className="appt-empty">No incentive target has been set for you yet. The clinic admin sets it.</p>
+          <p className="appt-empty">
+            {forAdmin
+              ? "No incentive target set for this psychologist. Set one in Reports > Incentives."
+              : "No incentive target has been set for you yet. The clinic admin sets it."}
+          </p>
         )}
         {progress && (
           <div className="incentive-body">

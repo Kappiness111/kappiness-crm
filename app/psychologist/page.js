@@ -5,6 +5,7 @@ import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import { createClient } from "../../utils/supabase/client";
 import SessionWorkspace from "../components/psychologist-dashboard/SessionWorkspace";
 import IncentiveChip from "../components/incentives/IncentiveChip";
+import IncentiveProgressCard from "../components/incentives/IncentiveProgressCard";
 import { HelpButton, PSYCHOLOGIST_STEP_SECTION, PSYCHOLOGIST_TOPICS } from "../components/help/CrmGuide";
 import PsychologistCalendar from "../components/psychologist-dashboard/PsychologistCalendar";
 import PsychologistOverview from "../components/psychologist-dashboard/PsychologistOverview";
@@ -548,6 +549,11 @@ function PsychologistDashboard() {
                 <dd>{auth.user.email || "—"}</dd>
               </dl>
             </section>
+            {hasProfile && (
+              <div className="section">
+                <IncentiveProgressCard psychologistId={psychologistId} now={now} />
+              </div>
+            )}
           </>
         )}
       </div>
