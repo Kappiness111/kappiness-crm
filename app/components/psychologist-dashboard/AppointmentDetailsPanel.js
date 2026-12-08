@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Icon from "../Icon";
 import ModalShell from "../ModalShell";
-import { OPEN_STATUSES, STATUS_META, TYPE_META, formatClock, formatLongDate } from "../../lib/calendar";
+import { OPEN_STATUSES, STATUS_META, TYPE_META, formatClock24, formatLongDate } from "../../lib/calendar";
 
 const STATUS_TONE = {
   confirmed: "tone-info",
@@ -53,7 +53,7 @@ export default function AppointmentDetailsPanel({ appointment, now = new Date(),
           <dd>{formatLongDate(appointment.start)}</dd>
           <dt>Time</dt>
           <dd className="num">
-            {formatClock(appointment.start)} – {formatClock(appointment.end)} ({minutes} min)
+            {formatClock24(appointment.start)} – {formatClock24(appointment.end)} ({minutes} min)
           </dd>
           <dt>Session type</dt>
           <dd>{appointment.serviceType || "—"}</dd>

@@ -1,5 +1,18 @@
 # Kappiness CRM database migrations
 
+## Keep migration history in step with this folder
+
+Verified 7 Dec 2026: every file in this folder is recorded in production's `supabase_migrations.schema_migrations`
+under the same version, and production has no other versions. The Supabase GitHub check fails with
+"Remote migration versions not found in local migrations directory" when the two differ.
+
+- A migration run by hand in the SQL Editor is **not** recorded. Record it afterwards with its file's version:
+  `supabase migration repair --status applied <version>`.
+- A migration applied through a tool that stamps its own version (for example the Supabase MCP `apply_migration`)
+  is recorded under the time it ran. Change that row's version to the file's version.
+
+The older status table below is kept for history; it predates the 7 Dec repair.
+
 ## Migration status on the MAIN (production) project
 
 Verified 13 Nov 2026 against production (read-only): schema objects and function fingerprints for every row.
