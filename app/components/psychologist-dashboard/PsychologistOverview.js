@@ -359,7 +359,7 @@ export default function PsychologistOverview({ psychologistId, name, now, onNavi
             title={selectedDayIsToday ? "Your sessions today" : `Your sessions on ${selectedDayLabel}`}
             day={selectedDay}
             compact
-            onOpenSessions={(kind, day) => onNavigate("sessions", { sessionsKind: kind, day })}
+            onOpenSessions={(_kind, day) => onNavigate("calendar", { day })}
           />
           <div className="dash-hero-side dash-attendance-card">
           <RingGauge
