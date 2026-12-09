@@ -3,20 +3,33 @@
 import { useEffect, useMemo, useState } from "react";
 import SessionFollowUpDecision from "../checklist/SessionFollowUpDecision";
 import { describeAppointmentError } from "../../lib/appointmentsApi";
-import { formatClock } from "../../lib/calendar";
-import { formatDate } from "../../lib/leads";
+import { formatDate, formatTime } from "../../lib/leads";
+import { filterSessionsByDecisionView } from "../../lib/followUpRecordViews";
 import { listSessionFollowUpFlags } from "../../lib/sessionFollowUpApi";
 import { isFollowUpSession, listSessions } from "../../lib/sessionsApi";
+import { SessionKindTag } from "../ui/StatusBadges";
 
-const DAYS_BACK = 30;
+const DECISION_VIEWS = [
+  { id: "today", label: "Today" },
+  { id: "missed", label: "Missed" },
+];
 
 /* Follow-ups section (psychologist workspace): the after-session follow-up decision lives here, and only here.
-   Lists the psychologist's completed sessions of the last 30 days; the ones without a decision come first.
+   Lists the psychologist's completed sessions by local session date; the ones without a decision come first.
    Opening one shows SessionFollowUpDecision, which records the decision and, when a follow-up is required,
    creates the follow-up record and holds the chosen date and time.
    initialSessionId opens that session's decision (deep link from a session panel or the calendar).
    RLS limits sessions to the psychologist's own; record_session_follow_up_decision checks it again. */
-export default function SessionDecisionQueue({ psychologistId, notify, initialSessionId = null, onSaved }) {
+export default function SessionDecisionQueue({
+  psychologistId,
+  notify,
+  initialSessionId = null,
+  onSaved,
+  view = "today",
+  onViewChange,
+  localToday,
+  selectedDate = "",
+}) {
   const [state, setState] = useState({ status: "loading", rows: [], flags: {}, message: "" });
   const [openId, setOpenId] = useState(initialSessionId);
   const [showDecided, setShowDecided] = useState(false);
@@ -26,12 +39,9 @@ export default function SessionDecisionQueue({ psychologistId, notify, initialSe
     let cancelled = false;
     async function load() {
       try {
-        const now = new Date();
         const rows = await listSessions({
           psychologistId,
           statuses: ["Completed"],
-          from: new Date(now.getTime() - DAYS_BACK * 86400000),
-          to: new Date(now.getTime() + 86400000),
         });
         const flags = await listSessionFollowUpFlags(rows.map((row) => row.id));
         if (!cancelled) setState({ status: "ready", rows, flags, message: "" });
@@ -46,26 +56,43 @@ export default function SessionDecisionQueue({ psychologistId, notify, initialSe
     };
   }, [psychologistId, reload]);
 
-  const pending = useMemo(() => state.rows.filter((row) => !state.flags[row.id]), [state]);
-  const decided = useMemo(() => state.rows.filter((row) => state.flags[row.id]), [state]);
+  const pending = useMemo(
+    () => filterSessionsByDecisionView(state.rows.filter((row) => !state.flags[row.id]), view, localToday, selectedDate),
+    [state, view, localToday, selectedDate]
+  );
+  const decided = useMemo(
+    () => filterSessionsByDecisionView(state.rows.filter((row) => state.flags[row.id]), view, localToday, selectedDate),
+    [state, view, localToday, selectedDate]
+  );
   const focusedOlder = initialSessionId && !state.rows.some((row) => row.id === initialSessionId);
-  const visible = showDecided ? [...pending, ...decided] : pending;
+  const visible = useMemo(() => {
+    const rows = showDecided ? [...pending, ...decided] : pending;
+    const focused = initialSessionId && state.rows.find((row) => row.id === initialSessionId);
+    return focused && !rows.some((row) => row.id === focused.id) ? [focused, ...rows] : rows;
+  }, [showDecided, pending, decided, initialSessionId, state.rows]);
 
   return (
     <section className="section" aria-labelledby="decision-queue-title">
       <div className="section-head">
         <div>
           <h2 id="decision-queue-title">
-            After-session follow-up decisions <span className="muted num">{state.status === "ready" ? pending.length : ""}</span>
+            Follow-up decisions <span className="muted num">{state.status === "ready" ? pending.length : ""}</span>
           </h2>
           <p>
-            Completed sessions of the last {DAYS_BACK} days. Record whether a follow-up is required; if it is, choose the date and
-            24-hour time and the follow-up is created here.
+            For each completed session, record whether a follow-up is required (with a date, and a time if you wish) or that no
+            follow-up is required, with a short reason.
           </p>
+          <div className="seg" role="group" aria-label="Filter follow-up decisions">
+            {DECISION_VIEWS.map((item) => (
+              <button key={item.id} type="button" aria-pressed={view === item.id} onClick={() => onViewChange(item.id)}>
+                {item.label}
+              </button>
+            ))}
+          </div>
         </div>
         {decided.length > 0 && (
           <button type="button" className="btn btn-sm" onClick={() => setShowDecided((value) => !value)}>
-            {showDecided ? "Hide decided sessions" : `Show decided sessions (${decided.length})`}
+            {showDecided ? "Hide sessions with a decision" : `Show sessions with a decision (${decided.length})`}
           </button>
         )}
       </div>
@@ -86,8 +113,13 @@ export default function SessionDecisionQueue({ psychologistId, notify, initialSe
             <SessionFollowUpDecision sessionId={initialSessionId} notify={notify} onSaved={onSaved} />
           </div>
         )}
-        {state.status === "ready" && visible.length === 0 && !focusedOlder && (
-          <p className="appt-empty">Every completed session of the last {DAYS_BACK} days has a follow-up decision.</p>
+        {state.status === "ready" && pending.length === 0 && visible.length === 0 && view === "today" && (
+          <p className="appt-empty inline">No follow-up decisions to record today.</p>
+        )}
+        {state.status === "ready" && visible.length === 0 && view !== "today" && !focusedOlder && (
+          <p className="appt-empty">
+            {view === "missed" ? "No missed follow-up decisions to record." : "No follow-up decisions to record for this date."}
+          </p>
         )}
         {state.status === "ready" && visible.length > 0 && (
           <ul className="list">
@@ -97,18 +129,22 @@ export default function SessionDecisionQueue({ psychologistId, notify, initialSe
               return (
                 <li key={row.id} className="list-row" style={{ flexWrap: "wrap" }}>
                   <span className="when num">
-                    {formatClock(row.starts_at)}
+                    {formatTime(row.starts_at)}
                     <small>{formatDate(row.starts_at)}</small>
                   </span>
                   <span className="grow">
                     <strong>{row.client_name}</strong>
                     <span>
-                      {isFollowUpSession(row) ? "Follow-up session" : "New session"} ·{" "}
-                      {flag ? (flag.required ? `Follow-up required${flag.date ? ` · ${formatDate(flag.date)}` : ""}` : "No follow-up required") : "Decision not recorded"}
+                      <SessionKindTag followUp={isFollowUpSession(row)} />{" "}
+                      {flag
+                        ? flag.required
+                          ? `Follow-up required${flag.date ? ` · ${formatDate(flag.date)}` : ""}`
+                          : `No follow-up required${flag.reason ? ` · ${flag.reason}` : ""}`
+                        : "Follow-up decision not recorded yet"}
                     </span>
                   </span>
                   <button type="button" className={`btn btn-sm ${flag ? "" : "btn-primary"}`} aria-expanded={open} onClick={() => setOpenId(open ? null : row.id)}>
-                    {open ? "Close" : flag ? "View or change" : "Record decision"}
+                    {open ? "Close" : flag ? "View or change" : "Record follow-up decision"}
                   </button>
                   {open && (
                     <div style={{ flexBasis: "100%", paddingTop: 8 }}>

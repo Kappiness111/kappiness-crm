@@ -174,7 +174,7 @@ export async function loadNotifications(now = new Date()) {
       title: `${name(appt)} wants to reschedule`,
       message: `Answered reminder ${row.reminder_number} about the follow-up on ${fmt(appt.starts_at)}.${row.response_note ? ` “${row.response_note}”` : ""}`,
       at: row.responded_at,
-      href: appt.recommendation_id ? `/follow-ups?focus=${appt.recommendation_id}` : "/follow-ups",
+      href: "/follow-ups",
       action: "Choose a new time",
     });
   });
@@ -188,7 +188,7 @@ export async function loadNotifications(now = new Date()) {
       title: `Reminder ${row.reminder_number} is due for ${name(appt)}`,
       message: `Follow-up on ${fmt(appt.starts_at)}. Send it, then record the delivery.`,
       at: row.due_at,
-      href: appt.recommendation_id ? `/follow-ups?focus=${appt.recommendation_id}` : "/follow-ups",
+      href: "/follow-ups",
       action: "Open follow-up",
     });
   });
@@ -211,7 +211,7 @@ export async function loadNotifications(now = new Date()) {
       title: `Follow-up for ${name(row)} is not booked`,
       message: `It was recommended for ${new Date(`${row.recommended_date}T00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}.`,
       at: `${row.recommended_date}T00:00:00`,
-      href: `/follow-ups?focus=${row.id}`,
+      href: "/follow-ups",
       action: "Book follow-up",
     });
   });
@@ -250,7 +250,7 @@ export async function loadNotifications(now = new Date()) {
       title: describeAvailabilityChange(row.action, details, who),
       message: "Please check any bookings planned for these hours.",
       at: row.created_at,
-      href: row.psychologist_id ? `/psychologists/${row.psychologist_id}` : "/schedule",
+      href: row.psychologist_id ? `/psychologists/${row.psychologist_id}` : "/follow-ups",
       action: "View psychologist",
     });
   });

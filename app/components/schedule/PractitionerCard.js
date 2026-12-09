@@ -1,7 +1,7 @@
 "use client";
 
 import Icon from "../Icon";
-import { formatClock } from "../../lib/calendar";
+import { formatClock24 } from "../../lib/calendar";
 import { SLOT_STATUS } from "../../lib/scheduleCapacity";
 import { Ring } from "../ui/MiniCharts";
 
@@ -24,7 +24,7 @@ export function SlotStatus({ appointment }) {
   );
 }
 
-const clockOf = (date) => formatClock(date); // 24-hour, as in every calendar
+const clockOf = (date) => formatClock24(date); // 24-hour, as in every calendar
 
 export default function PractitionerCard({ day, matches, canManage, now, onBook, onOpen, onConfirm, onReschedule, onMarkSlotUnavailable, onFreeSlot, onToggleLeave }) {
   const { psychologist, slots, booked, capacity, available, onLeave, working, hours } = day;

@@ -5,9 +5,9 @@ import { FOLLOW_UP_FILTER_STATUSES, FOLLOW_UP_TYPE_META, FOLLOW_UP_TYPES } from 
 // Plural wording for the filter (the stored values stay "Type A" / "Type B").
 const TYPE_FILTER_LABEL = { "Type A": "Next sessions", "Type B": "Clients to contact" };
 
-export const EMPTY_FOLLOW_UP_FILTERS = { psychologistId: "", status: "", type: "", dateFrom: "", dateTo: "" };
+export const EMPTY_FOLLOW_UP_FILTERS = { psychologistId: "", status: "", type: "", dueOn: "" };
 
-/* Filters for follow-ups: psychologist, status, type and a due-date range. Uses the existing .toolbar styles.
+/* Filters for follow-ups: psychologist, status, type and one due date ("Due on", with a clear button). Uses the existing .toolbar styles.
    show: which filters to render, e.g. { psychologist: true, type: false }. statuses: the status choices. */
 export default function FollowUpFilters({
   value,
@@ -58,14 +58,15 @@ export default function FollowUpFilters({
       )}
       {show.date !== false && (
         <>
-          <label htmlFor={`${idPrefix}-from`} className="muted">
-            Due from
+          <label htmlFor={`${idPrefix}-due`} className="muted">
+            Due on
           </label>
-          <input id={`${idPrefix}-from`} type="date" value={value.dateFrom} max={value.dateTo || undefined} onChange={set("dateFrom")} style={{ width: "auto" }} />
-          <label htmlFor={`${idPrefix}-to`} className="muted">
-            to
-          </label>
-          <input id={`${idPrefix}-to`} type="date" value={value.dateTo} min={value.dateFrom || undefined} onChange={set("dateTo")} style={{ width: "auto" }} />
+          <input id={`${idPrefix}-due`} type="date" value={value.dueOn} onChange={set("dueOn")} style={{ width: "auto" }} />
+          {value.dueOn && (
+            <button type="button" className="btn btn-sm" onClick={() => onChange({ ...value, dueOn: "" })} aria-label="Clear the due date">
+              Clear date
+            </button>
+          )}
         </>
       )}
       {active && (

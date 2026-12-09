@@ -34,6 +34,50 @@
 
 .search { min-width: 180px; flex: 1 1 200px; max-width: 320px; }
 
+.recordViewRow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin: 0 0 16px; }
+.recordViewButton {
+  min-height: 34px;
+  padding: 0 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text-2);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 550;
+  cursor: pointer;
+}
+.recordViewButton:hover { border-color: var(--border-strong); color: var(--text); }
+.recordViewButton[aria-pressed="true"] { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
+.recordCalendar {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 36px;
+  height: 34px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text-2);
+  cursor: pointer;
+}
+.recordCalendar:hover { border-color: var(--border-strong); color: var(--text); }
+.recordCalendar:focus-within { border-color: var(--accent); box-shadow: var(--focus-ring); }
+.recordCalendar :global(.ui-svg) { width: 16px; height: 16px; }
+.recordCalendar input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+.recordCalendarSelected { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
+.recordDateLabel { color: var(--text-2); font-size: 13px; }
+
 /* Reception contact rows */
 .contactList { list-style: none; margin: 0; padding: 0; }
 .contactRow { padding: 14px 16px; border-bottom: 1px solid var(--divider); }

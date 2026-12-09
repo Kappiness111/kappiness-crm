@@ -8,8 +8,7 @@ export const CRM_NAV = [
   { id: "Appointments", label: "Appointments", icon: "calendar", section: "Scheduling", views: ["Confirmed"] },
   { id: "Clients", label: "Clients", icon: "user", section: "Scheduling", href: "/clients" },
   { id: "Psychologists", label: "Psychologists", icon: "userCheck", section: "Scheduling", href: "/psychologists" },
-  { id: "FollowUpSessions", label: "Follow-ups", icon: "note", section: "Scheduling", href: "/follow-ups" },
-  { id: "Availability", label: "Availability & Leave", icon: "clock", section: "Management", href: "/schedule" },
+  { id: "Availability", label: "Follow-ups", icon: "clock", section: "Management", href: "/follow-ups" },
   { id: "Reports", label: "Reports", icon: "chart", section: "Management" },
   { id: "Settings", label: "Settings", icon: "settings", section: "Management", href: "/services" },
 ];

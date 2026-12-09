@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Icon from "../Icon";
 import { StatusPill } from "../AppointmentTable";
+import { SessionKindTag } from "../ui/StatusBadges";
 import SessionDetailsPanel from "./SessionDetailsPanel";
 import { describeAppointmentError, listAppointments } from "../../lib/appointmentsApi";
 import { sessionKind } from "../../lib/checklistApi";
@@ -170,7 +171,7 @@ export default function SessionHistory({ viewer, psychologistNames = {}, notify,
             </thead>
             <tbody>
               {visible.map((item) => {
-                const kind = sessionKind(item, data.sessions[item.id] || null);
+                const kind = sessionKind(data.sessions[item.id] || null);
                 return (
                   <tr key={item.id}>
                     <td>
@@ -182,7 +183,9 @@ export default function SessionHistory({ viewer, psychologistNames = {}, notify,
                         item.client_name
                       )}
                     </td>
-                    <td>{kind.label}</td>
+                    <td>
+                      <SessionKindTag followUp={kind.followUp} />
+                    </td>
                     <td>{psychologistNames[item.psychologist_id] || "—"}</td>
                     <td>{formatDate(item.starts_at)}</td>
                     <td>{formatTime(item.starts_at)}–{formatTime(item.ends_at)}</td>
