@@ -1,4 +1,4 @@
-/* Styles for the Psychologist Schedule & Capacity page. Loaded with the /schedule route.
+/* Styles for Follow-ups and its availability board. Loaded with the /follow-ups route.
    Uses only the CRM design tokens from app/globals.css (light and dark themes). */
 
 /* =====================================================================
@@ -26,7 +26,7 @@
 .sched-kpi-bar { display: block; height: 4px; margin-top: 6px; border-radius: 2px; background: var(--chart-track); overflow: hidden; }
 .sched-kpi-bar span { display: block; height: 100%; background: var(--chart-1); }
 .sched-filters { flex-wrap: wrap; padding: 0; border: 0; background: none; }
-.sched-note { margin-top: -6px; }
+.sched-note { margin: 8px 0 14px; }
 
 /* status labels: colour plus text, never colour alone */
 .slot-tags { display: inline-flex; flex-wrap: wrap; gap: 4px; }
@@ -134,7 +134,7 @@
 .confirm-body p { margin: 0; color: var(--text-2); line-height: 1.5; }
 
 /* =====================================================================
-   Availability & Leave, diary layout: one overview bar for the day, then each
+   Follow-ups board, diary layout: one overview bar for the day, then each
    psychologist's day as time-ordered rows with a coloured edge for the status.
    ===================================================================== */
 .sched-overview { display: flex; flex-direction: column; gap: 12px; padding: 18px 20px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface); }
@@ -188,7 +188,7 @@
 .slot-name.is-free { color: var(--brand); font-weight: 600; }
 .slot-icon { border-radius: 8px; }
 
-/* Availability & Leave: date bar, overview chart, card rings */
+/* Follow-ups: date bar, overview chart, card rings */
 .sched-toolbar { align-items: center; }
 .sched-date { flex-wrap: nowrap; gap: 6px; padding: 4px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
 .sched-date input[type="date"] { width: auto; flex: 0 0 auto; height: 36px; border: 0; background: transparent; font-weight: 600; padding: 0 8px; }

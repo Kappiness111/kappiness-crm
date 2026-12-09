@@ -7,6 +7,8 @@
 
 import { createClient } from "../../utils/supabase/client";
 
+export { sessionKind } from "./sessionType";
+
 export const CHECKLIST_STEPS = [
   { id: "client_arrived", label: "Client arrived" },
   { id: "session_started", label: "Session started" },
@@ -138,15 +140,6 @@ export function stepLabel(stepId) {
   return step ? step.label : stepId;
 }
 
-// Reception wording for the appointment type: only "New Session" or "Follow-up".
-/* New session vs follow-up, strict definition agreed with Aswathy: a follow-up session is a session with
-   session_type = 'Follow-up'; Initial, Regular and Assessment are new sessions. Only while the session row is not
-   loaded yet does a booking with a recommendation count as a follow-up (its session is always 'Follow-up'). */
-export function sessionKind(appointment, session = null) {
-  const followUp = session ? session.session_type === "Follow-up" : Boolean(appointment && appointment.recommendation_id);
-  return { followUp, label: followUp ? "Follow-up" : "New Session" };
-}
-
 /* Steps that do not apply, as { stepId: reason }. Display only: the stored checklist is never changed.
    - A missed appointment: the client did not come, so the in-session steps and the discussion do not apply.
    - No follow-up needed (closed as No Follow-up Required): there is no next appointment to book. */
@@ -154,9 +147,9 @@ export function notApplicableSteps({ appointment, noFollowUpNeeded = false }) {
   const result = {};
   if (appointment && appointment.status === "Missed") {
     ["client_arrived", "session_started", "session_completed", "next_follow_up_discussed"].forEach((id) => {
-      result[id] = "Session missed";
+      result[id] = "Client did not attend";
     });
   }
-  if (noFollowUpNeeded) result.next_appointment_booked = "No follow-up needed";
+  if (noFollowUpNeeded) result.next_appointment_booked = "No follow-up required";
   return result;
 }

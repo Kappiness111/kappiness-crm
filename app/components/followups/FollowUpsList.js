@@ -3,11 +3,14 @@
 import { useMemo, useState } from "react";
 import Icon from "../Icon";
 import FollowUpFilters, { EMPTY_FOLLOW_UP_FILTERS } from "./FollowUpFilters";
+import NewFollowUpDialog from "./NewFollowUpDialog";
 import { CommunicationBadge, DueDate, FollowUpStatusCell, FollowUpTypeBadge } from "./FollowUpBadges";
 import useFollowUpRecords from "./useFollowUpRecords";
 import styles from "./followups.module.css";
-import { isAwaitingConfirmation, isClosedFollowUp, sortFollowUps, wantsReschedule } from "../../lib/followUpsApi";
+import { getLocalFollowUpDueState, filterFollowUpsByDateView } from "../../lib/followUpRecordViews";
+import { DUE_STATUSES, isAwaitingConfirmation, isClosedFollowUp, sortFollowUps, wantsReschedule } from "../../lib/followUpsApi";
 import { formatDate, formatTime } from "../../lib/leads";
+import { dateKey } from "../../lib/calendar";
 
 // Quick filters behind the counts line. Each one is a plain question about the row.
 const QUICK = [
@@ -19,21 +22,50 @@ const QUICK = [
   { id: "contact", label: "contact needed", tone: "", test: (row) => row.status === "Contact Needed" },
 ];
 
+const RECORD_VIEWS = [
+  { id: "today", label: "Today" },
+  { id: "upcoming", label: "Upcoming" },
+  { id: "missed", label: "Missed" },
+];
+
+function passesQuickFilter(item, row, today) {
+  if (item.id === "overdue") return getLocalFollowUpDueState(row, today) === "Overdue";
+  if (item.id === "today") return getLocalFollowUpDueState(row, today) === "Due Today";
+  return item.test(row);
+}
+
 /* Follow-ups (Type A = next session, Type B = contact client) from follow_ups_with_status.
-   Due Today and Overdue come from due_state (clinic time). Overdue and "wants to reschedule" rows stand out.
+   The psychologist's date views and due-state badges use the proposed time's local date, or due_on when no time is set.
+   Overdue and "wants to reschedule" rows stand out.
    viewer: { isStaff }. psychologistId fixes the list to one psychologist (psychologist workspace, read-only).
    initialFocusId opens a follow-up (its id, or the id of the recommendation it came from). */
-export default function FollowUpsList({ viewer, psychologistId = null, psychologistNames = {}, notify, onOpenClient, initialFocusId = null }) {
+export default function FollowUpsList({
+  viewer,
+  psychologistId = null,
+  psychologistNames = {},
+  notify,
+  onOpenClient,
+  initialFocusId = null,
+  recordView = "today",
+  onRecordViewChange,
+  localToday = "",
+  selectedDate = "",
+}) {
   const [filters, setFilters] = useState({ ...EMPTY_FOLLOW_UP_FILTERS });
   const [search, setSearch] = useState("");
   const [quick, setQuick] = useState("");
+  const [creating, setCreating] = useState(false);
+  const canCreate = Boolean(viewer && viewer.isStaff) && !psychologistId;
+  const todayKey = localToday || dateKey(new Date());
+  const dueStateReference = recordView === "date" && selectedDate ? selectedDate : todayKey;
   const serverFilters = useMemo(
     () => ({
       psychologistId: psychologistId || filters.psychologistId || null,
-      status: filters.status || null,
+      status: DUE_STATUSES.includes(filters.status) ? null : filters.status || null,
       type: filters.type || null,
-      dateFrom: filters.dateFrom || null,
-      dateTo: filters.dateTo || null,
+      // One due date: the list reads due_date between dateFrom and dateTo (inclusive), so both are that day.
+      dateFrom: filters.dueOn || null,
+      dateTo: filters.dueOn || null,
     }),
     [psychologistId, filters]
   );
@@ -42,14 +74,40 @@ export default function FollowUpsList({ viewer, psychologistId = null, psycholog
   const showPsychologist = !psychologistId;
 
   const sorted = useMemo(() => sortFollowUps(records.rows), [records.rows]);
+  const viewed = useMemo(() => {
+    const dateFiltered = filterFollowUpsByDateView(sorted, recordView, dueStateReference, selectedDate);
+    return DUE_STATUSES.includes(filters.status)
+      ? dateFiltered.filter((row) => getLocalFollowUpDueState(row, dueStateReference) === filters.status)
+      : dateFiltered;
+  }, [sorted, recordView, dueStateReference, selectedDate, filters.status]);
   const searched = useMemo(() => {
     const term = search.trim().toLowerCase();
-    if (!term) return sorted;
-    return sorted.filter((row) => String(row.client_name || "").toLowerCase().includes(term));
-  }, [sorted, search]);
-  const counts = useMemo(() => Object.fromEntries(QUICK.map((item) => [item.id, searched.filter(item.test).length])), [searched]);
+    if (!term) return viewed;
+    return viewed.filter((row) => String(row.client_name || "").toLowerCase().includes(term));
+  }, [viewed, search]);
+  const counts = useMemo(
+    () => Object.fromEntries(QUICK.map((item) => [item.id, searched.filter((row) => passesQuickFilter(item, row, dueStateReference)).length])),
+    [searched, dueStateReference]
+  );
   const quickItem = QUICK.find((item) => item.id === quick);
-  const rows = quickItem ? searched.filter(quickItem.test) : searched;
+  const rows = quickItem ? searched.filter((row) => passesQuickFilter(quickItem, row, dueStateReference)) : searched;
+  const hasRecordFilters = Boolean(search.trim() || quick || filters.psychologistId || filters.status || filters.type || filters.dueOn);
+  const emptyTitle =
+    recordView === "today" && !hasRecordFilters
+      ? "No follow-ups due today."
+      : recordView === "date" && !hasRecordFilters
+        ? "No follow-ups due on this date."
+        : hasRecordFilters
+          ? "No follow-ups match"
+        : records.rows.length === 0
+          ? "No follow-ups yet"
+          : "No follow-ups match";
+  const emptyDescription =
+    hasRecordFilters || recordView === "today" || recordView === "date"
+      ? ""
+      : records.rows.length === 0
+        ? "Follow-ups appear here once a next session or a client contact is planned."
+        : "Try another filter or search, or choose Clear filters.";
 
   // Open the follow-up a link points at, once the list has loaded.
   const [focusDone, setFocusDone] = useState(!initialFocusId);
@@ -63,12 +121,43 @@ export default function FollowUpsList({ viewer, psychologistId = null, psycholog
 
   return (
     <section className="panel" aria-label="Follow-ups">
+      {canCreate && (
+        <div style={{ display: "flex", justifyContent: "flex-end", padding: "10px 14px 0" }}>
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => setCreating(true)}>
+            <Icon name="plus" /> New follow-up
+          </button>
+        </div>
+      )}
+      <div className={styles.recordViewRow} role="group" aria-label="Filter follow-up records by due date">
+        {RECORD_VIEWS.map((item) => (
+          <button
+            key={item.id}
+            type="button"
+            className={styles.recordViewButton}
+            aria-pressed={recordView === item.id}
+            onClick={() => onRecordViewChange(item.id)}
+          >
+            {item.label}
+          </button>
+        ))}
+        {recordView === "date" && selectedDate && (
+          <span className={styles.recordDateLabel}>
+            Showing{" "}
+            {new Date(`${selectedDate}T00:00:00`).toLocaleDateString(undefined, {
+              weekday: "long",
+              month: "long",
+              day: "numeric",
+              year: "numeric",
+            })}
+          </span>
+        )}
+      </div>
       <FollowUpFilters
         value={filters}
         onChange={setFilters}
         psychologistNames={psychologistNames}
-        show={{ psychologist: showPsychologist }}
-        count={loading ? "" : `${rows.length} of ${records.rows.length}`}
+        show={{ psychologist: showPsychologist, date: false }}
+        count={loading ? "" : `${rows.length} of ${viewed.length}`}
         idPrefix="fu-list"
         search={
           <label className={`search ${styles.search}`}>
@@ -124,14 +213,10 @@ export default function FollowUpsList({ viewer, psychologistId = null, psycholog
       )}
       {loading && state.status !== "error" && <p className="appt-empty">Loading follow-ups…</p>}
       {!loading && state.status === "ready" && rows.length === 0 && (
-        <div className="state">
+        <div className="state compact">
           <Icon name="checkCircle" />
-          <strong>{records.rows.length === 0 ? "No follow-ups yet" : "No follow-ups match"}</strong>
-          <span>
-            {records.rows.length === 0
-              ? "Follow-ups appear here once a next session or a client contact is planned."
-              : "Try another filter or search, or choose Clear filters."}
-          </span>
+          <strong>{emptyTitle}</strong>
+          {emptyDescription && <span>{emptyDescription}</span>}
         </div>
       )}
       {!loading && state.status === "ready" && rows.length > 0 && (
@@ -149,7 +234,8 @@ export default function FollowUpsList({ viewer, psychologistId = null, psycholog
             </thead>
             <tbody>
               {rows.map((row) => {
-                const overdue = row.due_state === "Overdue" && !isClosedFollowUp(row);
+                const displayRow = { ...row, due_state: getLocalFollowUpDueState(row, dueStateReference) };
+                const overdue = displayRow.due_state === "Overdue" && !isClosedFollowUp(row);
                 const reschedule = wantsReschedule(row);
                 return (
                   <tr
@@ -175,18 +261,18 @@ export default function FollowUpsList({ viewer, psychologistId = null, psycholog
                     {showPsychologist && <td>{psychologistNames[row.psychologist_id] || "—"}</td>}
                     <td>
                       {row.proposed_starts_at ? (
-                        <span className={`due ${overdue ? "overdue" : row.due_state === "Due Today" ? "today" : ""}`}>
+                        <span className={`due ${overdue ? "overdue" : displayRow.due_state === "Due Today" ? "today" : ""}`}>
                           {formatDate(row.proposed_starts_at)}, {formatTime(row.proposed_starts_at)}
                         </span>
                       ) : (
                         <>
-                          <DueDate row={row} />
+                          <DueDate row={displayRow} />
                           <small className="muted block">Time not set</small>
                         </>
                       )}
                     </td>
                     <td>
-                      <FollowUpStatusCell row={row} />
+                      <FollowUpStatusCell row={displayRow} />
                     </td>
                     <td>
                       <CommunicationBadge status={row.communication_status} />
@@ -200,6 +286,18 @@ export default function FollowUpsList({ viewer, psychologistId = null, psycholog
       )}
 
       {records.drawer}
+      {creating && (
+        <NewFollowUpDialog
+          staffNames={records.staffNames}
+          notify={notify}
+          onClose={() => setCreating(false)}
+          onCreated={(saved) => {
+            setCreating(false);
+            records.handleChanged(saved);
+            open(saved.id);
+          }}
+        />
+      )}
     </section>
   );
 }

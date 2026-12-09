@@ -42,11 +42,14 @@ import { listBlocks, listServices } from "./lib/schedulingApi";
 import ReasonDialog from "./components/ReasonDialog";
 import { useRouter } from "next/navigation";
 import { dayHasFreeSlot, periodsFor, slotsForDay } from "./lib/appointmentSlots";
-import { formatClock as formatSlotTime, isSameDay, startOfDay } from "./lib/calendar";
+import { formatClock24 as formatSlotTime, isSameDay, startOfDay } from "./lib/calendar";
+import { listFollowUpCalendarEntries } from "./lib/followUpsApi";
 import { getPsychologistByAuthUser, listAllAvailability, listPsychologists } from "./lib/psychologistsApi";
 import BookingModal from "./components/BookingModal";
 import MonthGrid from "./components/MonthGrid";
 import FollowUpCalendarEntries from "./components/followups/FollowUpCalendarEntries";
+import StaffCalendarGrid from "./components/StaffCalendarGrid";
+import { listSessions } from "./lib/sessionsApi";
 import AppointmentTable, { Avatar, initialsOf } from "./components/AppointmentTable";
 import { ArcGauge, BarList, GroupedBars, Legend, LineChart, ProgressMeter, RangeTabs, RingGauge, StatusColumns } from "./components/dashboard/Charts";
 import { DEFAULT_RANGE, RANGE_OPTIONS, bucketIndexOf, buildBuckets } from "./lib/dashboardStats";
@@ -215,7 +218,46 @@ export default function DashboardPage() {
   // mount). Reading the clock in a state initializer breaks prerendering with Cache Components.
   const [calAnchor, setCalAnchor] = useState(null);
   const [calDay, setCalDay] = useState(null);
+  const [calView, setCalView] = useState("month"); // Appointments calendar: "day" | "week" | "month"
+  // Session type of the selected day's appointments, for the New / Follow-up tag (session_type 'Follow-up').
+  const [calDayTypes, setCalDayTypes] = useState({ key: "", map: {} });
+  const calDayKey = calDay ? String(+calDay) : "";
+  useEffect(() => {
+    if (!calDayKey) return undefined;
+    let cancelled = false;
+    const from = new Date(Number(calDayKey));
+    listSessions({ from, to: new Date(from.getFullYear(), from.getMonth(), from.getDate() + 1) })
+      .then((rows) => {
+        if (!cancelled) setCalDayTypes({ key: calDayKey, map: Object.fromEntries(rows.map((row) => [row.appointment_id, row.session_type])) });
+      })
+      .catch((error) => console.error("Could not load session types for the day:", error));
+    return () => {
+      cancelled = true;
+    };
+  }, [calDayKey]);
   const [calPsychologist, setCalPsychologist] = useState("all");
+  // Month view: assigned follow-ups not booked yet on each visible day (held time or "time to be set").
+  const calMonth = calView === "month" ? calAnchor || (now ? new Date(now.getFullYear(), now.getMonth(), 1) : null) : null;
+  const calMonthKey = calMonth ? `${calMonth.getFullYear()}-${calMonth.getMonth()}|${calPsychologist}` : "";
+  const [calMonthFollowUps, setCalMonthFollowUps] = useState({ key: "", items: [] });
+  useEffect(() => {
+    if (!calMonthKey) return undefined;
+    let cancelled = false;
+    const [year, month] = calMonthKey.split("|")[0].split("-").map(Number);
+    // The month grid shows up to a week before and two weeks after the month.
+    listFollowUpCalendarEntries({
+      psychologistId: calPsychologist === "all" ? null : calPsychologist,
+      from: new Date(year, month, -6),
+      to: new Date(year, month + 1, 15),
+    })
+      .then((items) => {
+        if (!cancelled) setCalMonthFollowUps({ key: calMonthKey, items });
+      })
+      .catch((error) => console.error("Could not load follow-ups for the month:", error));
+    return () => {
+      cancelled = true;
+    };
+  }, [calMonthKey, calPsychologist]);
   const [notifications, setNotifications] = useState([]);
   const router = useRouter();
   const [appointments, setAppointments] = useState([]);
@@ -1482,9 +1524,12 @@ const filteredLeads = useMemo(() => {
     if (item.client_id) router.push(`/clients/${item.client_id}`);
   }
 
-  function renderAppointmentTable(items, empty) {
+  // clock24: the Appointments calendar day view uses the 24-hour clock; other lists keep the usual format.
+  function renderAppointmentTable(items, empty, { clock24 = false, kindFor = null } = {}) {
     return (
       <AppointmentTable
+        clock24={clock24}
+        kindFor={kindFor}
         items={items}
         empty={empty}
         psychologistNames={psychologistNames}
@@ -1552,7 +1597,10 @@ const filteredLeads = useMemo(() => {
     const available =
       future &&
       ids.some((id) => dayHasFreeSlot(periodsFor(availability, id), day, appointments, { ...slotDefaults, psychologistId: id }));
-    return { available, count };
+    // Assigned follow-ups not booked yet on this day (Month view only; never counted with the bookings).
+    const followUps =
+      calMonthFollowUps.key === calMonthKey ? calMonthFollowUps.items.filter((entry) => isSameDay(entry.start, day)).length : 0;
+    return { available, count, followUps };
   }
 
   /* ----- shared renderers ----- */
@@ -2200,7 +2248,7 @@ const filteredLeads = useMemo(() => {
     .filter((item) => !now || new Date(item.starts_at).getTime() >= now.getTime() - 15 * 60000)
     .sort((a, b) => new Date(a.starts_at) - new Date(b.starts_at));
   const firstName = (currentStaff.name || "").split(" ")[0];
-  // Today at the clinic: the same slot and capacity rules as the Availability & Leave page.
+  // Today at the clinic: the same slot and capacity rules as the Follow-ups page.
   const todayDays =
     now && schedulingState === "ready"
       ? scheduleForDay(
@@ -2229,7 +2277,7 @@ const filteredLeads = useMemo(() => {
     else if (id === "follow-up") navigateTo("Follow Ups");
     else if (id === "confirm") goToLeads("Awaiting Confirmation");
     else if (id === "book") navigateTo("Dashboard");
-    else if (id === "leave") router.push("/schedule");
+    else if (id === "leave") router.push("/follow-ups");
     else if (id === "follow-ups") router.push("/follow-ups");
   }
 
@@ -2304,8 +2352,8 @@ const filteredLeads = useMemo(() => {
           onSeeCalls={() => navigateTo("Follow Ups")}
           onSeeCalendar={() => navigateTo("Appointments")}
           onSeeAppointments={() => navigateTo("Confirmed")}
-          onSeeSchedule={() => router.push("/schedule")}
-          onSeeFollowUps={(view) => router.push(`/follow-ups?view=${view}`)}
+          onSeeSchedule={() => router.push("/follow-ups")}
+          onSeeFollowUps={() => router.push("/follow-ups")}
           notify={flash}
         />
       )}
@@ -2583,7 +2631,8 @@ const filteredLeads = useMemo(() => {
             </section>
           )}
 
-          <section className="panel appt-layout" aria-label="Calendar">
+          {/* The selected day's list sits below the calendar (one column). */}
+          <section className="panel appt-layout" aria-label="Calendar" style={{ gridTemplateColumns: "minmax(0, 1fr)" }}>
             <div className="appt-cal">
               {!isPsychologistUser && (
                 <label className="cal-filter">
@@ -2598,14 +2647,56 @@ const filteredLeads = useMemo(() => {
                   </select>
                 </label>
               )}
-              <MonthGrid
-                anchor={calAnchor || (now ? new Date(now.getFullYear(), now.getMonth(), 1) : new Date(2026, 0, 1))}
-                onAnchorChange={setCalAnchor}
-                selected={calDay}
-                today={now ? startOfDay(now) : null}
-                getMeta={calendarMeta}
-                onSelect={setCalDay}
-              />
+              <div className="range-tabs" role="radiogroup" aria-label="Calendar view" style={{ margin: "0 0 10px" }}>
+                {[
+                  { id: "day", label: "Day" },
+                  { id: "week", label: "Week" },
+                  { id: "month", label: "Month" },
+                ].map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={calView === item.id}
+                    className={calView === item.id ? "is-active" : ""}
+                    onClick={() => {
+                      setCalView(item.id);
+                      if (item.id !== "month" && !calDay && now) setCalDay(startOfDay(now));
+                    }}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+              {calView === "month" ? (
+                <MonthGrid
+                  anchor={calAnchor || (now ? new Date(now.getFullYear(), now.getMonth(), 1) : new Date(2026, 0, 1))}
+                  onAnchorChange={setCalAnchor}
+                  selected={calDay}
+                  today={now ? startOfDay(now) : null}
+                  getMeta={calendarMeta}
+                  onSelect={setCalDay}
+                  showFollowUps
+                />
+              ) : (
+                <StaffCalendarGrid
+                  view={calView}
+                  anchor={calDay || (now ? startOfDay(now) : new Date())}
+                  now={now || new Date()}
+                  onAnchorChange={(day) => {
+                    setCalDay(day);
+                    setCalAnchor(new Date(day.getFullYear(), day.getMonth(), 1));
+                  }}
+                  appointments={appointments}
+                  availability={availability}
+                  psychologistId={calPsychologist}
+                  psychologistNames={psychologistNames}
+                  selected={calDay}
+                  onSelectDate={(day) => setCalDay(startOfDay(day))}
+                  onOpenAppointment={openAppointmentClient}
+                  onOpenFollowUp={(id) => router.push(`/follow-ups?focus=${id}`)}
+                />
+              )}
             </div>
 
             <div className="appt-day">
@@ -2624,7 +2715,15 @@ const filteredLeads = useMemo(() => {
                             (calPsychologist === "all" || String(item.psychologist_id) === String(calPsychologist))
                         )
                         .sort((a, b) => new Date(a.starts_at) - new Date(b.starts_at)),
-                      "No appointments on this day."
+                      "No appointments on this day.",
+                      {
+                        clock24: true,
+                        // Session type is classified only from the loaded session_type.
+                        kindFor: (item) => {
+                          const sessionType = calDayTypes.map[item.id];
+                          return calDayTypes.key === calDayKey && sessionType ? sessionType === "Follow-up" : null;
+                        },
+                      }
                     )}
                   </div>
 

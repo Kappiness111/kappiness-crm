@@ -3,21 +3,17 @@
    update_session. Recommendations have their own status, separate from appointment status. */
 
 import { createClient } from "../../utils/supabase/client";
+import { FOLLOW_UP_SESSION_TYPE, isFollowUpSession } from "./sessionType";
+
+export { FOLLOW_UP_SESSION_TYPE, isFollowUpSession };
 
 export const SESSION_STATUSES = ["Scheduled", "Completed", "Cancelled", "Missed"];
 export const SESSION_TYPES = ["Initial", "Regular", "Follow-up", "Assessment"];
 export const RECOMMENDATION_STATUSES = ["Open", "Scheduled", "Completed", "Dismissed"];
 export const RECOMMENDATION_PRIORITIES = ["Normal", "High", "Urgent"];
 
-/* New vs follow-up sessions, strict definition agreed with Aswathy: a follow-up session is a session with
-   session_type = 'Follow-up'. Initial, Regular and Assessment are new sessions. */
-export const FOLLOW_UP_SESSION_TYPE = "Follow-up";
-
-export function isFollowUpSession(session) {
-  return Boolean(session) && session.session_type === FOLLOW_UP_SESSION_TYPE;
-}
-
 export function sessionKindLabel(session) {
+  if (!session || typeof session.session_type !== "string" || !session.session_type) return null;
   return isFollowUpSession(session) ? "Follow-up session" : "New session";
 }
 

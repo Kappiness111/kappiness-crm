@@ -29,7 +29,7 @@ const STATUS_FILTERS = [
   { id: "Scheduled", label: "Will inform (awaiting confirmation)" },
   { id: "rescheduled", label: "Rescheduled" },
   { id: "Completed", label: "Completed" },
-  { id: "Missed", label: "Missed" },
+  { id: "Missed", label: "Did not attend" },
   { id: "available", label: "Available slots" },
   { id: "leave", label: "Leave / unavailable" },
 ];

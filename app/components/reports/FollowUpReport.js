@@ -5,7 +5,7 @@ import Icon from "../Icon";
 import { StatusPill } from "../AppointmentTable";
 import { APPOINTMENT_STATUSES, describeAppointmentError, listAppointments } from "../../lib/appointmentsApi";
 import { formatDate, formatTime } from "../../lib/leads";
-import { listRecommendations } from "../../lib/sessionsApi";
+import { isFollowUpSession, listRecommendations, listSessions } from "../../lib/sessionsApi";
 
 const STATUS_HELP = {
   Scheduled: "Booked, client has not confirmed yet",
@@ -21,9 +21,8 @@ function dateKey(value) {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 
-/* Total Follow-up Sessions report. A follow-up session is a booked appointment that came from a psychologist's
-   recommendation (appointments.recommendation_id). Every booking counts once; a rescheduled booking counts as
-   Rescheduled and its replacement counts under its own status. Totals are counted from real records in the browser. */
+/* Total Follow-up Sessions report. Only sessions with session_type = 'Follow-up' are counted.
+   Appointment details add service and booking status but do not determine the session type. */
 export default function FollowUpReport({ psychologistNames = {}, onOpenClient }) {
   const [data, setData] = useState({ status: "loading", message: "", rows: [], notBooked: [] });
   const [reload, setReload] = useState(0);
@@ -35,8 +34,24 @@ export default function FollowUpReport({ psychologistNames = {}, onOpenClient })
 
   useEffect(() => {
     let cancelled = false;
-    Promise.all([listAppointments({ followUpsOnly: true }), listRecommendations({ statuses: ["Open"] })])
-      .then(([rows, notBooked]) => {
+    Promise.all([listAppointments(), listSessions(), listRecommendations({ statuses: ["Open"] })])
+      .then(([appointments, sessions, notBooked]) => {
+        const appointmentsById = new Map(appointments.map((appointment) => [appointment.id, appointment]));
+        const rows = sessions.filter(isFollowUpSession).map((session) => {
+          const appointment = appointmentsById.get(session.appointment_id);
+          return {
+            ...appointment,
+            id: session.id,
+            appointment_id: session.appointment_id,
+            client_id: session.client_id || (appointment && appointment.client_id),
+            client_name: session.client_name || (appointment && appointment.client_name) || "Client",
+            psychologist_id: session.psychologist_id,
+            starts_at: session.starts_at,
+            service_type: (appointment && appointment.service_type) || "",
+            status: (appointment && appointment.status) || session.status,
+            rescheduled_from_id: (appointment && appointment.rescheduled_from_id) || null,
+          };
+        });
         if (!cancelled) setData({ status: "ready", message: "", rows, notBooked });
       })
       .catch((error) => {
@@ -121,8 +136,8 @@ export default function FollowUpReport({ psychologistNames = {}, onOpenClient })
         ))}
       </section>
       <p className="subtle-text report-note">
-        Each booking of a recommended follow-up counts once. {data.notBooked.length} more follow-up
-        {data.notBooked.length === 1 ? " is" : "s are"} recommended but not booked yet, so not counted above.
+        Only sessions with type Follow-up are counted. {data.notBooked.length} open recommendation
+        {data.notBooked.length === 1 ? " is" : "s are"} tracked separately and are not included in session totals.
       </p>
 
       <div className="toolbar report-toolbar">
@@ -241,7 +256,7 @@ export default function FollowUpReport({ psychologistNames = {}, onOpenClient })
             <div className="state">
               <Icon name="search" />
               <strong>No follow-up sessions found</strong>
-              <span>{data.rows.length === 0 ? "Follow-ups appear here once a recommended follow-up is booked." : "Try different filters."}</span>
+              <span>{data.rows.length === 0 ? "Sessions appear here when their type is Follow-up." : "Try different filters."}</span>
             </div>
           ) : (
             <div className="table-wrap">

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { STATUS_META, addDays, appointmentsOnDay, formatClock24, startOfDay } from "../../lib/calendar";
 import { isFollowUpSession, listSessions } from "../../lib/sessionsApi";
+import { SessionKindTag } from "../ui/StatusBadges";
 import styles from "./dashboard.module.css";
 
 /* Day view list: that day's sessions in time order with client, time, session type and status.
@@ -58,7 +59,7 @@ export default function CalendarDayList({ psychologistId, day, appointments, onS
             <tbody>
               {items.map((item) => {
                 const session = sessions.byAppointment[item.id];
-                const followUp = session ? isFollowUpSession(session) : item.type === "follow_up";
+                const followUp = session && session.session_type ? isFollowUpSession(session) : null;
                 return (
                   <tr key={item.id}>
                     <td className="num">
@@ -71,7 +72,7 @@ export default function CalendarDayList({ psychologistId, day, appointments, onS
                     </td>
                     <td>
                       {session ? session.session_type : loaded ? item.serviceType || "—" : "…"}{" "}
-                      <span className={`badge ${followUp ? "tone-warning" : "tone-info"}`}>{followUp ? "Follow-up" : "New"}</span>
+                      <SessionKindTag followUp={followUp} />
                     </td>
                     <td>{STATUS_META[item.status].label}</td>
                   </tr>
@@ -79,16 +80,14 @@ export default function CalendarDayList({ psychologistId, day, appointments, onS
               })}
               {followUps.map((entry) => (
                 <tr key={`fu-${entry.id}`}>
-                  <td className="num">
-                    {formatClock24(entry.start)}–{formatClock24(entry.end)}
-                  </td>
+                  <td className="num">{entry.allDay ? "Time to be set" : `${formatClock24(entry.start)}–${formatClock24(entry.end)}`}</td>
                   <td>
                     <button type="button" className="link-btn" onClick={() => onSelectAppointment(entry)}>
                       {entry.clientName}
                     </button>
                   </td>
                   <td>
-                    Follow-up, not booked yet <span className="badge tone-warning">Follow-up</span>
+                    Not booked yet <SessionKindTag followUp />
                   </td>
                   <td>{entry.holdLabel}</td>
                 </tr>

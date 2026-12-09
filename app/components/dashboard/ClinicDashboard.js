@@ -221,7 +221,7 @@ function Availability({ days, onSeeSchedule }) {
       <div className="cd-avail is-empty">
         <p className="cd-muted">No psychologist is working today.</p>
         <button type="button" className="cd-pill-btn" onClick={onSeeSchedule}>
-          Open Availability &amp; Leave
+          Open Follow-ups
         </button>
       </div>
     );

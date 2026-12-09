@@ -78,7 +78,40 @@
 .sessionFollowUpForm legend { margin-bottom: 4px; color: var(--text-2); font-weight: 600; }
 .sessionFollowUpChoices { display: flex; flex-wrap: wrap; gap: 16px; }
 .sessionFollowUpChoices label { display: inline-flex; align-items: center; gap: 6px; }
-.sessionFollowUpFields { display: grid; gap: 8px; }
+.sessionFollowUpFields { display: grid; gap: 8px; container-type: inline-size; }
+/* Follow-up date and time: two equal 280 x 48 px boxes, 16 px apart, left-aligned (576 px row). The columns are fixed,
+   so neither box can grow into the free space or shrink to its content; both tracks are identical, so the boxes stay
+   equal even in a narrower panel. Narrow forms (phones, side panels under 480 px): one column, full width. */
+.sessionFollowUpDateTime { display: grid; grid-template-columns: repeat(2, minmax(0, 280px)); column-gap: 16px; row-gap: 10px; justify-content: start; align-items: start; max-width: 576px; }
+.sessionFollowUpDateTime > * { min-width: 0; width: 100%; }
+.sessionFollowUpDateTime input[type="date"],
+.followUpTimeButton { box-sizing: border-box; width: 100%; height: 48px; min-height: 48px; }
+/* The time box looks and sizes like the date input next to it (it is a button that opens the clock picker). */
+.followUpTimeButton {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 11px;
+  border: 1px solid var(--border-strong);
+  background-color: var(--surface);
+  color: var(--text);
+  font-size: 13.5px;
+  font-weight: 400;
+  text-align: left;
+  border-radius: 6px; /* same as the theme's inputs */
+}
+.followUpTimeButton:hover:not(:disabled) { border-color: var(--text-3); background-color: var(--surface); }
+.followUpTimeButton:focus-visible { outline: none; border-color: var(--accent); box-shadow: var(--focus-ring); }
+.followUpTimeButton:disabled { background-color: var(--surface-2); color: var(--text-2); cursor: not-allowed; }
+.followUpTimeButton svg { flex: 0 0 auto; width: 15px; height: 15px; color: var(--text-3); }
+.followUpTimeClear { align-self: flex-start; } /* .field is a flex column: do not stretch */
+@container (max-width: 480px) {
+  .sessionFollowUpDateTime { grid-template-columns: minmax(0, 1fr); max-width: none; }
+}
+@media (max-width: 640px) {
+  .sessionFollowUpDateTime { grid-template-columns: minmax(0, 1fr); max-width: none; }
+}
 
 @media (max-width: 599px) {
   .groups, .nextGrid { grid-template-columns: minmax(0, 1fr); }

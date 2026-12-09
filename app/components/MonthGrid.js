@@ -4,10 +4,13 @@ import Icon from "./Icon";
 import { addMonthsClamped, isSameDay, monthGrid } from "../lib/calendar";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+// Follow-ups not booked yet: dashed outline (same convention as the other calendars), top right of the day.
+const FOLLOW_UP_MARK = { position: "absolute", right: 5, top: 5, background: "var(--surface)", color: "var(--text-2)", outline: "1px dashed var(--warning-dot)", outlineOffset: -1 };
 
-/* Month calendar. getMeta(day) -> { available, count, disabled }.
-   available = the day has bookable slots, count = appointments already on the day. */
-export default function MonthGrid({ anchor, onAnchorChange, selected, onSelect, getMeta, today }) {
+/* Month calendar. getMeta(day) -> { available, count, disabled, followUps }.
+   available = the day has bookable slots, count = appointments already on the day,
+   followUps (optional) = assigned follow-ups not booked yet on the day (dashed marker; legend shown only when given). */
+export default function MonthGrid({ anchor, onAnchorChange, selected, onSelect, getMeta, today, showFollowUps = false }) {
   const weeks = monthGrid(anchor);
   const title = anchor.toLocaleDateString("en-GB", { month: "long", year: "numeric" });
 
@@ -53,12 +56,19 @@ export default function MonthGrid({ anchor, onAnchorChange, selected, onSelect, 
               aria-pressed={Boolean(selected && isSameDay(day, selected))}
               aria-label={`${day.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}${
                 meta.available ? ", slots available" : ""
-              }${meta.count ? `, ${meta.count} appointment${meta.count > 1 ? "s" : ""}` : ""}`}
+              }${meta.count ? `, ${meta.count} appointment${meta.count > 1 ? "s" : ""}` : ""}${
+                meta.followUps ? `, ${meta.followUps} follow-up${meta.followUps > 1 ? "s" : ""} not booked yet` : ""
+              }`}
               onClick={() => onSelect(day)}
             >
               <span className="cal-num">{day.getDate()}</span>
               {meta.count ? <span className="cal-count">{meta.count}</span> : null}
               {meta.available ? <span className="cal-dot" aria-hidden="true" /> : null}
+              {meta.followUps ? (
+                <span className="cal-count" aria-hidden="true" style={FOLLOW_UP_MARK}>
+                  {meta.followUps}
+                </span>
+              ) : null}
             </button>
           );
         })}
@@ -67,6 +77,14 @@ export default function MonthGrid({ anchor, onAnchorChange, selected, onSelect, 
       <p className="cal-legend">
         <span className="cal-dot" aria-hidden="true" /> Slots available
         <span className="cal-count">n</span> Booked
+        {showFollowUps ? (
+          <>
+            <span className="cal-count" style={{ ...FOLLOW_UP_MARK, position: "static" }}>
+              n
+            </span>{" "}
+            Follow-ups not booked yet
+          </>
+        ) : null}
       </p>
     </div>
   );

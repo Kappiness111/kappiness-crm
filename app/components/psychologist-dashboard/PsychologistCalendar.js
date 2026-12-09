@@ -3,7 +3,6 @@
 import Icon from "../Icon";
 import AppointmentCard from "./AppointmentCard";
 import AvailabilitySummary from "./AvailabilitySummary";
-import CalendarAgendaView from "./CalendarAgendaView";
 import CalendarDayList from "./CalendarDayList";
 import CalendarDayView from "./CalendarDayView";
 import CalendarHeader from "./CalendarHeader";
@@ -36,7 +35,7 @@ export default function PsychologistCalendar({
   onRetry,
   onRetryPeriods,
 }) {
-  const effectiveView = narrow && view === "week" ? "day" : view;
+  const effectiveView = view; // Week is shown on every screen width
   const dayItems = appointmentsOnDay(appointments, selected);
   const showPanel = !(narrow && effectiveView === "day");
 
@@ -67,24 +66,27 @@ export default function PsychologistCalendar({
           </div>
         ) : (
           <>
-            {effectiveView === "week" && <CalendarWeekView {...common} />}
-            {effectiveView === "day" && !narrow && <CalendarDayView {...common} />}
-            {effectiveView === "day" && narrow && <CalendarAgendaView {...common} supported={supported} />}
+            {effectiveView === "week" && <CalendarWeekView {...common} fullDay />}
+            {effectiveView === "day" && <CalendarDayView {...common} fullDay />}
             {effectiveView === "month" && <CalendarMonthView {...common} />}
-            {effectiveView === "day" && (
-              <CalendarDayList psychologistId={psychologistId} day={anchor} appointments={appointments} onSelectAppointment={onSelectAppointment} />
-            )}
 
             <div className={styles.gridLegend} aria-label="Legend">
               <span className={styles.legendItem}><span className={`${styles.swatch} ${styles.swSession}`} /> Appointment</span>
               <span className={styles.legendItem}><span className={`${styles.swatch} ${styles.swFollow}`} /> Follow-up session</span>
-              <span className={styles.legendItem}><span className={`${styles.swatch} ${styles.swHold}`} /> Follow-up assigned, not booked yet (Tentative / Pending Confirmation / Confirmed)</span>
+              <span className={styles.legendItem}><span className={`${styles.swatch} ${styles.swHold}`} /> Follow-up assigned, not booked yet (at its held time, or &quot;Follow-up - time to be set&quot; on its date)</span>
               <span className={styles.legendItem}><span className={`${styles.swatch} ${styles.swDone}`} /> Completed</span>
               <span className={styles.legendItem}><span className={`${styles.swatch} ${styles.swCancelled}`} /> Cancelled</span>
-              <span className={styles.legendItem}><span className={`${styles.swatch} ${styles.swMissed}`} /> Missed</span>
+              <span className={styles.legendItem}><span className={`${styles.swatch} ${styles.swMissed}`} /> Did not attend</span>
               <span className={styles.legendItem}><span className={`${styles.swatch} ${styles.swAvailable}`} /> Your working hours</span>
               <span className={styles.legendItem}>Unshaded times are outside your working hours</span>
             </div>
+
+            <CalendarDayList
+              psychologistId={psychologistId}
+              day={effectiveView === "day" ? anchor : selected}
+              appointments={appointments}
+              onSelectAppointment={onSelectAppointment}
+            />
           </>
         )}
       </section>

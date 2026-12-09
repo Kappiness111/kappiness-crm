@@ -212,7 +212,8 @@ export function appointmentActions(item, { isStaff, ownPsychologistId = null, no
   const actions = [];
   if (isStaff && item.status === "Scheduled") actions.push("confirm");
   if (started) actions.push("attended");
-  if (started) actions.push("missed");
+  // "Did not attend" is recorded by staff only; the psychologist workspace does not offer it.
+  if (started && isStaff) actions.push("missed");
   if (!started) actions.push("reschedule");
   actions.push("cancel");
   return actions;
@@ -221,7 +222,7 @@ export function appointmentActions(item, { isStaff, ownPsychologistId = null, no
 export const ACTION_LABELS = {
   confirm: "Record client confirmation",
   attended: "Mark as completed",
-  missed: "Mark as missed",
+  missed: "Mark as did not attend",
   reschedule: "Reschedule…",
   cancel: "Cancel appointment…",
 };
