@@ -262,7 +262,7 @@ export default function FollowUpRecordDrawer({
               <dd>
                 <ConfirmationBadge status={followUp.confirmation_status} />
               </dd>
-              <dt>Reception staff</dt>
+              <dt>Assigned staff</dt>
               <dd>{assignedName}</dd>
               <dt>Communication</dt>
               <dd>
@@ -375,7 +375,7 @@ export default function FollowUpRecordDrawer({
               <h4>Assign and update</h4>
               <form onSubmit={save} noValidate style={{ display: "grid", gap: 12 }}>
                 <div className="field">
-                  <label htmlFor="fu-assign">Reception staff</label>
+                  <label htmlFor="fu-assign">Assigned staff</label>
                   <select id="fu-assign" value={form.assignedStaffId} onChange={(event) => setForm((current) => ({ ...current, assignedStaffId: event.target.value }))}>
                     {!followUp.assigned_staff_id && <option value="">Not assigned</option>}
                     {followUp.assigned_staff_id && !staffOptions[followUp.assigned_staff_id] && <option value={followUp.assigned_staff_id}>A staff member (current)</option>}
@@ -427,7 +427,7 @@ export default function FollowUpRecordDrawer({
                       Recorded by {row.contacted_by_name || "a staff member"} on {formatDateTime(row.contacted_at)}
                     </span>
                     {row.note ? <span className="block">{row.note}</span> : null}
-                    {row.created_follow_up_id ? <span className="block muted">A call follow-up (Contact client) was created for reception.</span> : null}
+                    {row.created_follow_up_id ? <span className="block muted">A call follow-up was created.</span> : null}
                   </li>
                 ))}
               </ol>

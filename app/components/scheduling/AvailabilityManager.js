@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useState } from "react";
 import AvailabilityForm from "../psychologists/AvailabilityForm";
 import AvailabilitySchedule from "../psychologists/AvailabilitySchedule";
-import BlockedPeriods from "./BlockedPeriods";
 import { findOverlappingPeriod } from "../../lib/appointmentSlots";
 import { describeError } from "../../lib/psychologists";
 import { createAvailability, listAvailability, updateAvailability } from "../../lib/psychologistsApi";
@@ -94,9 +93,6 @@ export default function AvailabilityManager({ psychologistId, notify, onChanged 
         onEdit={(period) => setForm({ period })}
         onToggle={toggle}
       />
-
-      {/* Date blocking is staff-only (migration 202612040003): the psychologist sees their blocked dates read-only. */}
-      <BlockedPeriods psychologistId={psychologistId} notify={notify} canManage={false} />
 
       {form && (
         <AvailabilityForm period={form.period} defaultDay={form.defaultDay} existingPeriods={periods} onSubmit={save} onClose={() => setForm(null)} />

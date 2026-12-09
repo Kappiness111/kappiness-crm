@@ -63,7 +63,7 @@ function hoursLabel(dayPeriods) {
 
 /* One practitioner on one date.
    options: { slotMinutes, bufferMinutes, now } */
-export function practitionerDay(psychologist, date, { availability, appointments, blocks, slotMinutes, bufferMinutes, now }) {
+export function practitionerDay(psychologist, date, { availability, appointments, blocks, slotMinutes, bufferMinutes, now, followUps = [] }) {
   const { start, end } = dayBounds(date);
   const periods = periodsFor(availability, psychologist.id);
   const dayPeriods = periods.filter((p) => Number(p.day_of_week) === isoWeekday(date));
@@ -74,6 +74,10 @@ export function practitionerDay(psychologist, date, { availability, appointments
     (a) => String(a.psychologist_id) === String(psychologist.id) && new Date(a.starts_at) >= start && new Date(a.starts_at) < end
   );
   const occupying = dayAppointments.filter((a) => OCCUPYING.includes(a.status)).sort((a, b) => new Date(a.starts_at) - new Date(b.starts_at));
+  // Follow-ups the psychologist recorded that are not booked yet: with a held time (shown in that slot) or only a date.
+  const ownFollowUps = followUps.filter((f) => String(f.psychologistId) === String(psychologist.id) && f.start >= start && f.start < end);
+  const holds = ownFollowUps.filter((f) => !f.allDay);
+  const toSchedule = ownFollowUps.filter((f) => f.allDay);
 
   // Time slots inside working hours (taken / blocked / past flags come from the shared slot rule).
   const timeSlots = slotsForDay(periods, date, occupying, {
@@ -93,8 +97,14 @@ export function practitionerDay(psychologist, date, { availability, appointments
     end: new Date(appointment.ends_at),
     appointment,
   }));
+  holds.forEach((hold) => {
+    if (occupying.some((a) => new Date(a.starts_at) < hold.end && new Date(a.ends_at) > hold.start)) return;
+    entries.push({ kind: "hold", start: hold.start, end: hold.end, followUp: hold });
+  });
   timeSlots.forEach((slot) => {
-    const overlapped = occupying.some((a) => new Date(a.starts_at) < slot.end && new Date(a.ends_at) > slot.start);
+    const overlapped =
+      occupying.some((a) => new Date(a.starts_at) < slot.end && new Date(a.ends_at) > slot.start) ||
+      holds.some((h) => h.start < slot.end && h.end > slot.start);
     if (overlapped) return;
     const block = slot.blocked ? ownBlocks.find((b) => new Date(b.starts_at) < slot.end && new Date(b.ends_at) > slot.start) : null;
     entries.push({
@@ -121,6 +131,8 @@ export function practitionerDay(psychologist, date, { availability, appointments
     capacity: capacitySlots.length,
     available,
     leaveSlots: slots.filter((s) => s.kind === "leave").length,
+    held: slots.filter((s) => s.kind === "hold").length,
+    toSchedule,
     dayAppointments,
   };
 }
@@ -145,6 +157,7 @@ export function daySummary(days) {
     // Bookings on this date that were moved elsewhere (the replacement is counted where it now is).
     rescheduled: all.filter((a) => a.status === "Rescheduled").length,
     onLeave: days.filter((d) => d.onLeave).length,
+    followUps: sum((d) => d.held + d.toSchedule.length),
     practitioners: days.length,
   };
 }

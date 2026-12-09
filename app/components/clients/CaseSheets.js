@@ -17,13 +17,13 @@ import { MAX_IMAGES, imagesToPdf, isImageFile } from "../../lib/imagesToPdf";
 
 // What was chosen: one PDF, or one or more photos that become one PDF. Returns an error message, or "".
 function checkChoice(files) {
-  if (files.length === 0) return "Choose a PDF or photos of the case sheet.";
+  if (files.length === 0) return "Choose a PDF or photos.";
   if (files.every(isImageFile)) {
     if (files.length > MAX_IMAGES) return `Choose up to ${MAX_IMAGES} photos at a time.`;
     if (files.some((f) => f.size > 25 * 1024 * 1024)) return "Each photo must be 25 MB or smaller.";
     return "";
   }
-  if (files.length > 1) return "Choose one PDF, or only photos (they are joined into one PDF).";
+  if (files.length > 1) return "Choose one PDF, or only photos.";
   return validateCaseSheet(files[0]).replace("Only PDF files can be uploaded as case sheets.", "Choose a PDF or photos (JPG or PNG).");
 }
 
@@ -148,10 +148,7 @@ export default function CaseSheets({ clientId, viewer, notify }) {
           <h2>
             Case sheets {state.status === "ready" ? <span className="muted num">{state.rows.length}</span> : null}
           </h2>
-          <p>
-            Upload a PDF, or photos of a paper case sheet (saved as one PDF). Only staff and this client&apos;s psychologists can
-            open them.
-          </p>
+          <p>PDF or photos</p>
         </div>
       </div>
       <div className="panel panel-pad case-sheets">
@@ -166,8 +163,7 @@ export default function CaseSheets({ clientId, viewer, notify }) {
         )}
         {state.status === "unsupported" && (
           <p className="subtle-text" role="note">
-            Case sheet uploads are not set up yet: the database update
-            (20261204120000_session_records_and_case_sheets.sql) has not been applied.
+            Case sheets are not available yet.
           </p>
         )}
 
@@ -199,22 +195,17 @@ export default function CaseSheets({ clientId, viewer, notify }) {
                 {files.length === 0 ? (
                   <span>
                     <strong>Choose a PDF or photos</strong>
-                    <small>or drop them here · photos are joined into one PDF, one page each</small>
+                    <small>or drop them here</small>
                   </span>
                 ) : photos ? (
                   <span>
-                    <strong>
-                      {files.length === 1 ? "1 photo" : `${files.length} photos`} → one PDF ({files.length}{" "}
-                      {files.length === 1 ? "page" : "pages"})
-                    </strong>
-                    <small>
-                      {files.map((f) => f.name).join(", ")} · click to choose again
-                    </small>
+                    <strong>{files.length === 1 ? "1 photo" : `${files.length} photos`} → 1 PDF</strong>
+                    <small>Click to choose again</small>
                   </span>
                 ) : (
                   <span>
                     <strong>{files[0].name}</strong>
-                    <small>{formatFileSize(files[0].size)} · click to choose another</small>
+                    <small>{formatFileSize(files[0].size)} · click to change</small>
                   </span>
                 )}
               </label>
@@ -222,7 +213,7 @@ export default function CaseSheets({ clientId, viewer, notify }) {
                 <input
                   type="text"
                   aria-label="Note (optional)"
-                  placeholder="Note (optional), for example: Intake case sheet"
+                  placeholder="Note (optional)"
                   maxLength={300}
                   value={note}
                   onChange={(event) => setNote(event.target.value)}

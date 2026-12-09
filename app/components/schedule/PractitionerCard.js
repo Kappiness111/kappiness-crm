@@ -26,8 +26,8 @@ export function SlotStatus({ appointment }) {
 
 const clockOf = (date) => formatClock24(date); // 24-hour, as in every calendar
 
-export default function PractitionerCard({ day, matches, canManage, now, onBook, onOpen, onConfirm, onReschedule, onMarkSlotUnavailable, onFreeSlot, onToggleLeave }) {
-  const { psychologist, slots, booked, capacity, available, onLeave, working, hours } = day;
+export default function PractitionerCard({ day, matches, canManage, now, onBook, onOpen, onConfirm, onReschedule, onMarkSlotUnavailable, onFreeSlot, onToggleLeave, onOpenFollowUp }) {
+  const { psychologist, slots, booked, capacity, available, onLeave, working, hours, toSchedule = [] } = day;
   const remainingText = !working ? "Not working this day" : onLeave ? "On leave" : `${available} slot${available === 1 ? "" : "s"} available`;
 
   return (
@@ -60,6 +60,7 @@ export default function PractitionerCard({ day, matches, canManage, now, onBook,
             <span
               key={slot.label}
               className={`strip-${slot.kind === "booked" ? (slot.appointment.status === "Confirmed" ? "ok" : slot.appointment.status === "Scheduled" ? "wait" : "done") : slot.kind}`}
+              title={slot.kind === "hold" ? `Follow-up: ${slot.followUp.clientName}` : undefined}
             />
           ))}
       </div>
@@ -72,9 +73,54 @@ export default function PractitionerCard({ day, matches, canManage, now, onBook,
         )}
       </div>
 
+      {toSchedule.length > 0 && (
+        <ul className="slot-todo" aria-label="Follow-ups without a time">
+          {toSchedule.map((item) => (
+            <li key={item.id}>
+              <button type="button" className="slot-todo-btn" onClick={() => onOpenFollowUp && onOpenFollowUp(item.followUp)} disabled={!onOpenFollowUp}>
+                <span className="slot-status tone-hold">Follow-up</span>
+                <span className="slot-name">{item.clientName}</span>
+                <small>time to be set</small>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+
       <ol className="slot-list">
         {slots.map((slot) => {
           const dim = matches && !matches(slot);
+          if (slot.kind === "hold") {
+            const item = slot.followUp;
+            return (
+              <li key={slot.label} className={`sched-slot slot-hold ${dim ? "is-dim" : ""}`}>
+                <span className="slot-when">
+                  <b>{clockOf(slot.start)}</b>
+                  <small>{slot.label}</small>
+                </span>
+                <button
+                  type="button"
+                  className="slot-main"
+                  onClick={() => onOpenFollowUp && onOpenFollowUp(item.followUp)}
+                  disabled={!onOpenFollowUp}
+                  title={`${item.clientName}: follow-up, confirm with the client and book`}
+                >
+                  <span className="slot-name">{item.clientName}</span>
+                  <span className="slot-tags">
+                    <span className="slot-status tone-hold">Follow-up</span>
+                    <span className="slot-status tone-plain">{item.statusLabel}</span>
+                  </span>
+                </button>
+                {onOpenFollowUp && (
+                  <span className="slot-actions">
+                    <button type="button" className="slot-icon" onClick={() => onOpenFollowUp(item.followUp)} aria-label={`Book the follow-up for ${item.clientName}`} title="Confirm and book">
+                      <Icon name="calendarCheck" />
+                    </button>
+                  </span>
+                )}
+              </li>
+            );
+          }
           if (slot.kind === "booked") {
             const appt = slot.appointment;
             const active = appt.status === "Scheduled" || appt.status === "Confirmed";

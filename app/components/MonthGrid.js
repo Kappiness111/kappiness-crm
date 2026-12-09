@@ -4,8 +4,8 @@ import Icon from "./Icon";
 import { addMonthsClamped, isSameDay, monthGrid } from "../lib/calendar";
 
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-// Follow-ups not booked yet: dashed outline (same convention as the other calendars), top right of the day.
-const FOLLOW_UP_MARK = { position: "absolute", right: 5, top: 5, background: "var(--surface)", color: "var(--text-2)", outline: "1px dashed var(--warning-dot)", outlineOffset: -1 };
+// Follow-ups not booked yet: dashed outline (same convention as the other calendars).
+const FOLLOW_UP_MARK = { background: "var(--surface)", color: "var(--text-2)", outline: "1px dashed var(--warning-dot)", outlineOffset: -1 };
 
 /* Month calendar. getMeta(day) -> { available, count, disabled, followUps }.
    available = the day has bookable slots, count = appointments already on the day,
@@ -62,13 +62,16 @@ export default function MonthGrid({ anchor, onAnchorChange, selected, onSelect, 
               onClick={() => onSelect(day)}
             >
               <span className="cal-num">{day.getDate()}</span>
-              {meta.count ? <span className="cal-count">{meta.count}</span> : null}
-              {meta.available ? <span className="cal-dot" aria-hidden="true" /> : null}
-              {meta.followUps ? (
-                <span className="cal-count" aria-hidden="true" style={FOLLOW_UP_MARK}>
-                  {meta.followUps}
-                </span>
-              ) : null}
+              {/* Markers sit in their own row under the date, so they never cover it. */}
+              <span className="cal-marks" aria-hidden="true">
+                {meta.available ? <span className="cal-dot" /> : null}
+                {meta.count ? <span className="cal-count">{meta.count}</span> : null}
+                {meta.followUps ? (
+                  <span className="cal-count" style={FOLLOW_UP_MARK}>
+                    {meta.followUps}
+                  </span>
+                ) : null}
+              </span>
             </button>
           );
         })}
@@ -79,7 +82,7 @@ export default function MonthGrid({ anchor, onAnchorChange, selected, onSelect, 
         <span className="cal-count">n</span> Booked
         {showFollowUps ? (
           <>
-            <span className="cal-count" style={{ ...FOLLOW_UP_MARK, position: "static" }}>
+            <span className="cal-count" style={FOLLOW_UP_MARK}>
               n
             </span>{" "}
             Follow-ups not booked yet

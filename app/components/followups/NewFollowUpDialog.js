@@ -11,8 +11,8 @@ import { createFollowUp, describeFollowUpError, FOLLOW_UP_TYPE_META, todayInputV
 
 // Stored follow_up_type values with the words staff see (never the stored value itself).
 const KINDS = [
-  { value: "Type A", hint: "Plan the client's next session. Reception then agrees a time and books it." },
-  { value: "Type B", hint: "Reception calls or messages the client again." },
+  { value: "Type A", hint: "Plan the client's next session. Staff then book a time." },
+  { value: "Type B", hint: "Staff call or message the client again." },
 ];
 
 /* Staff: start a follow-up for a client from the Follow-ups section (existing create_follow_up function; the
@@ -137,7 +137,7 @@ export default function NewFollowUpDialog({ staffNames = {}, notify, onClose, on
           <input id="new-fu-due" type="date" min={today} value={values.dueOn} onChange={(event) => set("dueOn")(event.target.value)} />
         </Field>
 
-        <Field id="new-fu-staff" label="Reception staff (optional)">
+        <Field id="new-fu-staff" label="Assigned staff (optional)">
           <select id="new-fu-staff" value={values.assignedStaffId} onChange={(event) => set("assignedStaffId")(event.target.value)}>
             <option value="">Not assigned yet</option>
             {Object.entries(staffOptions).map(([id, name]) => (
