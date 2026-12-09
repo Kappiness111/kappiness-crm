@@ -203,7 +203,7 @@ export default function PsychologistOverview({ psychologistId, name, now, onNavi
 
   const loading = state.status === "loading";
   const value = (n) => (loading || n === null ? "…" : n);
-  // Attendance is reception's job, so only follow-up work waits for the psychologist.
+  // Only follow-up work waits for the psychologist here.
   const pendingCount = stats.overdueReview.length;
   const kpis = [
     { label: "Appointments today", value: stats.todaysActive.length, icon: "calendar", go: "calendar" },

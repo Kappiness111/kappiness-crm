@@ -50,9 +50,7 @@ export default function IncentiveProgressCard({ psychologistId, now, forAdmin = 
         <div>
           <h2 id="incentive-title">Incentive progress</h2>
           <p>
-            {progress
-              ? `Completed sessions this ${periodNoun(progress.period)} · ${progress.range.label}`
-              : `Completed sessions against ${forAdmin ? "their" : "your"} incentive target.`}
+            {progress ? `This ${periodNoun(progress.period)} · ${progress.range.label}` : "Completed sessions"}
           </p>
         </div>
         {progress && <Badge tone={PACE_TONE[progress.pace]}>{PACE_LABELS[progress.pace]}</Badge>}
@@ -66,9 +64,7 @@ export default function IncentiveProgressCard({ psychologistId, now, forAdmin = 
         )}
         {state.status === "ready" && !progress && (
           <p className="appt-empty">
-            {forAdmin
-              ? "No incentive target set for this psychologist. Set one in Reports > Incentives."
-              : "No incentive target has been set for you yet. The clinic admin sets it."}
+{forAdmin ? "No target set. Set one in Reports > Incentives." : "No target set yet."}
           </p>
         )}
         {progress && (
@@ -100,16 +96,6 @@ export default function IncentiveProgressCard({ psychologistId, now, forAdmin = 
               </div>
             </dl>
           </div>
-        )}
-        {progress && (
-          <p className="subtle-text incentive-note">
-            {progress.completed} completed: {progress.newSessions} new, {progress.followUps} follow-up.{" "}
-            {progress.remaining > 0
-              ? progress.range.daysLeft
-                ? `About ${progress.perDayNeeded} a day needed to reach the target.`
-                : "The period ends today."
-              : "Target reached for this period."}
-          </p>
         )}
       </div>
     </section>

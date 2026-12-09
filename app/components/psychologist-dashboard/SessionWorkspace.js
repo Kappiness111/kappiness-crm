@@ -9,25 +9,40 @@ import { clientIdLabel, getClient } from "../../lib/clientsApi";
 import { OPEN_STATUSES, STATUS_META, formatClock, formatLongDate } from "../../lib/calendar";
 import { formatDate } from "../../lib/leads";
 import { getSessionByAppointment, listSessionNotes, listSessions, updateSession } from "../../lib/sessionsApi";
+import { describeAppointmentError, recordAttendance } from "../../lib/appointmentsApi";
 
 const STATUS_TONE = { confirmed: "tone-info", scheduled: "tone-info", completed: "tone-success", missed: "tone-danger" };
 
 /* One screen for one session, for the psychologist: the client's file on the left, the session on the right.
-   The psychologist does clinical work only; the front desk does the appointment work (booking, attendance,
-   cancelling, rescheduling), as in common therapy-practice systems.
-     1. Session     status only (reception marks the client as attended)
+     1. Session     mark the client attended (staff can too; only staff mark Missed)
      2. Notes       the psychologist's own session notes
-     3. Follow-up   needed (date and time, held for the client; reception confirms it) or not needed (with the reason)
-   The database checks every step again. */
+     3. Follow-up   needed (date and time) or not needed (with the reason)
+   Booking, cancelling and rescheduling stay with staff. The database checks every step again. */
 export default function SessionWorkspace({ appointment, now = new Date(), viewer, notify, onClose, onOpenClient, onChanged }) {
   const [client, setClient] = useState(null);
   const [session, setSession] = useState(null);
   const [past, setPast] = useState({ status: "loading", rows: [], notes: {} });
   const [notes, setNotes] = useState({ text: "", saved: "", saving: false, error: "" });
+  const [status, setStatus] = useState(appointment.status);
+  const [attend, setAttend] = useState({ busy: false, error: "" });
 
-  const isOpen = OPEN_STATUSES.includes(appointment.status);
+  const isOpen = OPEN_STATUSES.includes(status);
   const started = appointment.start.getTime() <= now.getTime();
-  const completed = appointment.status === "completed";
+  const completed = status === "completed";
+
+  async function markAttended() {
+    if (attend.busy) return;
+    setAttend({ busy: true, error: "" });
+    try {
+      await recordAttendance(appointment.id, true);
+      setStatus("completed");
+      setAttend({ busy: false, error: "" });
+      if (notify) notify("Marked as attended.");
+      if (onChanged) onChanged();
+    } catch (error) {
+      setAttend({ busy: false, error: describeAppointmentError(error, "Could not mark as attended.") });
+    }
+  }
   const minutes = Math.round((appointment.end - appointment.start) / 60000);
 
   useEffect(() => {
@@ -99,9 +114,9 @@ export default function SessionWorkspace({ appointment, now = new Date(), viewer
               {appointment.serviceType ? ` · ${appointment.serviceType}` : ""}
             </p>
           </div>
-          <span className={`badge ${STATUS_TONE[appointment.status] || ""}`}>
+          <span className={`badge ${STATUS_TONE[status] || ""}`}>
             <span className="badge-dot" aria-hidden="true" />
-            {STATUS_META[appointment.status].label}
+            {STATUS_META[status].label}
           </span>
         </div>
         <button type="button" className="icon-btn" onClick={onClose} aria-label="Close session">
@@ -167,15 +182,16 @@ export default function SessionWorkspace({ appointment, now = new Date(), viewer
             "Session",
             completed,
             <>
-              {completed && <p className="sw-ok">The client attended. Add your notes and the follow-up below.</p>}
-              {appointment.status === "missed" && <p className="subtle-text">Reception recorded that the client did not attend.</p>}
-              {appointment.status === "cancelled" && <p className="subtle-text">This appointment was cancelled.</p>}
-              {isOpen && !started && <p className="subtle-text">Starts at {formatClock(appointment.start)}.</p>}
+              {completed && <p className="sw-ok">Attended</p>}
+              {status === "missed" && <p className="subtle-text">Not attended</p>}
+              {status === "cancelled" && <p className="subtle-text">Cancelled</p>}
+              {isOpen && !started && <p className="subtle-text">Starts at {formatClock(appointment.start)}</p>}
               {isOpen && started && (
-                <p className="subtle-text">
-                  Reception marks the client as attended. Your notes can be written now; the follow-up opens once they have.
-                </p>
+                <button type="button" className="btn btn-sm btn-primary" disabled={attend.busy} onClick={() => void markAttended()}>
+                  {attend.busy ? "Saving…" : "Mark attended"}
+                </button>
               )}
+              {attend.error ? <p className="field-error" role="alert">{attend.error}</p> : null}
             </>
           )}
 
@@ -188,7 +204,7 @@ export default function SessionWorkspace({ appointment, now = new Date(), viewer
                 className="sw-notes"
                 rows={5}
                 maxLength={5000}
-                placeholder="What happened in the session. Only you and administrators can read these notes."
+                placeholder="Session notes"
                 value={notes.text}
                 onChange={(event) => setNotes((current) => ({ ...current, text: event.target.value }))}
               />
@@ -199,7 +215,7 @@ export default function SessionWorkspace({ appointment, now = new Date(), viewer
                 </button>
               </div>
             </>,
-            !session ? "Notes open once the session is set up." : !started ? "Notes open when the session starts." : ""
+            !session || !started ? "Opens when the session starts." : ""
           )}
 
           {step(
@@ -207,7 +223,7 @@ export default function SessionWorkspace({ appointment, now = new Date(), viewer
             "Follow-up",
             false,
             session ? <SessionFollowUpDecision sessionId={session.id} notify={notify} onSaved={onChanged} /> : null,
-            completed ? "" : "Opens once reception has marked the client as attended."
+            completed ? "" : "Opens after Mark attended."
           )}
         </div>
       </div>

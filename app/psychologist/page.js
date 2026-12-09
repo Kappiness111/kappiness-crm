@@ -394,7 +394,7 @@ function PsychologistDashboard() {
             <header className="page-head">
               <div>
                 <h1>My clients</h1>
-                <p>The clients you are working with. Open a profile to see their sessions, notes and follow-ups.</p>
+                <p>Your clients</p>
               </div>
             </header>
             <ClientList psychologistId={psychologistId} showPsychologist={false} psychologistView onOpen={(client) => openClient(client.id)} />
@@ -410,7 +410,7 @@ function PsychologistDashboard() {
             <header className="page-head">
               <div>
                 <h1>Calendar</h1>
-                <p>Your appointments by day, week or month. Shaded times are your working hours. Select an appointment to open the session. The clinic team books and changes appointments.</p>
+                <p>Tap an appointment to open the session.</p>
               </div>
             </header>
 
@@ -455,10 +455,7 @@ function PsychologistDashboard() {
             <header className="page-head">
               <div>
                 <h1>My availability</h1>
-                <p>
-                  Set the hours you work each week. Clients can be booked in your working hours unless a time is already booked or
-                  blocked. Leave and blocked dates are recorded by the clinic team; ask them to block or free a date.
-                </p>
+                <p>Your weekly working hours</p>
               </div>
             </header>
             <AvailabilityManager psychologistId={psychologistId} notify={notify} onChanged={() => setPeriodsTick((tick) => tick + 1)} />
@@ -470,11 +467,7 @@ function PsychologistDashboard() {
             <header className="page-head">
               <div>
                 <h1>Follow-ups</h1>
-                <p>
-                  Everything about follow-ups happens here: record the after-session decision (with the follow-up date and time),
-                  review your recommendations and follow the follow-up records. The clinic team handles reminders and client
-                  confirmation.
-                </p>
+                <p>Record follow-ups after each session.</p>
               </div>
             </header>
             <SessionDecisionQueue
@@ -487,7 +480,7 @@ function PsychologistDashboard() {
             <header className="page-head" style={{ marginTop: 24 }}>
               <div>
                 <h2>Recommendations</h2>
-                <p>Follow-ups you recommended after a session. A recommendation becomes a scheduled session once a date and time are booked.</p>
+                <p>Follow-ups you recommended</p>
               </div>
             </header>
             <FollowUpSessionsPanel
@@ -501,7 +494,7 @@ function PsychologistDashboard() {
             <header className="page-head" style={{ marginTop: 24 }}>
               <div>
                 <h2>Follow-up records</h2>
-                <p>Next sessions and client calls for your clients. Read-only: the clinic team updates them.</p>
+                <p>Upcoming follow-ups for your clients</p>
               </div>
             </header>
             <FollowUpsList
@@ -531,10 +524,7 @@ function PsychologistDashboard() {
             <header className="page-head">
               <div>
                 <h1>My profile</h1>
-                <p>
-                  Your details as the clinic has them. To change them, contact your clinic administrator. To switch between light and dark
-                  mode, open Profile settings from your name at the top of the page.
-                </p>
+                <p>To change your details, contact the clinic admin.</p>
               </div>
             </header>
             <section className="panel panel-pad">

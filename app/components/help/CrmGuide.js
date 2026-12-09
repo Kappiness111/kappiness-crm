@@ -141,7 +141,7 @@ const TOPICS = [
       <>
         <p>
           After a session the psychologist may recommend another one. It shows up under <strong>Follow-ups</strong> for
-          reception to book.
+          staff to book.
         </p>
         <p>
           Each booking gets two reminders. Note when you sent each one and what the client said: confirmed, wants to
@@ -272,7 +272,7 @@ export function HelpButton({ onStep, topics = TOPICS, title = "How the CRM works
   );
 }
 
-/* ----- Psychologist guide: the psychologist does the clinical work; the front desk does the appointments. ----- */
+/* ----- Psychologist guide ----- */
 
 export const PSYCHOLOGIST_STEP_SECTION = {
   "ps-day": "dashboard",
@@ -291,10 +291,8 @@ export const PSYCHOLOGIST_TOPICS = [
     body: (
       <>
         <p>
-          <strong>My day</strong> lists today&apos;s clients in time order. The clinic team books, confirms, cancels and
-          reschedules appointments, and marks who attended, so you only need to look after the sessions.
+          <strong>My day</strong> lists today&apos;s clients. Tap a client to open the session.
         </p>
-        <p>Tap a client to open their session.</p>
       </>
     ),
     preview: (
@@ -317,19 +315,17 @@ export const PSYCHOLOGIST_TOPICS = [
     go: "Open My day",
     body: (
       <>
-        <p>Everything for one session is on one screen:</p>
         <p>
-          <strong>Left:</strong> the client&apos;s file: phone, previous sessions with your notes, and case sheets.
+          <strong>Left:</strong> client file and case sheets.
           <br />
-          <strong>Right:</strong> 1. the session, 2. your notes, 3. the follow-up.
+          <strong>Right:</strong> 1. Mark attended, 2. notes, 3. follow-up.
         </p>
-        <p>Write your notes during or after the session and press Save notes. Only you and administrators can read them.</p>
       </>
     ),
     preview: (
       <div className="hp-card">
         <div className="hp-card-title">Meera Nair · 9:00 am</div>
-        <Field label="1. Session" value="Client attended" />
+        <Field label="1. Session" value="Attended" />
         <Field label="2. Session notes" value="Discussed sleep routine…" wide />
         <Field label="3. Follow-up" value="Needed · 18 Dec, 10:00" />
       </div>
@@ -342,14 +338,10 @@ export const PSYCHOLOGIST_TOPICS = [
     go: "Open Follow-ups",
     body: (
       <>
-        <p>Once reception has marked the client as attended, step 3 opens:</p>
         <p>
-          <strong>Follow-up required:</strong> add the purpose, date and time. The time is held for the client and the
-          clinic team confirms it with them.
-        </p>
-        <p>
-          <strong>No follow-up required:</strong> choose the reason (for example &quot;Goals achieved&quot;) and add a
-          remark if needed.
+          <strong>Required:</strong> pick the date and time.
+          <br />
+          <strong>Not required:</strong> pick the reason.
         </p>
       </>
     ),
@@ -373,10 +365,7 @@ export const PSYCHOLOGIST_TOPICS = [
     go: "Open My clients",
     body: (
       <>
-        <p>
-          Upload a client&apos;s PDF case sheet from the session screen or from their profile in <strong>My clients</strong>.
-          Up to 10 MB. Only the clinic team and the client&apos;s psychologists can open it.
-        </p>
+        <p>Upload a PDF or photos from the session screen or the client&apos;s profile.</p>
       </>
     ),
     preview: (
@@ -396,12 +385,8 @@ export const PSYCHOLOGIST_TOPICS = [
     body: (
       <>
         <p>
-          Set the hours you work each week in <strong>My availability</strong>. For leave or a blocked day, ask the clinic
-          team.
-        </p>
-        <p>
-          <strong>Incentive</strong> in the top bar shows completed sessions against your target for this period. Only
-          completed sessions count.
+          Set your weekly hours in <strong>My availability</strong>. <strong>Incentive</strong> in the top bar shows your
+          completed sessions against your target.
         </p>
       </>
     ),

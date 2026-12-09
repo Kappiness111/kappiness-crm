@@ -19,7 +19,7 @@ export const FOLLOW_UP_TYPES = ["Type A", "Type B"];
 // What each type means, written out so the two never look alike.
 export const FOLLOW_UP_TYPE_META = {
   "Type A": { short: "Type A", label: "Next session", description: "The client's next therapy session", tone: "info" },
-  "Type B": { short: "Type B", label: "Contact client", description: "Reception contacts the client again", tone: "warning" },
+  "Type B": { short: "Type B", label: "Contact client", description: "Staff contact the client again", tone: "warning" },
 };
 
 // Stored statuses (follow_ups.status).

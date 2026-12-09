@@ -497,7 +497,7 @@ export default function DailyChecklist({
                       <span className={styles.reminderStatus}>
                         <span className="muted">Reminder:</span>
                         {!isStaff ? (
-                          <span className="muted">Tracked by reception</span>
+                          <span className="muted">Tracked by staff</span>
                         ) : reminders[1] || reminders[2] ? (
                           [1, 2].map((number) =>
                             reminders[number] ? (

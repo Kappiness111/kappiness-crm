@@ -55,7 +55,7 @@ export default function ReceptionContactList({ viewer, psychologistNames = {}, n
         <Icon name="info" />
         <div>
           <strong>For clinic staff</strong>
-          Reception contacts clients and records the outcome here.
+          Contact clients and record the outcome here.
         </div>
       </div>
     );
@@ -77,7 +77,7 @@ export default function ReceptionContactList({ viewer, psychologistNames = {}, n
 
       <p className={styles.hint} style={{ margin: "10px 16px 0" }}>
         Calling or opening WhatsApp does not record anything. After you speak to or message the client, choose what happened below.
-        <strong> No Response</strong> creates a call follow-up for reception.
+        <strong> No Response</strong> creates a call follow-up.
       </p>
 
       {state.status === "error" && (

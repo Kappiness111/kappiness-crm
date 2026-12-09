@@ -22,10 +22,10 @@ export default function CommunicationButtons({ followUp, notify, onSaved, compac
       if (status === "No Response") {
         notify(
           result.createdFollowUpId
-            ? `No Response recorded for ${followUp.client_name || "the client"}. A call follow-up (Contact client, status Contact Needed) was created for reception.`
+            ? `No Response recorded for ${followUp.client_name || "the client"}. A call follow-up was created for staff.`
             : result.createdFollowUpId === null
-              ? `No Response recorded for ${followUp.client_name || "the client"}. A call follow-up for reception (Contact Needed) already exists for this client.`
-              : `No Response recorded for ${followUp.client_name || "the client"}. A call follow-up for reception (Contact Needed) is open for this client.`
+              ? `No Response recorded for ${followUp.client_name || "the client"}. A call follow-up already exists for this client.`
+              : `No Response recorded for ${followUp.client_name || "the client"}. A call follow-up is open for this client.`
         );
       } else {
         notify(`${communicationLabel(status)} recorded for ${followUp.client_name || "the client"}`);

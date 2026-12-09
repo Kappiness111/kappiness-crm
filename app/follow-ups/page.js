@@ -15,7 +15,7 @@ function FollowUpsView() {
   const { viewer, psychologistNames, notify, toast } = useStaffContext();
   // Two views: the Type A / B follow-ups list (default) and, for staff, reception's contact list (?tab=contacts).
   // FollowUpSessionsPanel (recommendation-based view) is no longer shown here but is kept in the codebase.
-  const tabs = [{ id: "follow-ups", label: "Follow-ups" }, ...(viewer.isStaff ? [{ id: "contacts", label: "Reception contacts" }] : [])];
+  const tabs = [{ id: "follow-ups", label: "Follow-ups" }, ...(viewer.isStaff ? [{ id: "contacts", label: "Contacts" }] : [])];
   const requested = params.get("tab");
   const tab = tabs.some((item) => item.id === requested) ? requested : "follow-ups";
   const selectTab = (id) => router.push(id === "follow-ups" ? "/follow-ups" : `/follow-ups?tab=${id}`);
