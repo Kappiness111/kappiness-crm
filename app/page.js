@@ -2566,7 +2566,7 @@ const filteredLeads = useMemo(() => {
           <header className="page-head">
             <div>
               <h1>Appointments</h1>
-              <p>Pick a date to see bookings and free slots. Booked sessions are listed under Confirmed.</p>
+              <p>Pick a date to see bookings and free times.</p>
             </div>
             {canScheduleAppointments && (
               <div className="page-actions">
@@ -2631,23 +2631,11 @@ const filteredLeads = useMemo(() => {
             </section>
           )}
 
-          {/* The selected day's list sits below the calendar (one column). */}
-          <section className="panel appt-layout" aria-label="Calendar" style={{ gridTemplateColumns: "minmax(0, 1fr)" }}>
-            <div className="appt-cal">
-              {!isPsychologistUser && (
-                <label className="cal-filter">
-                  <span>Psychologist</span>
-                  <select value={calPsychologist} onChange={(event) => setCalPsychologist(event.target.value)}>
-                    <option value="all">All psychologists</option>
-                    {schedulablePsychologists.map((item) => (
-                      <option key={item.id} value={item.id}>
-                        {item.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              )}
-              <div className="range-tabs" role="radiogroup" aria-label="Calendar view" style={{ margin: "0 0 10px" }}>
+          {/* One bar for the view and the psychologist; Month = small calendar beside the chosen day,
+              Day / Week = full-width time grid with the day's follow-ups and free times below. */}
+          <section className="panel appt-board" aria-label="Calendar">
+            <div className="appt-toolbar">
+              <div className="range-tabs" role="radiogroup" aria-label="Calendar view">
                 {[
                   { id: "day", label: "Day" },
                   { id: "week", label: "Week" },
@@ -2668,6 +2656,24 @@ const filteredLeads = useMemo(() => {
                   </button>
                 ))}
               </div>
+              {!isPsychologistUser && (
+                <select
+                  className="appt-filter"
+                  aria-label="Psychologist"
+                  value={calPsychologist}
+                  onChange={(event) => setCalPsychologist(event.target.value)}
+                >
+                  <option value="all">All psychologists</option>
+                  {schedulablePsychologists.map((item) => (
+                    <option key={item.id} value={item.id}>
+                      {item.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+            <div className={`appt-layout ${calView === "month" ? "is-month" : "is-grid"}`}>
+            <div className="appt-cal">
               {calView === "month" ? (
                 <MonthGrid
                   anchor={calAnchor || (now ? new Date(now.getFullYear(), now.getMonth(), 1) : new Date(2026, 0, 1))}
@@ -2705,7 +2711,9 @@ const filteredLeads = useMemo(() => {
                   <h2 className="appt-day-title">
                     {calDay.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
                   </h2>
-                  <h3 className="appt-sub">Booked</h3>
+                  {calView === "month" && (
+                  <>
+                  <h3 className="appt-sub">Appointments</h3>
                   <div className="panel">
                     {renderAppointmentTable(
                       appointments
@@ -2726,17 +2734,16 @@ const filteredLeads = useMemo(() => {
                       }
                     )}
                   </div>
+                  </>
+                  )}
 
-                  <h3 className="appt-sub">Follow-ups assigned, not booked yet</h3>
+                  <h3 className="appt-sub">Follow-ups to book</h3>
                   <div className="panel">
                     <FollowUpCalendarEntries day={calDay} psychologistId={calPsychologist} psychologistNames={psychologistNames} />
                   </div>
 
                   <h3 className="appt-sub">
-                    Free slots{" "}
-                    <span className="muted">
-                      ({slotDefaults.durationMinutes} min{slotDefaults.bufferMinutes ? ` + ${slotDefaults.bufferMinutes} min buffer` : ""})
-                    </span>
+                    Free times{canScheduleAppointments ? <span className="muted"> · tap a time to book</span> : null}
                   </h3>
                   <div>
                     {schedulablePsychologists.length === 0 && <p className="appt-empty inline">No psychologists are available to schedule.</p>}
@@ -2754,11 +2761,28 @@ const filteredLeads = useMemo(() => {
                               <span className="appt-empty inline">No free slots</span>
                             ) : (
                               <div className="slot-grid">
-                                {free.map((slot) => (
-                                  <span className="slot static" key={slot.start.toISOString()}>
-                                    {formatSlotTime(slot.start)}
-                                  </span>
-                                ))}
+                                {free.map((slot) =>
+                                  canScheduleAppointments && now && slot.start > now ? (
+                                    <button
+                                      type="button"
+                                      className="slot"
+                                      key={slot.start.toISOString()}
+                                      onClick={() =>
+                                        setBookingDialog({
+                                          mode: "book",
+                                          preset: { psychologistId: item.id, day: startOfDay(calDay), slotStart: slot.start.toISOString() },
+                                        })
+                                      }
+                                      aria-label={`Book ${item.name} at ${formatSlotTime(slot.start)}`}
+                                    >
+                                      {formatSlotTime(slot.start)}
+                                    </button>
+                                  ) : (
+                                    <span className="slot static" key={slot.start.toISOString()}>
+                                      {formatSlotTime(slot.start)}
+                                    </span>
+                                  )
+                                )}
                               </div>
                             )}
                           </div>
@@ -2769,10 +2793,11 @@ const filteredLeads = useMemo(() => {
               ) : (
                 <div className="state">
                   <Icon name="calendar" />
-                  <strong>Select a date</strong>
-                  <span>Dates with a green dot have free slots. A number shows bookings already on that day.</span>
+                  <strong>Pick a date</strong>
+                  <span>Green dot = free times. Number = bookings.</span>
                 </div>
               )}
+            </div>
             </div>
           </section>
 
@@ -2782,10 +2807,7 @@ const filteredLeads = useMemo(() => {
                 <h2>
                   Awaiting confirmation <span className="muted num">{unconfirmedLeads.length}</span>
                 </h2>
-                <p>
-                  Interested, Follow-up Required and Awaiting Confirmation leads can be confirmed and booked in one step. New
-                  Lead and Contacted leads move through the workflow first.
-                </p>
+                <p>Confirm a lead and book its first session in one step.</p>
               </div>
             </div>
             <div className="panel">
@@ -3097,6 +3119,7 @@ const filteredLeads = useMemo(() => {
           linkedClient={bookingDialog.linkedClient || null}
           phoneMatches={bookingDialog.phoneMatches || []}
           appointment={bookingDialog.appointment}
+          preset={bookingDialog.preset || null}
           clients={clients.filter((item) => item.is_active)}
           psychologists={schedulablePsychologists}
           services={services.filter((item) => item.is_active)}

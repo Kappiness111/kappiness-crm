@@ -17,7 +17,7 @@ function FollowUpsView() {
     <PsychologistShell activeId="Availability" crumbs={[{ label: "Follow-ups" }]}>
       <PageHeader
         title="Follow-ups"
-        description="Review psychologists’ daily schedules and manage clinic bookings."
+        description="Book follow-ups and manage each psychologist's day."
       />
       {viewer.isStaff && (
         <section aria-label="Daily scheduling tools">
