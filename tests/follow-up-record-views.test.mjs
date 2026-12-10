@@ -29,6 +29,10 @@ test("Today, Upcoming and Missed exclude other dates and closed records", () => 
   assert.deepEqual(filterFollowUpsByDateView(records, "missed", "2026-12-08").map((row) => row.id), ["missed"]);
 });
 
+test("All includes closed and undated records", () => {
+  assert.deepEqual(filterFollowUpsByDateView(records, "all", "2026-12-08"), records);
+});
+
 test("a selected date matches due dates in local time", () => {
   assert.deepEqual(filterFollowUpsByDateView(records, "date", "2026-12-08", "2026-12-08").map((row) => row.id), ["due-today", "scheduled-today"]);
 });

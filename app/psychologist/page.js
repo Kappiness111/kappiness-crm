@@ -22,6 +22,7 @@ import FollowUpSessionsPanel from "../components/followups/FollowUpSessionsPanel
 import FollowUpsList from "../components/followups/FollowUpsList";
 import SessionDecisionQueue from "../components/followups/SessionDecisionQueue";
 import SessionsPanel from "../components/sessions/SessionsPanel";
+import MyIncentives from "../components/incentives/MyIncentives";
 import SessionsToolbar, { DEFAULT_SESSION_FILTERS } from "../components/sessions/SessionsToolbar";
 import { PSYCHOLOGIST_NAV } from "../lib/navigation";
 import { addDays, addMonthsClamped, dateKey, followUpHoldItem, getVisibleRange, startOfDay } from "../lib/calendar";
@@ -685,6 +686,7 @@ function PsychologistDashboard() {
                 <dd>{auth.user.email || "—"}</dd>
               </dl>
             </section>
+            {hasProfile && <MyIncentives psychologistId={psychologistId} />}
             {hasProfile && (
               <div className="section">
                 <IncentiveProgressCard psychologistId={psychologistId} now={now} />

@@ -1,5 +1,7 @@
 /* Shared constants and helpers for the Kappiness CRM lead screens. */
 
+import { normalizePhone } from "./phone.js";
+
 // These values must match the leads_status_check constraint and the update_lead_with_history RPC
 // (supabase/migrations/20261123150448_lead_status_workflow_eight_statuses.sql).
 export const STATUSES = [
@@ -337,13 +339,13 @@ export function getGreeting(now) {
 
 /* ----- contact ----- */
 
-export function phoneDigits(phone) {
-  return (phone || "").replace(/\D/g, "");
-}
-
+// wa.me needs the full international number without "+". Built on normalizePhone, so every Indian format the CRM
+// accepts (10 digits, 0 + 10 digits, 91 + 10 digits, +91, 0091) and any number entered with + or 00 and its country
+// code links to the right chat; an extension is dropped. A number without a recognisable country code returns null
+// (no link): guessing its country could open a chat with someone else.
 export function whatsappLink(phone) {
-  const digits = phoneDigits(phone);
-  return `https://wa.me/${digits.length === 10 ? `91${digits}` : digits}`;
+  const normalized = normalizePhone(phone);
+  return normalized && normalized.startsWith("+") ? `https://wa.me/${normalized.slice(1)}` : null;
 }
 
 /* ----- records ----- */

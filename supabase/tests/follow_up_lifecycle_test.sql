@@ -369,6 +369,9 @@ DECLARE
   v_ses uuid;
   v_new uuid;
   st record;
+  -- Milestone 2 part 1 (20261206120000) closes the documented gap below: a miss reopens the recommendation.
+  v_part1 boolean := position('kappiness-m2p1:missed-reopens-recommendation' IN
+    (SELECT prosrc FROM pg_proc WHERE oid = 'public._sync_follow_ups_for_appointment(uuid)'::regprocedure)) > 0;
 BEGIN
   PERFORM pg_temp.as_user('00000000-0000-4000-a0e1-0000000000a1');
   v_fu := pg_temp.book_fu(pg_temp.id('c02'), '00000000-0000-4000-d2e1-000000000002', 2, 11);
@@ -397,7 +400,13 @@ BEGIN
     RAISE EXCEPTION 'FAIL T3: a Type B was created automatically';
   END IF;
   SELECT * INTO st FROM public.follow_up_recommendations_with_state WHERE id = '00000000-0000-4000-d2e1-000000000002';
-  IF st.status <> 'Scheduled' OR st.appointment_id IS DISTINCT FROM v_appt OR st.effective_status <> 'Open' OR NOT st.needs_scheduling THEN
+  IF v_part1 THEN
+    -- Part 1: the row itself is reopened (as cancel_appointment does); the missed appointment keeps its link.
+    IF st.status <> 'Open' OR st.appointment_id IS NOT NULL OR st.effective_status <> 'Open' OR NOT st.needs_scheduling
+       OR (SELECT recommendation_id FROM public.appointments WHERE id = v_appt) IS DISTINCT FROM '00000000-0000-4000-d2e1-000000000002'::uuid THEN
+      RAISE EXCEPTION 'FAIL T3 (part 1): recommendation % / % / appointment %', st.status, st.effective_status, st.appointment_id;
+    END IF;
+  ELSIF st.status <> 'Scheduled' OR st.appointment_id IS DISTINCT FROM v_appt OR st.effective_status <> 'Open' OR NOT st.needs_scheduling THEN
     RAISE EXCEPTION 'FAIL T3: recommendation effective state % / %', st.status, st.effective_status;
   END IF;
   IF (SELECT missed FROM public.client_follow_up_session_counts WHERE client_id = pg_temp.id('c02')) <> 1 THEN
@@ -409,8 +418,15 @@ BEGIN
   f := public.confirm_follow_up_slot(v_fu);
   v_new := f.appointment_id;
   IF v_new IS NULL OR v_new = v_appt OR f.session_id IS NULL THEN RAISE EXCEPTION 'FAIL T3: rebooking did not link'; END IF;
-  -- Documented gap (decision pending): the recommendation is not Open, so the new appointment is not linked to it.
-  IF (SELECT recommendation_id FROM public.appointments WHERE id = v_new) IS NOT NULL THEN
+  IF v_part1 THEN
+    -- Part 1: the reopened recommendation is passed to book_appointment, so the new appointment carries it.
+    IF (SELECT recommendation_id FROM public.appointments WHERE id = v_new) IS DISTINCT FROM '00000000-0000-4000-d2e1-000000000002'::uuid
+       OR (SELECT status FROM public.follow_up_recommendations WHERE id = '00000000-0000-4000-d2e1-000000000002') <> 'Scheduled'
+       OR (SELECT appointment_id FROM public.follow_up_recommendations WHERE id = '00000000-0000-4000-d2e1-000000000002') IS DISTINCT FROM v_new THEN
+      RAISE EXCEPTION 'FAIL T3 (part 1): the rebooked appointment is not linked to the reopened recommendation';
+    END IF;
+  -- Milestone 1 only, documented gap: the recommendation is not Open, so the new appointment is not linked to it.
+  ELSIF (SELECT recommendation_id FROM public.appointments WHERE id = v_new) IS NOT NULL THEN
     RAISE EXCEPTION 'FAIL T3: expected the rebooked appointment to carry no recommendation_id (unchanged behaviour)';
   END IF;
   RAISE NOTICE 'PASS T3: missed -> reopened, links cleared, history kept, no Type B, bookable again';

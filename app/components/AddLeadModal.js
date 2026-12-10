@@ -4,10 +4,13 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { fieldProps } from "./Field";
 import Icon from "./Icon";
 import ModalShell from "./ModalShell";
+import PsychologistPicker from "./PsychologistPicker";
+import { normalizePhone, phoneInputError } from "../lib/phone";
 import { FilterChips } from "./ui/Controls";
-import { normalizePhone } from "../lib/phone";
 import { clientIdLabel } from "../lib/clientsApi";
+import { INITIAL_STATUSES, clientsWithPhone, confirmedLeadErrors, matchKey } from "../lib/newLead";
 import {
+  CONFIRMED_STATUS,
   DEFAULT_STATUS,
   NOTES_LIMIT,
   CONTACT_METHODS,
@@ -16,7 +19,6 @@ import {
   formatDate,
   nextLeadCode,
   parseDate,
-  phoneDigits,
   quickFollowUpValue,
   toInputValue,
 } from "../lib/leads";
@@ -49,28 +51,42 @@ function makeInitialValues(staffName = "") {
   return {
     full_name: "",
     phone: "",
+    email: "",
     source: "",
     contact_method: "",
     service_interest: "Individual counselling",
     notes: "",
     assigned_staff: staffName,
     next_follow_up_at: "",
+    status: DEFAULT_STATUS,
+    // Only used when the lead starts as Confirmed (app/lib/newLead.js).
+    assigned_psychologist_id: "",
+    separate_client_key: "",
   };
 }
 
 const FIELD_ORDER = [
   "full_name",
   "phone",
+  "separate_client",
+  "email",
   "source",
   "contact_method",
+  "assigned_psychologist_id",
   "notes",
   "next_follow_up_at",
 ];
 
-function validate(values, leads) {
-  const errors = {};
+// Clients with this number: what the database last found for it (phoneMatches), otherwise the ones already loaded.
+function matchingClients(phone, clients, phoneMatches) {
+  const wanted = normalizePhone(phone);
+  return wanted && phoneMatches?.normalized === wanted ? phoneMatches.clients : clientsWithPhone(phone, clients);
+}
+
+function validate(values, leads, matches, psychologists) {
+  const errors = confirmedLeadErrors(values, { psychologists, matches });
   const name = values.full_name.trim();
-  const digits = phoneDigits(values.phone);
+  const phoneError = phoneInputError(values.phone);
 
   if (!SOURCES.includes(values.source)) errors.source = "Choose a lead source.";
   if (values.source && !CONTACT_METHODS.includes(values.contact_method)) {
@@ -80,18 +96,25 @@ function validate(values, leads) {
   if (!name) errors.full_name = "Enter the lead's full name.";
   else if (name.length < 2) errors.full_name = "That name looks too short.";
 
-  if (!digits) {
-    errors.phone = "Enter a phone number.";
-  } else if (digits.length < 10 || digits.length > 13) {
-    errors.phone = "Enter a valid number: 10 digits, with or without +91.";
-  } else if (!normalizePhone(values.phone)) {
-    errors.phone = "Enter a valid number: 10 digits, or + and the country code.";
+  // Day 25: validated with the same rules as normalizePhone (and the database), so "0091 98765 43210" or
+  // "+971 50 123 4567 ext 12" are accepted while numbers it cannot read are still refused.
+  if (phoneError) {
+    errors.phone = phoneError;
   } else {
     // Day 24: compare normalised numbers (formatting and +91 do not matter; another country code is another number).
     // Only a still-open enquiry blocks a new one. A returning client or an earlier closed enquiry may enquire again:
-    // that is shown as a notice, and the new enquiry is linked to the existing client from the lead drawer.
+    // that is shown as a notice. A New Lead can be linked to the existing client from the lead drawer until it is
+    // Confirmed; a lead saved as Confirmed gets its own client at once and can't be linked.
     const duplicate = openLeadWithPhone(values.phone, leads);
     if (duplicate) errors.phone = `Already saved for ${duplicate.full_name} (${duplicate.lead_code}), which is still open. Update that lead instead.`;
+  }
+
+  // The notice with this checkbox is hidden while the number has an error, so it can't be answered yet.
+  if (errors.phone) delete errors.separate_client;
+
+  const email = values.email.trim();
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    errors.email = "Enter a valid email, like name@example.com.";
   }
 
   if (values.notes.length > NOTES_LIMIT) {
@@ -115,10 +138,9 @@ function openLeadWithPhone(phone, leads) {
 }
 
 // Existing clients and earlier (closed or converted) enquiries with the same number: shown, never blocking.
-function phoneNotice(phone, leads, clients) {
+function phoneNotice(phone, leads, matching) {
   const wanted = normalizePhone(phone);
   if (!wanted) return null;
-  const matching = clients.filter((item) => (item.phone_normalized || normalizePhone(item.phone)) === wanted);
   const earlier = leads.filter((lead) => CLOSED_OR_CONVERTED.includes(lead.status) && normalizePhone(lead.phone) === wanted);
   if (matching.length === 0 && earlier.length === 0) return null;
   return { clients: matching, earlier };
@@ -131,7 +153,17 @@ export default function AddLeadModal({
   currentStaffName = "",
   onClose,
   onCreate,
-  createError = "",
+  saveState = { stage: "form" },
+  phoneMatches = null,
+  onCheckSave,
+  onDiscardSave,
+  onStartNew,
+  onOpenSaved,
+  canConfirm = false,
+  psychologists = [],
+  availability = [],
+  psychologistsState = "ready",
+  onRetryPsychologists,
 }) {
   const initialValues = useMemo(() => makeInitialValues(currentStaffName), [currentStaffName]);
   const [values, setValues] = useState(initialValues);
@@ -140,6 +172,7 @@ export default function AddLeadModal({
   const [isSaving, setIsSaving] = useState(false);
   const [showMore, setShowMore] = useState(false);
   const nameRef = useRef(null);
+  const panelRef = useRef(null);
 
   // If the account name arrives after the form opened, fill it in (only while the field is still empty).
   useEffect(() => {
@@ -149,13 +182,29 @@ export default function AddLeadModal({
     setValues((current) => (current.assigned_staff ? current : { ...current, assigned_staff: currentStaffName }));
   }, [currentStaffName]);
 
-  const errors = useMemo(() => validate(values, leads), [values, leads]);
+  const matches = useMemo(
+    () => matchingClients(values.phone, clients, phoneMatches),
+    [values.phone, clients, phoneMatches]
+  );
+  const errors = useMemo(
+    () => validate(values, leads, matches, psychologists),
+    [values, leads, matches, psychologists]
+  );
+  const startsConfirmed = values.status === CONFIRMED_STATUS;
   const existingNotice = useMemo(
-    () => (errors.phone ? null : phoneNotice(values.phone, leads, clients)),
-    [errors.phone, values.phone, leads, clients]
+    () => (errors.phone ? null : phoneNotice(values.phone, leads, matches)),
+    [errors.phone, values.phone, leads, matches]
   );
   const errorCount = Object.keys(errors).length;
   const isDirty = JSON.stringify(values) !== JSON.stringify(initialValues);
+  // An earlier save must be dealt with before anything can be saved from this form (app/lib/leadSaver.js).
+  const blocked = saveState.stage === "saved" || saveState.stage === "unconfirmed";
+  const isChecking = saveState.stage === "checking";
+
+  // The panel replaces the form: move focus to it, so it is announced and focus stays in the dialog.
+  useEffect(() => {
+    if (blocked) panelRef.current?.focus();
+  }, [blocked, saveState.stage]);
 
   const setField = (field, value) => setValues((current) => ({ ...current, [field]: value }));
   const onChange = (field) => (event) => setField(field, event.target.value);
@@ -171,17 +220,51 @@ export default function AddLeadModal({
 
   function requestClose() {
     if (isSaving) return;
-    if (isDirty && !window.confirm("Discard this lead? What you have entered will be lost.")) return;
+    if (!blocked) {
+      const question = saveState.unconfirmed
+        ? "This lead may already be saved. If you close now, what you have entered will be cleared and you'll be asked to check the save before adding another lead. Close anyway?"
+        : "Discard this lead? What you have entered will be lost.";
+      if ((isDirty || saveState.unconfirmed) && !window.confirm(question)) return;
+    }
     onClose();
   }
 
-  async function submit(addAnother) {
+  function reset() {
+    setValues(initialValues);
+    setTouched({});
+    setSubmitted(false);
+  }
+
+  // Runs one of the actions for an earlier save. Moving on to a new lead always starts with an empty form, so the
+  // details of a lead that is already saved can't be saved again as a new one.
+  async function runSaveAction(action, { resetAfter = false } = {}) {
     if (isSaving) return;
+    setIsSaving(true);
+    try {
+      const result = await action();
+      if (resetAfter && result?.stage === "form" && !result.unconfirmed) reset();
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  function discardSave() {
+    if (!window.confirm("Discard this unconfirmed save? Check the leads list first: if the lead is there, don't add it again.")) return;
+    void runSaveAction(onDiscardSave, { resetAfter: true });
+  }
+
+  async function submit(addAnother) {
+    if (isSaving || isChecking || blocked) return;
     setSubmitted(true);
 
     if (errorCount > 0) {
       const first = FIELD_ORDER.find((field) => errors[field]);
-      if (first) document.getElementById(`add-${first}`)?.focus();
+      if (errors.email && !showMore) {
+        setShowMore(true);
+        requestAnimationFrame(() => document.getElementById("add-email")?.focus());
+      } else if (first) {
+        document.getElementById(`add-${first}`)?.focus();
+      }
       return;
     }
 
@@ -192,6 +275,7 @@ export default function AddLeadModal({
           ...values,
           full_name: values.full_name.trim(),
           phone: values.phone.trim(),
+          email: values.email.trim(),
           notes: values.notes.trim(),
           assigned_staff: values.assigned_staff.trim(),
         },
@@ -201,9 +285,7 @@ export default function AddLeadModal({
       if (created === false) return;
 
       if (addAnother) {
-        setValues(initialValues);
-        setTouched({});
-        setSubmitted(false);
+        reset();
         nameRef.current?.focus();
       }
     } finally {
@@ -226,6 +308,7 @@ export default function AddLeadModal({
           <p>Name, mobile number and where the lead came from are required (marked *). Everything else can be added now or later.</p>
         </div>
 
+        {!blocked && (
         <dl className="al-meta">
           <div>
             <dt>Lead ID</dt>
@@ -240,8 +323,73 @@ export default function AddLeadModal({
             <dd>{currentStaffName || "CRM Admin"}</dd>
           </div>
         </dl>
+        )}
       </div>
 
+      {saveState.stage === "saved" && (
+        <div className="al-form" ref={panelRef} tabIndex={-1}>
+          <div className="al-body">
+            <div className="notice warn" role="alert">
+              <Icon name="info" />
+              <div>
+                <strong>
+                  {saveState.lead.full_name} is already saved as {saveState.lead.lead_code} ({saveState.lead.status})
+                </strong>
+                {saveState.edited && "Any changes made after that save were not saved. Open the lead to check its details. "}
+                {!saveState.historySaved && "Its creation history could not be recorded yet. Try again before you continue. "}
+                Start a new lead only for a different enquiry: this form will be cleared.
+                {saveState.error && <p className="field-error">{saveState.error}</p>}
+              </div>
+            </div>
+          </div>
+          <div className="al-footer">
+            {!saveState.historySaved && (
+              <button type="button" className="secondary-button" onClick={() => void runSaveAction(onCheckSave)} disabled={isSaving}>
+                Record history again
+              </button>
+            )}
+            <button
+              type="button"
+              className="secondary-button"
+              onClick={() => void runSaveAction(onStartNew, { resetAfter: true })}
+              disabled={isSaving}
+            >
+              Start a new lead
+            </button>
+            <button type="button" className="primary-button" onClick={() => void runSaveAction(onOpenSaved)} disabled={isSaving}>
+              Open saved lead
+            </button>
+          </div>
+        </div>
+      )}
+
+      {saveState.stage === "unconfirmed" && (
+        <div className="al-form" ref={panelRef} tabIndex={-1}>
+          <div className="al-body">
+            <div className="notice warn" role="alert">
+              <Icon name="info" />
+              <div>
+                <strong>An earlier lead may not have been saved</strong>
+                We didn&apos;t get an answer the last time you saved a lead. Settle that save before adding another lead, so it
+                can&apos;t be added twice.
+                {saveState.error && <p className="field-error">{saveState.error}</p>}
+              </div>
+            </div>
+          </div>
+          <div className="al-footer">
+            {saveState.missing && (
+              <button type="button" className="secondary-button" onClick={discardSave} disabled={isSaving}>
+                Discard that save
+              </button>
+            )}
+            <button type="button" className="primary-button" onClick={() => void runSaveAction(onCheckSave)} disabled={isSaving}>
+              {isSaving ? "Checking..." : "Check now"}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {!blocked && (
       <form
         className="lead-form al-form"
         noValidate
@@ -303,9 +451,34 @@ export default function AddLeadModal({
                   )}
                   {existingNotice.earlier.length > 0 &&
                     `Earlier enquiries: ${existingNotice.earlier.map((lead) => `${lead.lead_code} (${lead.status})`).join(", ")}. `}
-                  {existingNotice.clients.length
+                  {existingNotice.clients.length && startsConfirmed
+                    ? "Saving as Confirmed always creates a new, separate client profile, and it can't be linked to another client afterwards. If this is one of these clients, choose New Lead instead, then link the enquiry from the lead drawer before confirming it."
+                    : existingNotice.clients.length
                     ? "You can still save this enquiry. If it is from one of these clients, link it to them from the lead drawer; if it is someone else (for example a family member), it can become a separate client."
                     : "You can still save this new enquiry."}
+                  {startsConfirmed && existingNotice.clients.length > 0 && (
+                    <>
+                      <label className="check-row" style={{ marginTop: 8 }}>
+                        <input
+                          {...props("separate_client")}
+                          type="checkbox"
+                          checked={values.separate_client_key === matchKey(existingNotice.clients)}
+                          onChange={(event) =>
+                            setField("separate_client_key", event.target.checked ? matchKey(existingNotice.clients) : "")
+                          }
+                        />
+                        <div>
+                          <strong>This is a different person: create a separate client profile</strong>
+                          <span>For example, a family member who shares this number.</span>
+                        </div>
+                      </label>
+                      {visibleError("separate_client") && (
+                        <p className="field-error" id="add-separate_client-error" role="alert">
+                          {visibleError("separate_client")}
+                        </p>
+                      )}
+                    </>
+                  )}
                 </div>
               </div>
             )}
@@ -369,6 +542,31 @@ export default function AddLeadModal({
           <div className="al-col">
             <fieldset className="al-panel">
               <legend>Assignment and follow up</legend>
+
+              {canConfirm && (
+                <Box id="add-status" label="Status">
+                  <select {...props("status")} value={values.status} onChange={onChange("status")}>
+                    {INITIAL_STATUSES.map((status) => (
+                      <option key={status} value={status}>{status}</option>
+                    ))}
+                  </select>
+                </Box>
+              )}
+
+              {startsConfirmed && (
+                <PsychologistPicker
+                  id="add-assigned_psychologist_id"
+                  label="Assigned psychologist *"
+                  psychologists={psychologists}
+                  availability={availability}
+                  value={values.assigned_psychologist_id || null}
+                  onChange={(value) => setField("assigned_psychologist_id", value ? String(value) : "")}
+                  disabled={isSaving}
+                  loadState={psychologistsState}
+                  onRetry={onRetryPsychologists}
+                  error={visibleError("assigned_psychologist_id")}
+                />
+              )}
 
               <Box id="add-next_follow_up_at" label="Next follow up" error={visibleError("next_follow_up_at")}>
                 <input
@@ -438,21 +636,31 @@ export default function AddLeadModal({
               </button>
               {moreOpen && (
                 <div id="add-more-fields" className="al-more-fields">
-                <Box id="add-assigned_staff" label="Assigned staff">
-                  <input
-                    {...props("assigned_staff")}
-                    list="add-staff-options"
-                    autoComplete="off"
-                    value={values.assigned_staff}
-                    onChange={onChange("assigned_staff")}
-                    placeholder="Select or type a name"
-                  />
-                  <datalist id="add-staff-options">
-                    {staffOptions.map((name) => (
-                      <option key={name} value={name} />
-                    ))}
-                  </datalist>
-                </Box>
+                  <Box id="add-email" label="Email ID" error={visibleError("email")}>
+                    <input
+                      {...props("email")}
+                      type="email"
+                      autoComplete="off"
+                      value={values.email}
+                      onChange={onChange("email")}
+                      onBlur={onBlur("email")}
+                    />
+                  </Box>
+                  <Box id="add-assigned_staff" label="Assigned staff">
+                    <input
+                      {...props("assigned_staff")}
+                      list="add-staff-options"
+                      autoComplete="off"
+                      value={values.assigned_staff}
+                      onChange={onChange("assigned_staff")}
+                      placeholder="Select or type a name"
+                    />
+                    <datalist id="add-staff-options">
+                      {staffOptions.map((name) => (
+                        <option key={name} value={name} />
+                      ))}
+                    </datalist>
+                  </Box>
                 </div>
               )}
             </div>
@@ -464,26 +672,35 @@ export default function AddLeadModal({
             <span className="footer-meta footer-error" role="alert">
               Please fix {errorCount} field{errorCount > 1 ? "s" : ""} to continue.
             </span>
-          ) : createError ? (
-            <span className="footer-meta footer-error" role="alert">
-              {createError}
-            </span>
           ) : isSaving ? (
             <span className="footer-meta" role="status">Saving lead...</span>
+          ) : saveState.error ? (
+            <span className="footer-meta footer-error" role="alert">
+              {saveState.error}
+            </span>
+          ) : startsConfirmed ? (
+            <span className="footer-meta">Saving also creates the client profile. No appointment is booked: book it separately.</span>
           ) : (
             <span className="footer-meta">New leads start as {DEFAULT_STATUS}. Next step: call them and update the status.</span>
           )}
           <button type="button" className="secondary-button" onClick={requestClose} disabled={isSaving}>
             Cancel
           </button>
-          <button type="button" className="secondary-button" onClick={() => void submit(true)} disabled={isSaving}>
+          {/* Not tied to the fields above: they can have errors now (for example an inactive psychologist). */}
+          {saveState.unconfirmed && (
+            <button type="button" className="secondary-button" onClick={() => void runSaveAction(onCheckSave)} disabled={isSaving}>
+              Check now
+            </button>
+          )}
+          <button type="button" className="secondary-button" onClick={() => void submit(true)} disabled={isSaving || isChecking}>
             Save &amp; add another
           </button>
-          <button type="submit" className="primary-button" disabled={isSaving}>
+          <button type="submit" className="primary-button" disabled={isSaving || isChecking}>
             {isSaving ? "Saving..." : "Save lead"}
           </button>
         </div>
       </form>
+      )}
     </ModalShell>
   );
 }

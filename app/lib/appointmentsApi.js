@@ -8,8 +8,7 @@ export const APPOINTMENT_STATUSES = ["Scheduled", "Confirmed", "Rescheduled", "C
 // Statuses that still hold a time slot.
 export const ACTIVE_APPOINTMENT_STATUSES = ["Scheduled", "Confirmed"];
 
-// Agreed permission: psychologists may schedule and manage their own appointments (enforced in the database).
-// Appointment work (booking, attendance, cancelling, rescheduling) is the front desk's job. Psychologists record
+// Booking, attendance, cancellation and rescheduling are staff-only (enforced in the database). Psychologists record
 // session notes and the follow-up decision; the follow-up date and time they choose is confirmed by the front desk.
 export const PSYCHOLOGIST_CAN_SCHEDULE = false;
 

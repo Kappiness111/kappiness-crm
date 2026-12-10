@@ -7,9 +7,24 @@ import { FollowUpStateBadge } from "../ui/StatusBadges";
 import { listRecommendations, listSessions, recommendationState } from "../../lib/sessionsApi";
 import { appointmentStatusLabel, sessionStatusLabel } from "../../lib/statusLabels";
 import { ACTIVE_APPOINTMENT_STATUSES, describeAppointmentError, listAppointments } from "../../lib/appointmentsApi";
-import { clientIdLabel, listClients, matchesClientId } from "../../lib/clientsApi";
+import { clientIdLabel, listClientFollowUpSessionCounts, listClients, matchesClientId } from "../../lib/clientsApi";
 import { normalizePhone } from "../../lib/phone";
 import { formatDate, formatTime } from "../../lib/leads";
+
+/* Completed sessions (client_directory.total_sessions) and, of those, completed follow-up sessions. */
+function SessionsCell({ client, followUpSessions }) {
+  if (client.total_sessions === null || client.total_sessions === undefined) return <span className="muted">—</span>;
+  return (
+    <>
+      <span className="num">{client.total_sessions}</span> completed
+      {followUpSessions ? (
+        <small className="muted block">
+          <span className="num">{followUpSessions[client.id] || 0}</span> follow-up
+        </small>
+      ) : null}
+    </>
+  );
+}
 
 // Next follow-up for a client: recommended (with its date) or already booked.
 function FollowUpCell({ followUp }) {
@@ -107,7 +122,25 @@ export default function ClientList({ psychologistId = null, psychologistNames = 
     };
   }, [psychologistId, psychologistView, reload]);
 
-  /* Basis of the date filter: an appointment of this psychologist starting on the chosen (local) day, any status
+  // Completed follow-up sessions per client (client_follow_up_session_counts). Loaded on its own so the list never
+  // depends on it: if it fails or the view is missing, the Sessions column shows the completed total only.
+  const [followUpSessionsByClient, setFollowUpSessionsByClient] = useState(null);
+  useEffect(() => {
+    let cancelled = false;
+    listClientFollowUpSessionCounts()
+      .then((map) => {
+        if (!cancelled) setFollowUpSessionsByClient(map);
+      })
+      .catch((error) => {
+        console.error("Failed to load follow-up session counts:", error);
+        if (!cancelled) setFollowUpSessionsByClient(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [psychologistId, reload]);
+
+  /* Basis of the date filter: an appointment of this psychologist starting on the chosen local day, any status
      except Rescheduled (the replacement appointment counts instead). Every session belongs to an appointment, so
      this also covers sessions. */
   const dateKey = filterDay ? `${psychologistId}|${filterDay}|${reload}` : "";
@@ -250,6 +283,7 @@ export default function ClientList({ psychologistId = null, psychologistNames = 
                 <tr>
                   <th scope="col">Client</th>
                   <th scope="col">Last session</th>
+                  <th scope="col">Sessions</th>
                   <th scope="col">Next appointment</th>
                   <th scope="col">Follow-up</th>
                   <th scope="col" className="right">
@@ -281,6 +315,9 @@ export default function ClientList({ psychologistId = null, psychologistNames = 
                         ) : (
                           <span className="muted">No sessions yet</span>
                         )}
+                      </td>
+                      <td>
+                        <SessionsCell client={client} followUpSessions={followUpSessionsByClient} />
                       </td>
                       <td>
                         {next ? (
@@ -318,6 +355,7 @@ export default function ClientList({ psychologistId = null, psychologistNames = 
                   {showPsychologist && <th scope="col">Psychologist</th>}
                   <th scope="col">Referral source</th>
                   <th scope="col">Status</th>
+                  <th scope="col">Sessions</th>
                   <th scope="col">Next appointment</th>
                   <th scope="col">Follow-up</th>
                 </tr>
@@ -353,6 +391,9 @@ export default function ClientList({ psychologistId = null, psychologistNames = 
                           <span className="badge-dot" />
                           {client.is_active ? "Active" : "Inactive"}
                         </span>
+                      </td>
+                      <td>
+                        <SessionsCell client={client} followUpSessions={followUpSessionsByClient} />
                       </td>
                       <td>
                         {next ? (
