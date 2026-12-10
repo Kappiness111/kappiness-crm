@@ -304,6 +304,7 @@ function IncentivesView() {
             adjustment in the next open month. Overtime for this month can no longer be changed. A month can only be closed once, and
             months are closed in order.
           </p>
+          <p>All sessions for this month must have their attendance recorded before the month can be closed. Months with Scheduled sessions cannot be finalized.</p>
         </ConfirmDialog>
       )}
 

@@ -34,11 +34,13 @@
 --   set_psychologist_overtime, the overtime guard trigger and close_incentive_month all take the same transaction-level
 --   advisory lock for the month (public._incentive_month_lock) BEFORE they check or write anything; closing also takes
 --   one clinic-wide closing lock. An overtime save therefore either commits before the close reads the month (and is in
---   the snapshot) or waits and is then refused because the month is closed.
+--   the snapshot) or waits and is then refused because the month is closed. Session writes use that same month lock;
+--   rescheduling takes both affected month locks in chronological order before it changes the session rows.
 --
--- WHAT THIS ADDS (nothing existing is changed: no existing table, view, function, trigger or policy is altered)
+-- WHAT THIS ADDS (existing scheduling RPCs and policies remain; database triggers guard their write paths)
 --   functions  incentive_rates(), incentive_clinic_today(), incentive_first_open_month(), _incentive_month_lock(date),
---              set_psychologist_overtime(...), close_incentive_month(date), and three trigger functions
+--              _incentive_lock_session_months(...), set_psychologist_overtime(...), close_incentive_month(date),
+--              session month, reschedule lock and staff-only appointment-write trigger functions
 --   tables     psychologist_overtime_entries, incentive_month_closings, psychologist_incentive_snapshots,
 --              psychologist_incentive_milestones
 --   views      psychologist_incentive_sessions, psychologist_incentive_milestones_due, psychologist_incentive_live,
@@ -56,11 +58,16 @@
 -- ROLLBACK (only while no month has been closed that must be kept; snapshots and the ledger are the payroll record)
 --   DROP VIEW public.psychologist_incentive_months, public.psychologist_incentive_live,
 --             public.psychologist_incentive_milestones_due, public.psychologist_incentive_sessions;
+--   DROP TRIGGER sessions_incentive_month_guard ON public.sessions;
+--   DROP TRIGGER zzz_appointments_incentive_reschedule_guard ON public.appointments;
+--   DROP TRIGGER appointments_authorization_guard ON public.appointments;
 --   DROP FUNCTION public.close_incentive_month(date), public.set_psychologist_overtime(uuid, date, numeric, text);
 --   DROP TABLE public.psychologist_incentive_milestones, public.psychologist_incentive_snapshots,
 --              public.incentive_month_closings, public.psychologist_overtime_entries;
 --   DROP FUNCTION public.incentive_records_append_only(), public.psychologist_overtime_guard_closed(),
 --                 public.incentive_milestones_check_net(), public.incentive_first_open_month(),
+--                 public.psychologist_incentive_session_guard(), public.appointments_incentive_reschedule_guard(),
+--                 public.appointments_staff_write_guard(), public._incentive_lock_session_months(timestamptz, timestamptz),
 --                 public._incentive_month_lock(date), public.incentive_clinic_today(), public.incentive_rates();
 --
 -- Safe to re-run on a database that has this exact version: objects are created with IF NOT EXISTS / CREATE OR
@@ -123,6 +130,42 @@ SET search_path = ''
 AS $$
   SELECT pg_catalog.pg_advisory_xact_lock(726001,
     (extract(year FROM p_month)::integer * 12 + extract(month FROM p_month)::integer - 1));
+$$;
+
+-- Lock every affected incentive month in chronological order. Dates are interpreted in the clinic timezone.
+CREATE OR REPLACE FUNCTION public._incentive_lock_session_months(p_old_starts_at timestamptz, p_new_starts_at timestamptz)
+RETURNS void
+LANGUAGE plpgsql
+VOLATILE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_start date := (SELECT r.scheme_start FROM public.incentive_rates() AS r);
+  v_old_month date;
+  v_new_month date;
+BEGIN
+  IF p_old_starts_at IS NOT NULL THEN
+    v_old_month := date_trunc('month', p_old_starts_at AT TIME ZONE public.clinic_timezone())::date;
+    IF v_old_month < v_start THEN v_old_month := NULL; END IF;
+  END IF;
+  IF p_new_starts_at IS NOT NULL THEN
+    v_new_month := date_trunc('month', p_new_starts_at AT TIME ZONE public.clinic_timezone())::date;
+    IF v_new_month < v_start THEN v_new_month := NULL; END IF;
+  END IF;
+
+  IF v_old_month IS NULL THEN
+    IF v_new_month IS NOT NULL THEN PERFORM public._incentive_month_lock(v_new_month); END IF;
+  ELSIF v_new_month IS NULL OR v_old_month = v_new_month THEN
+    PERFORM public._incentive_month_lock(v_old_month);
+  ELSIF v_old_month < v_new_month THEN
+    PERFORM public._incentive_month_lock(v_old_month);
+    PERFORM public._incentive_month_lock(v_new_month);
+  ELSE
+    PERFORM public._incentive_month_lock(v_new_month);
+    PERFORM public._incentive_month_lock(v_old_month);
+  END IF;
+END;
 $$;
 
 /* =====================================================================
@@ -287,6 +330,164 @@ DROP TRIGGER IF EXISTS psychologist_overtime_guard_closed ON public.psychologist
 CREATE TRIGGER psychologist_overtime_guard_closed
   BEFORE INSERT OR UPDATE OR DELETE ON public.psychologist_overtime_entries
   FOR EACH ROW EXECUTE FUNCTION public.psychologist_overtime_guard_closed();
+
+-- Session inserts, deletions and incentive-relevant updates share the close lock. Same-month status corrections
+-- remain allowed after closing so late F5/F10 corrections can be settled in the next open month.
+CREATE OR REPLACE FUNCTION public.psychologist_incentive_session_guard()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_start date := (SELECT r.scheme_start FROM public.incentive_rates() AS r);
+  v_old_month date;
+  v_new_month date;
+BEGIN
+  IF TG_OP = 'UPDATE'
+     AND NEW.status IS NOT DISTINCT FROM OLD.status
+     AND NEW.starts_at IS NOT DISTINCT FROM OLD.starts_at
+     AND NEW.psychologist_id IS NOT DISTINCT FROM OLD.psychologist_id
+     AND NEW.client_id IS NOT DISTINCT FROM OLD.client_id THEN
+    RETURN NEW;
+  END IF;
+
+  IF TG_OP = 'INSERT' THEN
+    PERFORM public._incentive_lock_session_months(NULL, NEW.starts_at);
+    v_new_month := date_trunc('month', NEW.starts_at AT TIME ZONE public.clinic_timezone())::date;
+    IF v_new_month >= v_start
+       AND EXISTS (SELECT 1 FROM public.incentive_month_closings AS c WHERE c.month = v_new_month) THEN
+      RAISE EXCEPTION 'This incentive month is closed: a session cannot be added to it.' USING ERRCODE = 'P0001';
+    END IF;
+    RETURN NEW;
+  ELSIF TG_OP = 'DELETE' THEN
+    PERFORM public._incentive_lock_session_months(OLD.starts_at, NULL);
+    v_old_month := date_trunc('month', OLD.starts_at AT TIME ZONE public.clinic_timezone())::date;
+    IF v_old_month >= v_start
+       AND EXISTS (SELECT 1 FROM public.incentive_month_closings AS c WHERE c.month = v_old_month) THEN
+      RAISE EXCEPTION 'This incentive month is closed: a session cannot be deleted.' USING ERRCODE = 'P0001';
+    END IF;
+    RETURN OLD;
+  END IF;
+
+  PERFORM public._incentive_lock_session_months(OLD.starts_at, NEW.starts_at);
+  v_old_month := date_trunc('month', OLD.starts_at AT TIME ZONE public.clinic_timezone())::date;
+  v_new_month := date_trunc('month', NEW.starts_at AT TIME ZONE public.clinic_timezone())::date;
+  IF (v_old_month >= v_start AND EXISTS (
+        SELECT 1 FROM public.incentive_month_closings AS c WHERE c.month = v_old_month))
+     OR (v_new_month >= v_start AND EXISTS (
+        SELECT 1 FROM public.incentive_month_closings AS c WHERE c.month = v_new_month)) THEN
+    IF NEW.starts_at IS DISTINCT FROM OLD.starts_at
+       OR NEW.psychologist_id IS DISTINCT FROM OLD.psychologist_id
+       OR NEW.client_id IS DISTINCT FROM OLD.client_id THEN
+      RAISE EXCEPTION 'This incentive month is closed: a session cannot be moved or reassigned.' USING ERRCODE = 'P0001';
+    END IF;
+  END IF;
+  IF NEW.status = 'Scheduled' AND v_new_month >= v_start
+     AND EXISTS (SELECT 1 FROM public.incentive_month_closings AS c WHERE c.month = v_new_month) THEN
+    RAISE EXCEPTION 'This incentive month is closed: a session cannot be marked Scheduled.' USING ERRCODE = 'P0001';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS sessions_incentive_month_guard ON public.sessions;
+CREATE TRIGGER sessions_incentive_month_guard
+  BEFORE INSERT OR UPDATE OR DELETE ON public.sessions
+  FOR EACH ROW EXECUTE FUNCTION public.psychologist_incentive_session_guard();
+
+-- This check runs after the existing follow-up slot-lock trigger (trigger names sort alphabetically). For a
+-- reschedule, lock the old session row before its month locks to avoid row/advisory-lock inversion.
+CREATE OR REPLACE FUNCTION public.appointments_incentive_reschedule_guard()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_old_starts_at timestamptz;
+BEGIN
+  IF NEW.rescheduled_from_id IS NULL THEN
+    RETURN NEW;
+  END IF;
+
+  SELECT s.starts_at INTO v_old_starts_at
+  FROM public.sessions AS s
+  WHERE s.appointment_id = NEW.rescheduled_from_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    SELECT a.starts_at INTO v_old_starts_at
+    FROM public.appointments AS a
+    WHERE a.id = NEW.rescheduled_from_id;
+  END IF;
+
+  PERFORM public._incentive_lock_session_months(v_old_starts_at, NEW.starts_at);
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS zzz_appointments_incentive_reschedule_guard ON public.appointments;
+CREATE TRIGGER zzz_appointments_incentive_reschedule_guard
+  BEFORE INSERT ON public.appointments
+  FOR EACH ROW
+  WHEN (NEW.rescheduled_from_id IS NOT NULL)
+  EXECUTE FUNCTION public.appointments_incentive_reschedule_guard();
+
+-- Appointment RPCs are SECURITY DEFINER, so enforce the front-desk policy at the table boundary.
+-- Psychologists retain the existing session-management and notes-only appointment update permissions.
+CREATE OR REPLACE FUNCTION public.appointments_staff_write_guard()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  IF auth.uid() IS NULL OR public.is_crm_staff() THEN
+    RETURN NEW;
+  END IF;
+
+  IF TG_OP = 'INSERT' THEN
+    RAISE EXCEPTION 'Only CRM staff can book appointments.' USING ERRCODE = '42501';
+  ELSIF NEW.client_id IS DISTINCT FROM OLD.client_id
+     OR NEW.psychologist_id IS DISTINCT FROM OLD.psychologist_id
+     OR NEW.service_id IS DISTINCT FROM OLD.service_id
+     OR NEW.service_type IS DISTINCT FROM OLD.service_type
+     OR NEW.starts_at IS DISTINCT FROM OLD.starts_at
+     OR NEW.ends_at IS DISTINCT FROM OLD.ends_at
+     OR NEW.buffer_minutes IS DISTINCT FROM OLD.buffer_minutes
+     OR NEW.blocked_until IS DISTINCT FROM OLD.blocked_until
+     OR NEW.status IS DISTINCT FROM OLD.status
+     OR NEW.recommendation_id IS DISTINCT FROM OLD.recommendation_id
+     OR NEW.rescheduled_from_id IS DISTINCT FROM OLD.rescheduled_from_id
+     OR NEW.created_by IS DISTINCT FROM OLD.created_by
+     OR NEW.created_by_name IS DISTINCT FROM OLD.created_by_name
+     OR NEW.confirmed_at IS DISTINCT FROM OLD.confirmed_at
+     OR NEW.confirmed_by IS DISTINCT FROM OLD.confirmed_by
+     OR NEW.confirmed_by_name IS DISTINCT FROM OLD.confirmed_by_name
+     OR NEW.cancelled_at IS DISTINCT FROM OLD.cancelled_at
+     OR NEW.cancelled_by IS DISTINCT FROM OLD.cancelled_by
+     OR NEW.cancelled_by_name IS DISTINCT FROM OLD.cancelled_by_name
+     OR NEW.cancellation_reason IS DISTINCT FROM OLD.cancellation_reason
+     OR NEW.rescheduled_at IS DISTINCT FROM OLD.rescheduled_at
+     OR NEW.rescheduled_by IS DISTINCT FROM OLD.rescheduled_by
+     OR NEW.rescheduled_by_name IS DISTINCT FROM OLD.rescheduled_by_name
+     OR NEW.attendance_marked_at IS DISTINCT FROM OLD.attendance_marked_at
+     OR NEW.attendance_marked_by IS DISTINCT FROM OLD.attendance_marked_by
+     OR NEW.attendance_marked_by_name IS DISTINCT FROM OLD.attendance_marked_by_name THEN
+    RAISE EXCEPTION 'Only CRM staff can book, reschedule, cancel or record attendance for appointments.'
+      USING ERRCODE = '42501';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS appointments_staff_write_guard ON public.appointments;
+DROP TRIGGER IF EXISTS appointments_authorization_guard ON public.appointments;
+DROP FUNCTION IF EXISTS public.appointments_staff_booking_guard();
+CREATE TRIGGER appointments_authorization_guard
+  BEFORE INSERT OR UPDATE ON public.appointments
+  FOR EACH ROW EXECUTE FUNCTION public.appointments_staff_write_guard();
 
 -- The first month that is not closed (months are closed in order from the scheme start).
 CREATE OR REPLACE FUNCTION public.incentive_first_open_month()
@@ -551,6 +752,17 @@ BEGIN
     RAISE EXCEPTION 'Close % first: months are closed in order.', to_char(v_first_open, 'FMMonth YYYY') USING ERRCODE = 'P0001';
   END IF;
 
+  IF EXISTS (
+    SELECT 1
+    FROM public.sessions AS s
+    WHERE s.status = 'Scheduled'
+      AND s.starts_at >= (v_month::timestamp AT TIME ZONE public.clinic_timezone())
+      AND s.starts_at < ((v_month + interval '1 month')::timestamp AT TIME ZONE public.clinic_timezone())
+  ) THEN
+    RAISE EXCEPTION 'All session attendance must be recorded before this month can be closed. Scheduled sessions remain.'
+      USING ERRCODE = 'P0001';
+  END IF;
+
   SELECT to_jsonb(r) INTO v_rates FROM public.incentive_rates() AS r;
 
   -- One statement: the live figures and the due F5/F10 are read once, before the closing row exists, and the
@@ -649,8 +861,11 @@ GRANT SELECT ON TABLE public.psychologist_overtime_entries, public.incentive_mon
   TO authenticated;
 
 REVOKE ALL ON FUNCTION public.incentive_rates(), public.incentive_clinic_today(), public._incentive_month_lock(date),
+  public._incentive_lock_session_months(timestamptz, timestamptz),
   public.incentive_first_open_month(), public.incentive_records_append_only(), public.incentive_milestones_check_net(),
-  public.psychologist_overtime_guard_closed(), public.set_psychologist_overtime(uuid, date, numeric, text),
+  public.psychologist_overtime_guard_closed(), public.psychologist_incentive_session_guard(),
+  public.appointments_incentive_reschedule_guard(), public.appointments_staff_write_guard(),
+  public.set_psychologist_overtime(uuid, date, numeric, text),
   public.close_incentive_month(date) FROM PUBLIC, anon, authenticated;
 -- incentive_rates and incentive_first_open_month are read by the security_invoker views.
 GRANT EXECUTE ON FUNCTION public.incentive_rates(), public.incentive_first_open_month(),
@@ -686,7 +901,11 @@ BEGIN
   IF has_function_privilege('anon', 'public.close_incentive_month(date)', 'EXECUTE')
      OR has_function_privilege('anon', 'public.set_psychologist_overtime(uuid, date, numeric, text)', 'EXECUTE')
      OR has_function_privilege('authenticated', 'public.incentive_clinic_today()', 'EXECUTE')
-     OR has_function_privilege('authenticated', 'public._incentive_month_lock(date)', 'EXECUTE') THEN
+     OR has_function_privilege('authenticated', 'public._incentive_month_lock(date)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public._incentive_lock_session_months(timestamptz, timestamptz)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public.psychologist_incentive_session_guard()', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public.appointments_incentive_reschedule_guard()', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public.appointments_staff_write_guard()', 'EXECUTE') THEN
     RAISE EXCEPTION 'Incentive internals must not be executable by anon or authenticated.';
   END IF;
 END

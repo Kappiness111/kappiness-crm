@@ -3,7 +3,7 @@
 import { SLOT_STATUS, formatSlotTime } from "../../lib/scheduleCapacity";
 
 /* Compact overview: one row per practitioner, one column per numbered slot. Same data as the cards. */
-export default function MasterGrid({ days, matches, canManage, onBook, onOpen }) {
+export default function MasterGrid({ days, matches, canManage, onBook, onOpen, onOpenFollowUp }) {
   const columns = Math.max(10, ...days.map((d) => d.slots.length));
   const headers = Array.from({ length: columns }, (_, i) => `S${i + 1}`);
 
@@ -54,6 +54,24 @@ export default function MasterGrid({ days, matches, canManage, onBook, onOpen })
                           <span className="mg-name">{appt.client_name}</span>
                           <span className="mg-time">{formatSlotTime(slot.start, slot.end)}</span>
                           <span className="mg-status">{meta.label}</span>
+                        </button>
+                      </td>
+                    );
+                  }
+                  if (slot.kind === "hold") {
+                    const item = slot.followUp;
+                    return (
+                      <td key={label} className={`mg-cell ${dim}`}>
+                        <button
+                          type="button"
+                          className="mg-btn tone-hold"
+                          onClick={() => onOpenFollowUp && onOpenFollowUp(item.followUp)}
+                          disabled={!onOpenFollowUp}
+                          title={`${item.clientName}, ${formatSlotTime(slot.start, slot.end)}, follow-up to book`}
+                        >
+                          <span className="mg-name">{item.clientName}</span>
+                          <span className="mg-time">{formatSlotTime(slot.start, slot.end)}</span>
+                          <span className="mg-status">Follow-up</span>
                         </button>
                       </td>
                     );

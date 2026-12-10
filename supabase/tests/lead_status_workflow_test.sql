@@ -16,9 +16,9 @@
 --
 -- WHAT IS COVERED
 --   T0  catalog: constraint, default, triggers, function settings/grants, RLS + membership policies, backup table
---   T1  all 26 allowed transitions through update_lead_with_history (one status activity each; Confirmed -> client)
---   T1b all 26 allowed transitions as direct UPDATEs (the trigger is the single source of the matrix)
---   T2  all 30 forbidden transitions refused by the function AND by direct UPDATE; no row change, no history
+--   T1  all 28 allowed transitions through update_lead_with_history (one status activity each; Confirmed -> client)
+--   T1b all 28 allowed transitions as direct UPDATEs (the trigger is the single source of the matrix)
+--   T2  all 28 forbidden transitions refused by the function AND by direct UPDATE; no row change, no history
 --   T3  reason rules for Not Interested and Lost Lead; non-closed statuses never need a reason
 --   T4  Confirmed needs an ACTIVE psychologist; exactly one client is created
 --   T5  history: the right lead_activities rows on success, none on failure, existing history byte-for-byte unchanged
@@ -138,9 +138,9 @@ INSERT INTO _d21t_status VALUES
 CREATE TEMP TABLE _d21t_allowed (from_status text, to_status text, PRIMARY KEY (from_status, to_status)) ON COMMIT DROP;
 INSERT INTO _d21t_allowed VALUES
   ('New Lead', 'Contacted'), ('New Lead', 'Interested'), ('New Lead', 'Follow-up Required'),
-  ('New Lead', 'Awaiting Confirmation'), ('New Lead', 'Not Interested'), ('New Lead', 'Lost Lead'),
+  ('New Lead', 'Awaiting Confirmation'), ('New Lead', 'Confirmed'), ('New Lead', 'Not Interested'), ('New Lead', 'Lost Lead'),
   ('Contacted', 'Interested'), ('Contacted', 'Follow-up Required'), ('Contacted', 'Awaiting Confirmation'),
-  ('Contacted', 'Not Interested'), ('Contacted', 'Lost Lead'),
+  ('Contacted', 'Confirmed'), ('Contacted', 'Not Interested'), ('Contacted', 'Lost Lead'),
   ('Interested', 'Follow-up Required'), ('Interested', 'Awaiting Confirmation'), ('Interested', 'Confirmed'),
   ('Interested', 'Not Interested'), ('Interested', 'Lost Lead'),
   ('Follow-up Required', 'Contacted'), ('Follow-up Required', 'Interested'),
@@ -159,11 +159,11 @@ GRANT SELECT ON _d21t_status, _d21t_allowed, _d21t_forbidden TO authenticated;
 
 DO $$
 BEGIN
-  IF (SELECT count(*) FROM _d21t_allowed) <> 26 OR (SELECT count(*) FROM _d21t_forbidden) <> 30 THEN
-    RAISE EXCEPTION 'FAIL fixtures: expected 26 allowed and 30 forbidden transitions';
+  IF (SELECT count(*) FROM _d21t_allowed) <> 28 OR (SELECT count(*) FROM _d21t_forbidden) <> 28 THEN
+    RAISE EXCEPTION 'FAIL fixtures: expected 28 allowed and 28 forbidden transitions';
   END IF;
   IF (SELECT count(*) FROM _d21t_forbidden WHERE (from_status, to_status) IN (
-        ('New Lead', 'Confirmed'), ('Confirmed', 'Contacted'), ('Not Interested', 'Interested'),
+        ('Lost Lead', 'Confirmed'), ('Confirmed', 'Contacted'), ('Not Interested', 'Interested'),
         ('Lost Lead', 'New Lead'))) <> 4 THEN
     RAISE EXCEPTION 'FAIL fixtures: a required forbidden example is missing';
   END IF;
@@ -260,8 +260,8 @@ BEGIN
       failures := failures || format(E'\n  %s -> %s refused: %s', c.from_status, c.to_status, SQLERRM);
     END;
   END LOOP;
-  IF failures <> '' OR v_done <> 26 THEN RAISE EXCEPTION 'FAIL T1: allowed transitions (% done)%', v_done, failures; END IF;
-  RAISE NOTICE 'PASS T1: all 26 allowed transitions via update_lead_with_history (one status activity each; Confirmed created a client)';
+  IF failures <> '' OR v_done <> 28 THEN RAISE EXCEPTION 'FAIL T1: allowed transitions (% done)%', v_done, failures; END IF;
+  RAISE NOTICE 'PASS T1: all 28 allowed transitions via update_lead_with_history (one status activity each; Confirmed created a client)';
 END
 $$;
 
@@ -293,7 +293,7 @@ BEGIN
     END;
   END LOOP;
   IF failures <> '' THEN RAISE EXCEPTION 'FAIL T1b: allowed direct updates%', failures; END IF;
-  RAISE NOTICE 'PASS T1b: all 26 allowed transitions as direct UPDATEs';
+  RAISE NOTICE 'PASS T1b: all 28 allowed transitions as direct UPDATEs';
 END
 $$;
 
@@ -346,7 +346,7 @@ BEGIN
     END IF;
   END LOOP;
   IF failures <> '' THEN RAISE EXCEPTION 'FAIL T2: forbidden transitions%', failures; END IF;
-  RAISE NOTICE 'PASS T2: all 30 forbidden transitions refused (function and direct UPDATE), incl. New Lead->Confirmed, Confirmed->Contacted, Not Interested->Interested, Lost Lead->New Lead; no change, no history';
+  RAISE NOTICE 'PASS T2: all 28 forbidden transitions refused (function and direct UPDATE), incl. Lost Lead->Confirmed, Confirmed->Contacted, Not Interested->Interested, Lost Lead->New Lead; no change, no history';
 END
 $$;
 

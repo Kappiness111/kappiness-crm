@@ -15,18 +15,20 @@ import { createClient } from "../../utils/supabase/client";
 import { describeAppointmentError, isMissingBackend } from "./appointmentsApi";
 // Row checks for booking from a list (pure, unit-tested in tests/follow-up-history.test.mjs).
 export { isHeldFollowUp, needsBooking } from "./followUpHistory";
+import { CLOSED_FOLLOW_UP_STATUSES } from "./followUpStatuses";
+
+export { CLOSED_FOLLOW_UP_STATUSES } from "./followUpStatuses";
 
 export const FOLLOW_UP_TYPES = ["Type A", "Type B"];
 
 // What each type means, written out so the two never look alike.
 export const FOLLOW_UP_TYPE_META = {
   "Type A": { short: "Type A", label: "Next session", description: "The client's next therapy session", tone: "info" },
-  "Type B": { short: "Type B", label: "Contact client", description: "Reception contacts the client again", tone: "warning" },
+  "Type B": { short: "Type B", label: "Contact client", description: "Staff contact the client again", tone: "warning" },
 };
 
 // Stored statuses (follow_ups.status).
 export const FOLLOW_UP_STATUSES = ["Upcoming", "Tentative", "Pending Confirmation", "Contact Needed", "Completed", "No Follow-up Required"];
-export const CLOSED_FOLLOW_UP_STATUSES = ["Completed", "No Follow-up Required"];
 // Due states that are shown as a status (they come from due_state in the view, never from the stored status).
 export const DUE_STATUSES = ["Due Today", "Overdue"];
 // Statuses offered in the filter dropdown, in the order they read best. "Tentative" is a slot hold made only by
@@ -106,13 +108,6 @@ export function sortFollowUps(rows) {
   });
 }
 
-// Reception must contact the client: Type B, Contact Needed, or due/overdue with no answer yet.
-export function needsContact(row) {
-  if (!row || isClosedFollowUp(row)) return false;
-  if (row.follow_up_type === "Type B" || row.status === "Contact Needed") return true;
-  return DUE_STATUSES.includes(row.due_state) && ["Reminder Pending", "No Response"].includes(row.communication_status);
-}
-
 /* ----- errors ----- */
 
 const RULE_ERRORS = new Set(["P0001", "42501", "22023", "23505", "23P01"]);
@@ -189,36 +184,69 @@ export async function listFollowUps(filters = {}) {
   return data || [];
 }
 
-/* Follow-ups to show on a calendar: assigned follow-ups that have a proposed date and time but are NOT a booked
-   appointment yet (Tentative, Pending Confirmation, or confirmed with a proposed time and no appointment).
-   A follow-up with appointment_id set is already on the calendar as that appointment, so it is left out here
-   (no duplicates). filters: { psychologistId?, from: Date, to: Date } ([from, to), local days).
-   Resolves to entries { id, clientId, clientName, psychologistId, start, end, status, statusLabel, followUp }. */
+/* Follow-ups to show on a calendar: OPEN next-session follow-ups (Type A; closed ones are left out) that are NOT a
+   booked appointment yet. A follow-up with appointment_id set is already on the calendar as that appointment, so it
+   is left out here (shown once only, as the appointment).
+     held time (Tentative, Pending Confirmation, or confirmed with a proposed time): found by the HELD TIME
+       (proposed_starts_at within [from, to)), never by due date, and shown at that time.
+     no time yet: found by the follow-up's date (due_on) and shown on that day as an all-day entry,
+       "Follow-up - time to be set".
+   Row-level security applies: a psychologist reads only their own follow-ups; staff read all.
+   filters: { psychologistId?, from: Date, to: Date } ([from, to), local days).
+   Resolves to entries { id, clientId, clientName, psychologistId, start, end, allDay, status, statusLabel, followUp }. */
+export const TIME_TO_BE_SET_LABEL = "Follow-up - time to be set";
+
 export async function listFollowUpCalendarEntries({ psychologistId = null, from, to }) {
   const pad = (n) => String(n).padStart(2, "0");
   const day = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
   const last = new Date(to.getFullYear(), to.getMonth(), to.getDate() - 1);
-  const rows = await listFollowUps({ psychologistId, openOnly: true, type: "Type A", dateFrom: day(from), dateTo: day(last) });
-  return rows
-    .filter((row) => row.proposed_starts_at && !row.appointment_id)
+  const supabase = createClient();
+  const base = () => {
+    let query = supabase
+      .from(VIEW)
+      .select("*")
+      .eq("follow_up_type", "Type A")
+      .is("appointment_id", null)
+      .not("status", "in", '("Completed","No Follow-up Required")');
+    if (psychologistId) query = query.eq("psychologist_id", psychologistId);
+    return query;
+  };
+  const [held, dated] = await Promise.all([
+    base().gte("proposed_starts_at", from.toISOString()).lt("proposed_starts_at", to.toISOString()).limit(2000),
+    base().is("proposed_starts_at", null).gte("due_date", day(from)).lte("due_date", day(last)).limit(2000),
+  ]);
+  if (held.error) throw held.error;
+  if (dated.error) throw dated.error;
+
+  const entry = (row, start, end, allDay) => {
+    const status = displayStatus(row);
+    return {
+      id: row.id,
+      clientId: row.client_id,
+      clientName: row.client_name || "Client",
+      psychologistId: row.psychologist_id,
+      start,
+      end,
+      allDay,
+      status,
+      statusLabel: allDay ? TIME_TO_BE_SET_LABEL : status === "Confirmed" ? "Confirmed (not booked yet)" : status,
+      followUp: row,
+    };
+  };
+  const timed = (held.data || []).map((row) => {
+    const start = new Date(row.proposed_starts_at);
+    const end = row.proposed_ends_at ? new Date(row.proposed_ends_at) : new Date(start.getTime() + 50 * 60000);
+    return entry(row, start, end, false);
+  });
+  const allDay = (dated.data || [])
+    .filter((row) => row.due_date)
     .map((row) => {
-      const start = new Date(row.proposed_starts_at);
-      const end = row.proposed_ends_at ? new Date(row.proposed_ends_at) : new Date(start.getTime() + 50 * 60000);
-      const status = displayStatus(row);
-      return {
-        id: row.id,
-        clientId: row.client_id,
-        clientName: row.client_name || "Client",
-        psychologistId: row.psychologist_id,
-        start,
-        end,
-        status,
-        statusLabel: status === "Confirmed" ? "Confirmed (not booked yet)" : status,
-        followUp: row,
-      };
-    })
-    .filter((entry) => !Number.isNaN(entry.start.getTime()) && entry.start >= from && entry.start < to)
-    .sort((a, b) => a.start - b.start);
+      const [y, m, d] = String(row.due_date).slice(0, 10).split("-").map(Number);
+      return entry(row, new Date(y, m - 1, d), new Date(y, m - 1, d + 1), true);
+    });
+  return [...allDay, ...timed]
+    .filter((item) => !Number.isNaN(item.start.getTime()) && item.start >= from && item.start < to)
+    .sort((a, b) => a.start - b.start || Number(b.allDay) - Number(a.allDay));
 }
 
 export async function getFollowUp(id) {
@@ -251,22 +279,6 @@ export async function getSessionSummary(sessionId) {
     .maybeSingle();
   if (error) throw error;
   return data;
-}
-
-// Phone numbers for a quick WhatsApp / call link. Returns { [clientId]: phone }.
-export async function listClientPhones(clientIds) {
-  const ids = [...new Set(clientIds.filter(Boolean))];
-  if (!ids.length) return {};
-  const supabase = createClient();
-  const phones = {};
-  for (let i = 0; i < ids.length; i += 150) {
-    const { data, error } = await supabase.from("clients").select("id, phone").in("id", ids.slice(i, i + 150));
-    if (error) throw error;
-    (data || []).forEach((row) => {
-      if (row.phone) phones[row.id] = row.phone;
-    });
-  }
-  return phones;
 }
 
 /* Staff names known from follow-up activity. crm_staff_members has no names and each user may read only their

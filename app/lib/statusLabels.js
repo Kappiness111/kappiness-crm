@@ -9,7 +9,7 @@ export const APPOINTMENT_STATUS_LABEL = {
   Scheduled: "Awaiting confirmation",
   Confirmed: "Confirmed",
   Completed: "Completed",
-  Missed: "Missed",
+  Missed: "Did not attend",
   Cancelled: "Cancelled",
   Rescheduled: "Rescheduled",
 };
@@ -17,7 +17,7 @@ export const APPOINTMENT_STATUS_LABEL = {
 export const SESSION_STATUS_LABEL = {
   Scheduled: "Upcoming",
   Completed: "Completed",
-  Missed: "Missed",
+  Missed: "Did not attend",
   Cancelled: "Cancelled",
 };
 

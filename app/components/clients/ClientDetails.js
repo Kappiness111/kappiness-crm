@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Icon from "../Icon";
 import AppointmentTable, { StatusPill } from "../AppointmentTable";
+import { SessionKindTag } from "../ui/StatusBadges";
 import useAppointmentWorkflow from "../scheduling/useAppointmentWorkflow";
 import { ACTIVE_APPOINTMENT_STATUSES, describeAppointmentError, listAppointmentHistory, listAppointments } from "../../lib/appointmentsApi";
 import {
@@ -20,10 +21,11 @@ import ClientFollowUpHistory from "./ClientFollowUpHistory";
 import useClientSessionStats from "./useClientSessionStats";
 import { recommendationCountLabel } from "../../lib/sessionCounts";
 import { HISTORY_STATES, historyAnchorId, recommendationBookingAction } from "../../lib/followUpHistory";
+import CaseSheets from "./CaseSheets";
 import CommunicationPanel from "../communication/CommunicationPanel";
 import { formatDate, formatDateTime, formatTime } from "../../lib/leads";
 import { appointmentStatusLabel, sessionStatusLabel } from "../../lib/statusLabels";
-import { listRecommendations, listSessionNotes, listSessions, recommendationState } from "../../lib/sessionsApi";
+import { isFollowUpSession, listRecommendations, listSessionNotes, listSessions, recommendationState } from "../../lib/sessionsApi";
 
 /* Client profile: personal and contact details, assigned psychologist, service, appointments (upcoming and
    history, with every status change), sessions, follow-up recommendations and the original lead history.
@@ -148,8 +150,7 @@ export default function ClientDetails({ clientId, viewer, psychologists = [], on
   const past = appointments
     .filter((item) => !upcoming.includes(item))
     .sort((a, b) => new Date(b.starts_at) - new Date(a.starts_at));
-  const canBook =
-    client.is_active && (viewer.isStaff || (viewer.ownPsychologist && String(client.primary_psychologist_id) === String(viewer.ownPsychologist.id)));
+  const canBook = client.is_active && viewer.isStaff; // booking is the front desk's job
   const historyFor = (id) => history.filter((row) => row.appointment_id === id);
 
   // Use the history's report only if it was made for this client and this reload; anything older counts as still
@@ -458,7 +459,10 @@ export default function ClientDetails({ clientId, viewer, psychologists = [], on
                       <td>
                         {formatDate(item.starts_at)}, {formatTime(item.starts_at)}
                       </td>
-                      <td>{item.session_type}</td>
+                      <td>
+                        <SessionKindTag followUp={isFollowUpSession(item)} />{" "}
+                        <small className="muted">{item.session_type}</small>
+                      </td>
                       <td>{names[item.psychologist_id] || "—"}</td>
                       <td>
                         <StatusPill status={item.status} label={sessionStatusLabel(item.status)} />
@@ -556,6 +560,7 @@ export default function ClientDetails({ clientId, viewer, psychologists = [], on
         onChanged={refresh}
         onRequirementsChange={setRecRequirements}
       />
+      <CaseSheets clientId={client.id} viewer={viewer} notify={notify} />
 
       {viewer.isStaff && (
         <section className="section">
@@ -744,7 +749,7 @@ function AppointmentActionsInline({ item, workflow }) {
       )}
       {actions.includes("missed") && (
         <button type="button" className="appt-btn" disabled={workflow.busyId === item.id} onClick={() => workflow.runAction(item, "missed")}>
-          Mark as missed
+          Mark as did not attend
         </button>
       )}
     </div>

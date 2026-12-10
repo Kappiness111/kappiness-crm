@@ -4,7 +4,8 @@ import { Fragment, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Icon from "../Icon";
 import { StatusPill } from "../AppointmentTable";
-import { Badge, DeliveryBadge, ResponseBadge } from "../ui/StatusBadges";
+import DayHeading from "../ui/DayHeading";
+import { Badge, DeliveryBadge, ResponseBadge, SessionKindTag } from "../ui/StatusBadges";
 import SessionChecklist from "./SessionChecklist";
 import SessionDetailsPanel from "./SessionDetailsPanel";
 import styles from "./checklist.module.css";
@@ -23,17 +24,12 @@ import { listReminders } from "../../lib/remindersApi";
 import { listSessions } from "../../lib/sessionsApi";
 import { listAppointmentSessionNumbers, listSessionFollowUpFlags } from "../../lib/sessionFollowUpApi";
 import { appointmentStatusLabel } from "../../lib/statusLabels";
+import { dateKey, dayHeadingLabel } from "../../lib/calendar";
+import { matchesKind, sessionRangeWindow } from "../sessions/SessionsToolbar";
 
 // Cancelled and rescheduled appointments have no checklist (the database refuses them).
 const SHOWN_STATUSES = ["Scheduled", "Confirmed", "Completed", "Missed"];
 const NO_PROGRESS_STATUSES = ["Cancelled", "Rescheduled", "Missed"];
-
-function dayRange(day) {
-  const from = new Date(`${day}T00:00`);
-  const to = new Date(from);
-  to.setDate(to.getDate() + 1);
-  return { from, to };
-}
 
 // "Wednesday, 25 November 2026" for a YYYY-MM-DD day, read in local time.
 function formatLongDay(day) {
@@ -79,8 +75,16 @@ export default function DailyChecklist({
   view = "daily",
   sessionManagement = false,
   onOpenFollowUps = null,
+  // Controlled by SessionsToolbar on the Sessions pages: day "YYYY-MM-DD", range daily | upcoming | 30 | 90,
+  // kind all | new | follow-up. Without them the list keeps its own day (and heading) as before.
+  day: controlledDay = null,
+  range: controlledRange = null,
+  kind = "all",
+  onDayChange = null,
 }) {
-  const [day, setDay] = useState(todayInputValue());
+  const [ownDay, setDay] = useState(todayInputValue());
+  const day = controlledDay || ownDay;
+  const range = controlledRange || (view === "upcoming" ? "upcoming" : "daily");
   const [psychologistFilter, setPsychologistFilter] = useState("");
   const [reload, setReload] = useState(0);
   const [data, setData] = useState({
@@ -97,6 +101,12 @@ export default function DailyChecklist({
     followUpFlagsError: "",
     sessionNumbers: {},
   });
+  // Daily Sessions follows today until the user picks another day with the day heading.
+  const [followToday, setFollowToday] = useState(true);
+  function pickDay(next) {
+    setDay(next);
+    setFollowToday(next === todayInputValue());
+  }
   const [openId, setOpenId] = useState(null);
   const [expandedId, setExpandedId] = useState(null);
   const progressAnchorRef = useRef(null);
@@ -105,14 +115,14 @@ export default function DailyChecklist({
   const isStaff = Boolean(viewer && viewer.isStaff);
   const ownId = viewer && viewer.ownPsychologist ? String(viewer.ownPsychologist.id) : null;
   const scope = psychologistId || psychologistFilter || null;
-  const base = `${view}|${sessionManagement}|${day}|${scope || ""}`; // a new view, day or psychologist shows "Loading".
+  const base = `${view}|${range}|${sessionManagement}|${day}|${scope || ""}`; // a new view, day or psychologist shows "Loading".
   const key = `${base}|${reload}`;
   const refresh = () => setReload((current) => current + 1);
 
   // Daily Sessions always shows the current day: follow the system date when it changes
   // (midnight, or the tab coming back after sleep). Saved checklist progress lives in the database, so it is untouched.
   useEffect(() => {
-    if (!sessionManagement) return undefined;
+    if (!sessionManagement || !followToday || controlledDay) return undefined;
     const syncToday = () => setDay((current) => (current === todayInputValue() ? current : todayInputValue()));
     syncToday();
     const timer = window.setInterval(syncToday, 30000);
@@ -126,18 +136,16 @@ export default function DailyChecklist({
       document.removeEventListener("visibilitychange", onVisible);
       window.removeEventListener("focus", syncToday);
     };
-  }, [sessionManagement]);
+  }, [sessionManagement, followToday, controlledDay]);
 
   useEffect(() => {
     let cancelled = false;
     async function load() {
       try {
-        const { from: dayFrom, to: dayTo } = dayRange(day);
-        const from = view === "upcoming" ? new Date() : dayFrom;
-        const to = view === "upcoming" ? null : dayTo;
+        const { from, to } = sessionRangeWindow(range, day);
         const statuses = sessionManagement
           ? APPOINTMENT_STATUSES
-          : view === "upcoming"
+          : range === "upcoming"
             ? ["Scheduled", "Confirmed"]
             : SHOWN_STATUSES;
         const appointments = (await listAppointments({ from, to, psychologistId: scope, statuses })).sort(
@@ -148,7 +156,7 @@ export default function DailyChecklist({
           listSessions({ from, to, psychologistId: scope }),
           listChecklists(ids),
           isStaff ? listReminders(ids) : Promise.resolve({ rows: [] }),
-          view === "daily" && ids.length
+          range !== "upcoming" && ids.length
             ? listFollowUps({ psychologistId: scope, type: "Type A", status: "No Follow-up Required" })
             : Promise.resolve([]),
           listAppointmentSessionNumbers(ids),
@@ -204,7 +212,7 @@ export default function DailyChecklist({
     return () => {
       cancelled = true;
     };
-  }, [day, scope, isStaff, key, base, view, sessionManagement]);
+  }, [day, scope, isStaff, key, base, range, sessionManagement]);
 
   useEffect(() => {
     setExpandedId(null);
@@ -260,8 +268,16 @@ export default function DailyChecklist({
   const loading = data.base !== base;
 
   function kindOf(item) {
-    return sessionKind(item, data.sessions[item.id] || null);
+    return sessionKind(data.sessions[item.id] || null);
   }
+  const shown = data.appointments.filter((item) => matchesKind(kind, kindOf(item).followUp));
+  // A day heading above the first appointment of each day (ranges other than Daily).
+  const headingFor = (item, index) => {
+    if (range === "daily") return null;
+    const itemDay = dateKey(new Date(item.starts_at));
+    if (index > 0 && dateKey(new Date(shown[index - 1].starts_at)) === itemDay) return null;
+    return itemDay;
+  };
 
   function noFollowUpNeeded(item) {
     const session = data.sessions[item.id];
@@ -317,19 +333,7 @@ export default function DailyChecklist({
   return (
     <section className="panel" aria-label={sessionManagement ? "Daily Sessions" : view === "upcoming" ? "Upcoming sessions" : "Daily sessions"}>
       <div className="toolbar">
-        {view === "daily" && sessionManagement && (
-          <h2 className={styles.currentDay} aria-live="polite">
-            <Icon name="calendar" />
-            <time dateTime={day}>{formatLongDay(day)}</time>
-          </h2>
-        )}
-        {view === "daily" && !sessionManagement && (
-          <label htmlFor="checklist-day" className={styles.datePicker}>
-            <Icon name="calendar" />
-            <span className="sr-only">Select session date</span>
-            <input id="checklist-day" type="date" value={day} onChange={(event) => setDay(event.target.value || todayInputValue())} />
-          </label>
-        )}
+        {!controlledDay && range === "daily" && <DayHeading day={day} onChange={pickDay} />}
         {!psychologistId && psychologistOptions.length > 0 && (
           <select value={psychologistFilter} onChange={(event) => setPsychologistFilter(event.target.value)} aria-label="Filter by psychologist">
             <option value="">All psychologists</option>
@@ -343,7 +347,7 @@ export default function DailyChecklist({
         <span className="spacer" />
         {!loading && data.status === "ready" && (
           <span className="count">
-            {data.appointments.length} appointment{data.appointments.length === 1 ? "" : "s"}
+            {shown.length} appointment{shown.length === 1 ? "" : "s"}
           </span>
         )}
       </div>
@@ -370,21 +374,25 @@ export default function DailyChecklist({
           {data.followUpFlagsError}
         </p>
       )}
-      {!loading && data.status === "ready" && data.appointments.length === 0 && (
+      {!loading && data.status === "ready" && shown.length === 0 && (
         <div className="state">
           <Icon name="checkCircle" />
-          <strong>{view === "upcoming" ? "No upcoming sessions" : `No appointments on ${formatDate(day)}`}</strong>
+          <strong>{range === "upcoming" ? "No upcoming sessions" : range !== "daily" ? "No sessions in this period" : `No appointments on ${formatDate(day)}`}</strong>
           <span>
-            {view === "upcoming"
+            {kind !== "all"
+              ? `There are no ${kind === "new" ? "new" : "follow-up"} sessions here. Choose "All" to see every session.`
+              : range === "upcoming"
               ? "There are no scheduled appointments ahead."
+              : range !== "daily"
+              ? "Try another range."
               : sessionManagement
-                ? `There are no appointments scheduled for today${psychologistId || !psychologistFilter ? "" : " for this psychologist"}.`
+                ? `There are no appointments on ${dayHeadingLabel(day)}${psychologistId || !psychologistFilter ? "" : " for this psychologist"}.`
                 : `Choose another date${psychologistId ? "" : " or psychologist"}.`}
           </span>
         </div>
       )}
 
-      {!loading && sessionManagement && data.status === "ready" && data.appointments.length > 0 && (
+      {!loading && sessionManagement && data.status === "ready" && shown.length > 0 && (
         <div className="table-wrap">
           <table className="table">
             <thead>
@@ -399,8 +407,9 @@ export default function DailyChecklist({
               </tr>
             </thead>
             <tbody>
-              {data.appointments.map((item) => {
+              {shown.map((item, index) => {
                 const kind = kindOf(item);
+                const headingDay = headingFor(item, index);
                 const checklist = data.checklists[item.id] || null;
                 const entries = checklist ? data.activity[checklist.id] || [] : [];
                 const canTick = isStaff || (ownId && ownId === String(item.psychologist_id));
@@ -409,6 +418,13 @@ export default function DailyChecklist({
                 const progressAvailable = !NO_PROGRESS_STATUSES.includes(item.status);
                 return (
                   <Fragment key={item.id}>
+                    {headingDay && (
+                      <tr>
+                        <th scope="colgroup" colSpan={7}>
+                          <DayHeading day={headingDay} onChange={(next) => onDayChange && onDayChange(next)} showNav={false} as="span" />
+                        </th>
+                      </tr>
+                    )}
                     <tr>
                       <td>
                         {onOpenClient ? (
@@ -419,7 +435,9 @@ export default function DailyChecklist({
                           item.client_name
                         )}
                       </td>
-                      <td>{kind.label}</td>
+                      <td>
+                        <SessionKindTag followUp={kind.followUp} />
+                      </td>
                       <td>{psychologistNames[item.psychologist_id] || "—"}</td>
                       <td>{formatTime(item.starts_at)}–{formatTime(item.ends_at)}</td>
                       <td>{sessionNumber || "—"}</td>
@@ -462,10 +480,11 @@ export default function DailyChecklist({
         </div>
       )}
 
-      {!loading && !sessionManagement && data.status === "ready" && data.appointments.length > 0 && (
+      {!loading && !sessionManagement && data.status === "ready" && shown.length > 0 && (
         <ul className={styles.dayList}>
-          {data.appointments.map((item) => {
+          {shown.map((item, index) => {
                 const kind = kindOf(item);
+                const headingDay = headingFor(item, index);
                 const session = data.sessions[item.id] || null;
                 const followUpDecision = session ? data.followUpFlags[session.id] : undefined;
                 const followUpFlag = followUpDecision ? followUpDecision.required : undefined;
@@ -476,7 +495,13 @@ export default function DailyChecklist({
                 const expanded = expandedId === item.id;
                 const sessionNumber = data.sessionNumbers[item.id];
                 return (
-                  <li key={item.id} className={styles.dayRow}>
+                  <Fragment key={item.id}>
+                  {headingDay && (
+                    <li className={styles.dayRow}>
+                      <DayHeading day={headingDay} onChange={(next) => onDayChange && onDayChange(next)} showNav={false} as="span" />
+                    </li>
+                  )}
+                  <li className={styles.dayRow}>
                     <div className={styles.dayHead}>
                       <strong>
                         {formatTime(item.starts_at)}–{formatTime(item.ends_at)}
@@ -488,7 +513,7 @@ export default function DailyChecklist({
                       ) : (
                         <span>{item.client_name}</span>
                       )}
-                      <Badge tone={kind.followUp ? "info" : "neutral"}>{kind.label}</Badge>
+                      <SessionKindTag followUp={kind.followUp} />
                       {sessionNumber ? <span className="muted">Session {sessionNumber}</span> : null}
                       <StatusPill status={item.status} label={item.status === "Scheduled" ? "Yet to confirm" : appointmentStatusLabel(item.status)} />
                       <span className={styles.therapist}>
@@ -497,7 +522,7 @@ export default function DailyChecklist({
                       <span className={styles.reminderStatus}>
                         <span className="muted">Reminder:</span>
                         {!isStaff ? (
-                          <span className="muted">Tracked by reception</span>
+                          <span className="muted">Tracked by staff</span>
                         ) : reminders[1] || reminders[2] ? (
                           [1, 2].map((number) =>
                             reminders[number] ? (
@@ -517,8 +542,8 @@ export default function DailyChecklist({
                           {followUpFlag === true
                             ? `Follow-up required${followUpDecision.date ? ` · ${formatDate(followUpDecision.date)}` : ""}`
                             : followUpFlag === false
-                              ? "No follow-up required"
-                              : "Follow-up decision pending"}
+                              ? `No follow-up required${followUpDecision.reason ? ` · ${followUpDecision.reason}` : ""}`
+                              : "Follow-up decision not recorded yet"}
                         </Badge>
                       )}
                       <span className={styles.grow} />
@@ -568,6 +593,7 @@ export default function DailyChecklist({
                       </div>
                     )}
                   </li>
+                  </Fragment>
                 );
           })}
         </ul>

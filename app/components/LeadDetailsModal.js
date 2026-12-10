@@ -321,16 +321,12 @@ function InfoItem({ label, children, wide = false }) {
   );
 }
 
-const NOT_YET_CONFIRMABLE = ["New Lead", "Contacted"];
-
 // Status menu: the active statuses the lead may move to, with the closed statuses (REASON_REQUIRED_STATUSES:
 // Not Interested, Lost Lead) kept apart as the ways to close the lead. Both open the reason prompt when chosen.
 function StatusOptions({ current }) {
   const options = statusOptions(current);
   const open = options.filter((status) => !isReasonRequired(status));
-  // Confirmed goes first. If this lead cannot be confirmed yet (New Lead, Contacted), it is listed but disabled with the
-  // next step, so staff are not left hunting for it. The workflow rule itself lives in the database.
-  const blockedConfirm = !open.includes(CONFIRMED_STATUS) && NOT_YET_CONFIRMABLE.includes(current);
+  // Confirmed goes first, so staff can confirm and book straight away. The workflow rule itself lives in the database.
   const active = [...open.filter((status) => status === CONFIRMED_STATUS), ...open.filter((status) => status !== CONFIRMED_STATUS)];
   const closing = options.filter((status) => isReasonRequired(status));
   const closeLabel = (status) => {
@@ -339,11 +335,6 @@ function StatusOptions({ current }) {
   };
   return (
     <>
-      {blockedConfirm ? (
-        <option value={CONFIRMED_STATUS} disabled>
-          {CONFIRMED_STATUS} (move to Interested first)
-        </option>
-      ) : null}
       {active.map((status) => (
         <option key={status} value={status}>
           {status}
@@ -404,7 +395,8 @@ export default function LeadDetailsModal({
 }) {
   const [tab, setTab] = useState(initialTab);
   // Booking inside the drawer: "convert" (choose Confirmed: confirm + book in one step) or "book" (another session).
-  const [bookingInline, setBookingInline] = useState(null);
+  const [bookingInline, setBookingInline] = useState(null); // "convert" | "book" | "reschedule" | null
+  const [rescheduling, setRescheduling] = useState(null); // the appointment being changed in the drawer
   const [convertClients, setConvertClients] = useState({ linkedClient: null, phoneMatches: [] }); // Day 24 matches
   const [bookingLoading, setBookingLoading] = useState(false);
   const inlineBooking = Boolean(booking && onBookingSubmit && canScheduleAppointments);
@@ -570,7 +562,8 @@ export default function LeadDetailsModal({
     onClose();
   }
 
-  async function openInlineBooking(mode) {
+  async function openInlineBooking(mode, appointment = null) {
+    setRescheduling(mode === "reschedule" ? appointment : null);
     setLostPrompt(null);
     setStatusError("");
     if (mode === "convert") {
@@ -841,6 +834,17 @@ export default function LeadDetailsModal({
     { id: "edit", label: "Edit" },
   ];
 
+  // The client this enquiry belongs to (created by it, or linked to it), opened from the toolbar.
+  const profileClient = ownClient || linkedClient || null;
+  const canBookFromToolbar = lead.status === "Confirmed" && hasClientProfile && canScheduleAppointments && !bookingInline;
+  // The next appointment still to happen. While there is one, the toolbar offers to change it instead of booking another
+  // (more bookings can still be made from the client profile).
+  const upcomingAppointment = canScheduleAppointments
+    ? appointments
+        .filter((item) => appointmentActionsFor(item).includes("reschedule"))
+        .sort((a, b) => new Date(a.starts_at) - new Date(b.starts_at))[0] || null
+    : null;
+
   return (
     <ModalShell variant="drawer" className="lead-drawer" labelledBy="lead-details-title" onRequestClose={requestClose}>
       <div className="drawer-toolbar">
@@ -849,6 +853,31 @@ export default function LeadDetailsModal({
         </button>
 
         <div className="drawer-toolbar-actions">
+          {upcomingAppointment && !bookingInline ? (
+            <button
+              type="button"
+              className="mini-button primary"
+              onClick={() =>
+                inlineBooking ? void openInlineBooking("reschedule", upcomingAppointment) : void runAppointmentAction(upcomingAppointment, "reschedule")
+              }
+              title={`Change the ${formatDateTime(upcomingAppointment.starts_at)} appointment`}
+            >
+              <Icon name="edit" /> <span className="btn-label">Edit appointment</span>
+            </button>
+          ) : canBookFromToolbar ? (
+            <button
+              type="button"
+              className="mini-button primary"
+              onClick={() => (inlineBooking && leadClient ? void openInlineBooking("book") : onRequestBooking(lead))}
+            >
+              <Icon name="calendar" /> <span className="btn-label">Book appointment</span>
+            </button>
+          ) : null}
+          {profileClient && onOpenClient && (
+            <button type="button" className="mini-button" onClick={() => onOpenClient(profileClient.id)}>
+              <Icon name="user" /> <span className="btn-label">Client profile</span>
+            </button>
+          )}
           {tab !== "edit" && (
             <button type="button" className="mini-button" onClick={openEdit}>
               <Icon name="edit" /> <span className="btn-label">Edit</span>
@@ -913,7 +942,37 @@ export default function LeadDetailsModal({
 
       {tab === "overview" && (
         <div className="modal-body" role="tabpanel" id="panel-overview" aria-labelledby="tab-overview">
-          <div className="drawer-columns">
+          {bookingInline && booking ? (
+            <div id="lead-booking" className="lead-booking">
+              <BookingForm
+                inline
+                mode={bookingInline}
+                lead={bookingInline === "convert" ? lead : null}
+                linkedClient={bookingInline === "convert" ? convertClients.linkedClient : null}
+                phoneMatches={bookingInline === "convert" ? convertClients.phoneMatches : []}
+                lockedClient={bookingInline === "book" ? leadClient : null}
+                appointment={bookingInline === "reschedule" ? rescheduling : null}
+                psychologists={booking.psychologists}
+                services={booking.services}
+                availability={booking.availability}
+                blocks={booking.blocks}
+                appointments={booking.appointments}
+                now={now}
+                onClose={() => setBookingInline(null)}
+                onSubmit={(values) =>
+                  onBookingSubmit(
+                    values,
+                    bookingInline === "convert"
+                      ? { mode: "convert", lead, ...convertClients }
+                      : bookingInline === "reschedule"
+                        ? { mode: "reschedule", appointment: rescheduling }
+                        : { mode: "book", client: leadClient }
+                  )
+                }
+              />
+            </div>
+          ) : null}
+          <div className="drawer-columns" hidden={Boolean(bookingInline && booking)}>
             <div className="drawer-col">
               <section className="info-section">
                 <h4>Status</h4>
@@ -988,28 +1047,6 @@ export default function LeadDetailsModal({
                   <p className="subtle-text" role="status">
                     Checking for an existing client with this phone number…
                   </p>
-                ) : null}
-                {bookingInline && booking ? (
-                  <div id="lead-booking" className="lead-booking">
-                    <BookingForm
-                      inline
-                      mode={bookingInline}
-                      lead={bookingInline === "convert" ? lead : null}
-                      linkedClient={bookingInline === "convert" ? convertClients.linkedClient : null}
-                      phoneMatches={bookingInline === "convert" ? convertClients.phoneMatches : []}
-                      lockedClient={bookingInline === "book" ? leadClient : null}
-                      psychologists={booking.psychologists}
-                      services={booking.services}
-                      availability={booking.availability}
-                      blocks={booking.blocks}
-                      appointments={booking.appointments}
-                      now={now}
-                      onClose={() => setBookingInline(null)}
-                      onSubmit={(values) =>
-                        onBookingSubmit(values, bookingInline === "convert" ? { mode: "convert", lead, ...convertClients } : { mode: "book", client: leadClient })
-                      }
-                    />
-                  </div>
                 ) : null}
 
                 {isReasonRequired(lead.status) && !lostPrompt && (
@@ -1095,6 +1132,8 @@ export default function LeadDetailsModal({
                 )}
               </section>
 
+              {/* A confirmed lead has its appointment booked, so no follow-up call is needed. */}
+              {lead.status !== CONFIRMED_STATUS && (
               <section className="info-section">
                 <h4>Next follow up</h4>
                 <div className={`followup-banner ${followUpState === "overdue" ? "overdue" : ""}`}>
@@ -1128,6 +1167,7 @@ export default function LeadDetailsModal({
                   )}
                 </div>
               </section>
+              )}
 
               <ExistingClientCard
                 lead={lead}
@@ -1212,15 +1252,6 @@ export default function LeadDetailsModal({
                   </p>
                 )}
 
-                {lead.status === "Confirmed" && hasClientProfile && canScheduleAppointments && !bookingInline && (
-                  <button
-                    type="button"
-                    className="mini-button primary"
-                    onClick={() => (inlineBooking && leadClient ? void openInlineBooking("book") : onRequestBooking(lead))}
-                  >
-                    <Icon name="calendar" /> Book appointment
-                  </button>
-                )}
               </section>
             </div>
 
@@ -1638,8 +1669,12 @@ function ExistingClientCard({
 }) {
   const otherLeads = (matches.leads || []).filter((item) => item.id !== lead.id);
   const matchClients = (matches.clients || []).filter((item) => !linkedClient || item.id !== linkedClient.id);
-  if (!ownClient && !linkedClient && matchClients.length === 0 && otherLeads.length === 0) return null;
   const confirmed = lead.status === CONFIRMED_STATUS;
+  // The client profile itself opens from the drawer toolbar. This section only shows what still needs a decision:
+  // an unconfirmed link that can be removed, or other clients / enquiries with the same phone number.
+  const showLinked = !ownClient && linkedClient && !confirmed;
+  const showMatches = !ownClient && !linkedClient && matchClients.length > 0;
+  if (!showLinked && !showMatches && otherLeads.length === 0) return null;
 
   const clientLine = (client) => (
     <>
@@ -1656,20 +1691,7 @@ function ExistingClientCard({
   return (
     <section className="info-section">
       <h4>Client profile</h4>
-      {ownClient && (
-        <div className="match-card">
-          <span>This enquiry created the client profile {clientLine(ownClient)}</span>
-          {onOpenClient && (
-            <div className="followup-actions">
-              <button type="button" className="mini-button" onClick={() => onOpenClient(ownClient.id)}>
-                Open client profile
-              </button>
-            </div>
-          )}
-        </div>
-      )}
-
-      {!ownClient && linkedClient && (
+      {!ownClient && linkedClient && !confirmed && (
         <div className="match-card">
           <span>Linked to existing client {clientLine(linkedClient)}</span>
           <div className="followup-actions">

@@ -129,7 +129,7 @@ export default function AppointmentSlotDialog({ appointment, slotLabel, psycholo
               )}
               {actions.includes("missed") && (
                 <button type="button" className="btn btn-sm" onClick={() => run("missed")}>
-                  Mark as missed
+                  Mark as did not attend
                 </button>
               )}
               {actions.includes("reschedule") && (

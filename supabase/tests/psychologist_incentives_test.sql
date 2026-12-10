@@ -170,6 +170,8 @@ CREATE FUNCTION pg_temp.ist(p text) RETURNS timestamptz LANGUAGE sql IMMUTABLE A
 CREATE FUNCTION pg_temp.set_status(p_psych uuid, p_client uuid, p_start timestamptz, p_status text)
 RETURNS void
 LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
 AS $$
 DECLARE
   v_appt uuid;
@@ -365,6 +367,13 @@ BEGIN
 END
 $$;
 
+-- A future, open slot for the booking authorization checks below.
+INSERT INTO public.psychologist_availability (psychologist_id, day_of_week, start_time, end_time, is_active)
+SELECT pg_temp.pid('01'), day_of_week, '09:00', '17:00', true
+FROM generate_series(1, 7) AS day_of_week
+ON CONFLICT (psychologist_id, day_of_week)
+DO UPDATE SET start_time = EXCLUDED.start_time, end_time = EXCLUDED.end_time, is_active = true;
+
 /* ---------------------------------------------------------------------------------------------
    I5. Visibility and write access
    --------------------------------------------------------------------------------------------- */
@@ -409,6 +418,39 @@ SELECT pg_temp.as_user(pg_temp.uid('b6'));
 DO $$
 BEGIN
   PERFORM pg_temp.check((SELECT count(*) FROM public.psychologist_incentive_months) = 0, 'I5 inactive psychologist sees nothing');
+END
+$$;
+DO $$
+DECLARE
+  v_client uuid := pg_temp.cid('01');
+  v_psych uuid := pg_temp.pid('01');
+  v_service uuid;
+  v_start timestamptz;
+BEGIN
+  SELECT id INTO v_service FROM public.services WHERE is_active ORDER BY name LIMIT 1;
+  PERFORM pg_temp.check(v_service IS NOT NULL, 'I5 active booking service fixture');
+  v_start := (
+    ((now() AT TIME ZONE public.clinic_timezone())::date + 3650)::timestamp + time '11:00'
+  ) AT TIME ZONE public.clinic_timezone();
+
+  PERFORM set_config('request.jwt.claims',
+    jsonb_build_object('sub', pg_temp.uid('b3'), 'role', 'authenticated')::text, true);
+  PERFORM pg_temp.expect_error(format('SELECT public.book_appointment(%L, %L, %L, %L)',
+    v_client, v_psych, v_service, v_start), '42501', 'I5 psychologist cannot book own appointment');
+
+  PERFORM set_config('request.jwt.claims',
+    jsonb_build_object('sub', pg_temp.uid('b2'), 'role', 'authenticated')::text, true);
+  PERFORM public.book_appointment(v_client, v_psych, v_service, v_start);
+  PERFORM pg_temp.check(EXISTS (SELECT 1 FROM public.appointments WHERE client_id = v_client AND starts_at = v_start),
+    'I5 active staff can book');
+
+  PERFORM set_config('request.jwt.claims',
+    jsonb_build_object('sub', pg_temp.uid('b1'), 'role', 'authenticated')::text, true);
+  PERFORM public.book_appointment(v_client, v_psych, v_service, v_start + interval '2 hours');
+  PERFORM pg_temp.check(EXISTS (
+      SELECT 1 FROM public.appointments
+      WHERE client_id = v_client AND starts_at = v_start + interval '2 hours'),
+    'I5 active admin can book');
 END
 $$;
 RESET ROLE;
@@ -457,6 +499,13 @@ BEGIN
   PERFORM pg_temp.check(position('_incentive_month_lock' IN v) > 0
     AND position('_incentive_month_lock' IN v) < position('FROM public.incentive_month_closings' IN v),
     'I10 overtime trigger: month lock before the closed check');
+  SELECT prosrc INTO v FROM pg_proc WHERE oid = 'public.psychologist_incentive_session_guard()'::regprocedure;
+  PERFORM pg_temp.check(
+    position('_incentive_lock_session_months(NULL, NEW.starts_at)' IN v) > 0
+      AND position('_incentive_lock_session_months(NULL, NEW.starts_at)' IN v) < position('FROM public.incentive_month_closings' IN v)
+      AND position('_incentive_lock_session_months(OLD.starts_at, NEW.starts_at)' IN v) > 0
+      AND position('FROM public.incentive_month_closings' IN substring(v FROM position('_incentive_lock_session_months(OLD.starts_at, NEW.starts_at)' IN v))) > 0,
+    'I10 session insert and update triggers: month locks before closed-month checks');
 END
 $$;
 -- The owner path (trigger) takes the lock too.
@@ -496,6 +545,25 @@ BEGIN
     AND public.incentive_first_open_month() = '2026-12-01', 'I11 December is the first open month with nothing closed');
   PERFORM pg_temp.expect_error('SELECT public.close_incentive_month(''2027-03-01'')', 'P0001', 'I11 March before December', 'Close December 2026 first');
 
+  -- The Scheduled session inside December blocks closing, while a Scheduled session in January does not.
+  PERFORM pg_temp.check(EXISTS (
+      SELECT 1 FROM public.sessions
+      WHERE client_id = pg_temp.cid('06') AND starts_at = pg_temp.ist('2026-12-30 18:00') AND status = 'Scheduled')
+    AND EXISTS (
+      SELECT 1 FROM public.sessions
+      WHERE client_id = pg_temp.cid('02') AND starts_at = pg_temp.ist('2027-01-05 12:00') AND status = 'Scheduled'),
+    'I6 Scheduled sessions exist in December and January');
+  PERFORM pg_temp.expect_error('SELECT public.close_incentive_month(''2026-12-01'')', 'P0001',
+    'I6 Scheduled session blocks December close', 'attendance must be recorded');
+  PERFORM pg_temp.check(NOT EXISTS (SELECT 1 FROM public.incentive_month_closings WHERE month = '2026-12-01')
+    AND NOT EXISTS (SELECT 1 FROM public.psychologist_incentive_snapshots WHERE month = '2026-12-01'),
+    'I6 refused close wrote no closing or snapshot');
+  PERFORM pg_temp.set_status(p1, pg_temp.cid('06'), pg_temp.ist('2026-12-30 18:00'), 'Missed');
+  PERFORM pg_temp.check(EXISTS (
+      SELECT 1 FROM public.sessions
+      WHERE client_id = pg_temp.cid('06') AND starts_at = pg_temp.ist('2026-12-30 18:00') AND status = 'Missed'),
+    'I6 attendance resolution records Missed');
+
   n := public.close_incentive_month('2026-12-20');
   had := pg_temp.holds(726001, pg_temp.month_key('2026-12-01')) AND pg_temp.holds(726002, 0);
   PERFORM pg_temp.check(had, 'I10 close holds the December month lock and the clinic-wide lock');
@@ -528,6 +596,8 @@ RESET ROLE;
 --   I8 C6's 30 Dec session is marked attended late -> it is C6's 5th, in closed December.
 SELECT pg_temp.set_status(pg_temp.pid('01'), pg_temp.cid('05'), pg_temp.ist('2026-12-21 17:00'), 'Missed');
 SELECT pg_temp.set_status(pg_temp.pid('01'), pg_temp.cid('06'), pg_temp.ist('2026-12-30 18:00'), 'Completed');
+-- The January Scheduled fixture proved it does not block December; resolve it before January is closed.
+SELECT pg_temp.set_status(pg_temp.pid('01'), pg_temp.cid('02'), pg_temp.ist('2027-01-05 12:00'), 'Missed');
 SELECT pg_temp.expect_error('UPDATE public.psychologist_incentive_snapshots SET total_amount = 1', 'P0001', 'I6 owner update snapshot', 'final');
 SELECT pg_temp.expect_error('DELETE FROM public.psychologist_incentive_milestones', 'P0001', 'I6 owner delete ledger', 'final');
 SELECT pg_temp.expect_error('TRUNCATE public.psychologist_incentive_milestones', 'P0001', 'I6 owner truncate ledger', 'final');

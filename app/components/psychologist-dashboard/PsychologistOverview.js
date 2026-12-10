@@ -1,20 +1,22 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import Icon from "../Icon";
 import { BarList, Legend, LineChart, RingGauge } from "../dashboard/Charts";
 import { StatusPill } from "../AppointmentTable";
 import IncentiveGoalCard from "../incentives/IncentiveGoalCard";
-import { Badge, FollowUpStateBadge } from "../ui/StatusBadges";
+import IncentiveProgressCard from "../incentives/IncentiveProgressCard";
+import DailySessionCounts from "../sessions/DailySessionCounts";
+import { Badge, FollowUpStateBadge, SessionKindTag } from "../ui/StatusBadges";
 import { ACTIVE_APPOINTMENT_STATUSES, describeAppointmentError, isMissingBackend, listAppointments } from "../../lib/appointmentsApi";
 import { periodsFor, slotsForDay } from "../../lib/appointmentSlots";
+import { dateKey } from "../../lib/calendar";
 import { listClients } from "../../lib/clientsApi";
-import { getGreeting, formatDate } from "../../lib/leads";
-import { formatClock } from "../../lib/calendar";
+import { getGreeting, formatDate, formatTime } from "../../lib/leads";
 import { listAvailability } from "../../lib/psychologistsApi";
 import { listBlocks, listServices } from "../../lib/schedulingApi";
-import { listRecommendations, recommendationState } from "../../lib/sessionsApi";
-import { appointmentStatusLabel, sessionTypeLabel } from "../../lib/statusLabels";
+import { isFollowUpSession, listRecommendations, listSessions, recommendationState } from "../../lib/sessionsApi";
+import { appointmentStatusLabel } from "../../lib/statusLabels";
 
 const WEEKS_BACK = 8;
 const WEEKS_AHEAD = 4;
@@ -72,11 +74,42 @@ function greetingName(name) {
    Every number is counted from real appointments, clients, recommendations and working hours.
    onOpenAppointment(row) opens the existing appointment details; onNavigate(section, options) switches section. */
 export default function PsychologistOverview({ psychologistId, name, now, onNavigate, onOpenClient, onOpenAppointment }) {
+  const [selectedDay, setSelectedDay] = useState(() => dateKey(now));
+  const dateInputRef = useRef(null);
   const [state, setState] = useState({ status: "loading", message: "" });
   const [appointments, setAppointments] = useState([]);
+  const [dayState, setDayState] = useState({ key: "", sessions: {}, appointments: [] });
   const [clientCount, setClientCount] = useState(0);
   const [recommendations, setRecommendations] = useState([]);
-  const [slotData, setSlotData] = useState({ periods: [], services: [], blocks: [] });
+  const [slotData, setSlotData] = useState({ periods: [], services: [], blocks: [], blocksDay: "" });
+  // Per appointment: its session, for the New / Follow-up tag. Optional: rows show without it.
+  const [sessionInfo, setSessionInfo] = useState({ byAppointment: {} });
+
+  useEffect(() => {
+    if (!psychologistId) return undefined;
+    let cancelled = false;
+    const from = new Date(`${selectedDay}T00:00`);
+    const to = new Date(from.getFullYear(), from.getMonth(), from.getDate() + 1);
+    Promise.all([
+      listSessions({ psychologistId, from, to }),
+      listAppointments({ psychologistId, from, to }),
+    ])
+      .then(([daySessions, dayAppointments]) => {
+        if (cancelled) return;
+        setDayState({
+          key: selectedDay,
+          sessions: Object.fromEntries(daySessions.map((row) => [row.appointment_id, row])),
+          appointments: dayAppointments,
+        });
+      })
+      .catch((error) => {
+        console.error("Could not load the schedule for the selected date:", error);
+        if (!cancelled) setDayState({ key: selectedDay, sessions: {}, appointments: [], error: describeAppointmentError(error, "The selected day's schedule could not be loaded.") });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [psychologistId, selectedDay]);
 
   useEffect(() => {
     if (!psychologistId) return undefined;
@@ -93,6 +126,11 @@ export default function PsychologistOverview({ psychologistId, name, now, onNavi
       .then(([appts, clients, recs]) => {
         if (cancelled) return;
         setAppointments(appts);
+        listSessions({ psychologistId, from })
+          .then((all) => {
+            if (!cancelled) setSessionInfo({ byAppointment: Object.fromEntries(all.map((row) => [row.appointment_id, row])) });
+          })
+          .catch((error) => console.error("Could not load session types:", error));
         setClientCount(clients.filter((item) => item.is_active).length);
         setRecommendations(recs);
         setState({ status: "ready", message: "" });
@@ -117,20 +155,23 @@ export default function PsychologistOverview({ psychologistId, name, now, onNavi
     };
   }, [psychologistId]);
 
+  // Service plus a New / Follow-up tag (strict definition once the session is known).
+  const kindSub = (item, byAppointment = sessionInfo.byAppointment) => {
+    const session = byAppointment[item.id];
+    const followUp = session && session.session_type ? isFollowUpSession(session) : null;
+    return (
+      <>
+        {item.service_type || "Session"} <SessionKindTag followUp={followUp} />
+      </>
+    );
+  };
+
   const stats = useMemo(() => {
     const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
     const tomorrow = new Date(today.getTime() + DAY);
     const nextWeek = new Date(tomorrow.getTime() + 7 * DAY);
     const start = (item) => new Date(item.starts_at);
 
-    const todays = appointments.filter((item) => start(item) >= today && start(item) < tomorrow).sort((a, b) => start(a) - start(b));
-    const todaysActive = todays.filter(isActive);
-    // The appointment happening now, or else the next one still to come today.
-    const next =
-      todaysActive.find((item) => start(item) <= now && new Date(item.ends_at) > now) ||
-      todaysActive.find((item) => start(item) > now) ||
-      null;
-    const needsUpdate = appointments.filter((item) => isActive(item) && start(item) <= now).sort((a, b) => start(a) - start(b));
     const upcoming = appointments.filter((item) => isActive(item) && start(item) >= tomorrow).sort((a, b) => start(a) - start(b));
     const toReview = recommendations
       .filter((rec) => rec.status === "Open")
@@ -155,7 +196,7 @@ export default function PsychologistOverview({ psychologistId, name, now, onNavi
       if (item.status === "Completed") week.completed += 1;
     });
 
-    // Open slots left today, using the shortest active session length (the same rule the booking screen uses).
+    // Open slots on the selected day, using the shortest active session length (the same rule as booking).
     const shortest = slotData.services.reduce((best, item) => (!best || item.duration_minutes < best.duration_minutes ? item : best), null);
     const openSlots =
       shortest && slotData.periods.length
@@ -169,10 +210,6 @@ export default function PsychologistOverview({ psychologistId, name, now, onNavi
         : null;
 
     return {
-      todays,
-      todaysActive,
-      next,
-      needsUpdate,
       upcoming,
       upcomingWeek: upcoming.filter((item) => start(item) < nextWeek),
       toReview,
@@ -202,15 +239,45 @@ export default function PsychologistOverview({ psychologistId, name, now, onNavi
   }
 
   const loading = state.status === "loading";
+  const dayLoading = dayState.key !== selectedDay;
+  const selectedDayIsToday = selectedDay === dateKey(now);
+  const selectedDayDate = new Date(`${selectedDay}T00:00`);
+  const selectedDayLabel = selectedDayDate.toLocaleDateString(undefined, {
+    weekday: "long",
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+  const selectedDayAppointments = dayState.key === selectedDay ? dayState.appointments : [];
+  const selectedDayActive = selectedDayAppointments.filter(isActive);
+  const selectedDayNext =
+    selectedDayActive.find((item) => new Date(item.starts_at) <= now && new Date(item.ends_at) > now) ||
+    selectedDayActive.find((item) => new Date(item.starts_at) > now) ||
+    null;
   const value = (n) => (loading || n === null ? "…" : n);
-  const pendingCount = stats.needsUpdate.length + stats.overdueReview.length;
+  // Only follow-up work waits for the psychologist here.
+  const pendingCount = stats.overdueReview.length;
   const kpis = [
-    { label: "Appointments today", value: stats.todaysActive.length, icon: "calendar", go: "calendar" },
+    {
+      label: selectedDayIsToday ? "Appointments today" : "Appointments on selected day",
+      value: dayLoading || dayState.error ? null : selectedDayActive.length,
+      icon: "calendar",
+      go: "calendar",
+      options: { day: selectedDay },
+    },
     { label: "Next 7 days", value: stats.upcomingWeek.length, icon: "calendarCheck", go: "calendar" },
     { label: "Follow-ups to review", value: stats.toReview.length, icon: "note", go: "recommendations" },
     { label: "Open slots today", value: stats.openSlots, icon: "clock", go: "availability" },
-    { label: "Sessions completed", value: stats.completed, icon: "checkCircle", go: "sessions" },
-    { label: "Pending actions", value: pendingCount, icon: "alert", go: stats.needsUpdate.length ? "sessions" : "recommendations" },
+    {
+      label: selectedDayIsToday ? "Sessions handled today" : "Sessions handled on selected day",
+      value: dayLoading || dayState.error
+        ? null
+        : Object.values(dayState.sessions).filter((session) => session.status !== "Cancelled").length,
+      icon: "checkCircle",
+      go: "sessions",
+      options: { sessionsKind: "all", day: selectedDay },
+    },
+    { label: "Follow-ups waiting", value: pendingCount, icon: "alert", go: "recommendations" },
   ];
   const statusRows = [
     { key: "Scheduled", label: "Awaiting confirmation", value: stats.awaitingConfirmation },
@@ -221,7 +288,22 @@ export default function PsychologistOverview({ psychologistId, name, now, onNavi
     { key: "Rescheduled", label: "Rescheduled", value: stats.rescheduled },
   ];
   const statusTotal = statusRows.reduce((sum, row) => sum + row.value, 0);
-  const allClear = !loading && stats.todays.length === 0 && pendingCount === 0;
+  const allClear = !loading && !dayLoading && !dayState.error && selectedDayAppointments.length === 0 && pendingCount === 0;
+
+  function openDatePicker() {
+    const input = dateInputRef.current;
+    if (!input) return;
+    if (typeof input.showPicker === "function") {
+      try {
+        input.showPicker();
+        return;
+      } catch {
+        // Fall back to the native date input on browsers that do not allow showPicker here.
+      }
+    }
+    input.focus();
+    input.click();
+  }
 
   return (
     <div className="dash">
@@ -231,13 +313,26 @@ export default function PsychologistOverview({ psychologistId, name, now, onNavi
             {getGreeting(now)}
             {greetingName(name) ? `, ${greetingName(name)}` : ""}!
           </h1>
-          <p className="dash-date">
-            Here&apos;s your day at a glance · {now.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}
-          </p>
+          <div className="dash-date">
+            <time dateTime={selectedDay}>{new Date(`${selectedDay}T00:00`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", year: "numeric" })}</time>
+            <button type="button" className="dash-date-picker" onClick={openDatePicker} aria-label="Choose a date">
+              <Icon name="calendar" />
+            </button>
+            <input
+              ref={dateInputRef}
+              type="date"
+              value={selectedDay}
+              aria-label="Select dashboard date"
+              onChange={(event) => {
+                if (event.target.value) setSelectedDay(event.target.value);
+              }}
+              tabIndex={-1}
+            />
+          </div>
           <div className="dash-hero-rule" aria-hidden="true" />
           <div className="dash-kpis">
             {kpis.map((kpi) => (
-              <button key={kpi.label} type="button" className="dash-kpi" onClick={() => onNavigate(kpi.go)}>
+              <button key={kpi.label} type="button" className="dash-kpi" onClick={() => onNavigate(kpi.go, kpi.options)}>
                 <span className="dash-kpi-value">
                   <span className="dash-kpi-icon" aria-hidden="true">
                     <Icon name={kpi.icon} />
@@ -257,8 +352,17 @@ export default function PsychologistOverview({ psychologistId, name, now, onNavi
               .filter(Boolean)
               .join(" · ")}
           </p>
+          {dayState.error && <p className="field-error" role="alert">{dayState.error}</p>}
         </div>
-        <div className="dash-hero-side has-incentives">
+        <div className="dash-hero-daily">
+          <DailySessionCounts
+            psychologistId={psychologistId}
+            title={selectedDayIsToday ? "Your sessions today" : `Your sessions on ${selectedDayLabel}`}
+            day={selectedDay}
+            compact
+            onOpenSessions={(_kind, day) => onNavigate("calendar", { day })}
+          />
+          <div className="dash-hero-side dash-attendance-card">
           <RingGauge
             size={164}
             stroke={11}
@@ -272,7 +376,12 @@ export default function PsychologistOverview({ psychologistId, name, now, onNavi
             }
           />
           <IncentiveGoalCard psychologistId={psychologistId} now={now} />
+          </div>
         </div>
+      </section>
+
+      <section className="section" aria-label="Incentive target progress">
+        <IncentiveProgressCard psychologistId={psychologistId} now={now} />
       </section>
 
       {state.status === "error" && (
@@ -289,13 +398,15 @@ export default function PsychologistOverview({ psychologistId, name, now, onNavi
         <section className="dash-card" aria-labelledby="today-title">
           <header className="dash-card-head">
             <div>
-              <h2 id="today-title">Today&apos;s schedule</h2>
+              <h2 id="today-title">{selectedDayIsToday ? "Today’s schedule" : `Schedule for ${selectedDayLabel}`}</h2>
               <p>
-                {loading
+                {loading || dayLoading
                   ? "Loading your appointments…"
-                  : stats.todays.length
-                    ? `${stats.todaysActive.length} appointment${stats.todaysActive.length === 1 ? "" : "s"}, in time order.`
-                    : "No appointments today."}
+                  : dayState.error
+                    ? "The selected day’s appointments could not be loaded."
+                    : selectedDayAppointments.length
+                      ? `${selectedDayActive.length} appointment${selectedDayActive.length === 1 ? "" : "s"}, in time order.`
+                      : `No appointments on ${selectedDayIsToday ? "this day" : selectedDayLabel}.`}
               </p>
             </div>
             <button type="button" className="dash-icon-btn round" onClick={() => onNavigate("calendar")} aria-label="Open your calendar" title="Open your calendar">
@@ -309,16 +420,6 @@ export default function PsychologistOverview({ psychologistId, name, now, onNavi
                 <div>
                   <strong>Waiting for you</strong>
                   <ul className="pending-list">
-                    {stats.needsUpdate.slice(0, 4).map((item) => (
-                      <li key={item.id}>
-                        <span>
-                          {item.client_name}&apos;s session on {formatDate(item.starts_at)} at {formatClock(item.starts_at)} has started. Mark it as completed or missed.
-                        </span>
-                        <button type="button" className="appt-btn" onClick={() => onOpenAppointment(item)}>
-                          Update session
-                        </button>
-                      </li>
-                    ))}
                     {stats.overdueReview.slice(0, 3).map((rec) => (
                       <li key={rec.id}>
                         <span>
@@ -330,33 +431,33 @@ export default function PsychologistOverview({ psychologistId, name, now, onNavi
                       </li>
                     ))}
                   </ul>
-                  {pendingCount > 7 ? <small className="muted">And {pendingCount - 7} more.</small> : null}
+                  {pendingCount > 3 ? <small className="muted">And {pendingCount - 3} more.</small> : null}
                 </div>
               </div>
             )}
 
             {allClear && (
               <div className="chart-empty">
-                <strong>You&apos;re all caught up for today. Enjoy the extra time!</strong>
+                <strong>{selectedDayIsToday ? "You’re all caught up for today. Enjoy the extra time!" : `No appointments on ${selectedDayLabel}.`}</strong>
                 <span>New appointments will appear here as soon as they are booked.</span>
               </div>
             )}
 
-            {stats.todays.length > 0 && (
+            {selectedDayAppointments.length > 0 && (
               <ul className="agenda">
-                {stats.todays.map((item) => {
-                  const isNext = stats.next && stats.next.id === item.id;
+                {selectedDayAppointments.map((item) => {
+                  const isNext = selectedDayNext && selectedDayNext.id === item.id;
                   const inProgress = isNext && new Date(item.starts_at) <= now;
                   return (
                     <AgendaRow
                       key={item.id}
-                      time={formatClock(item.starts_at)}
-                      timeSub={`to ${formatClock(item.ends_at)}`}
+                      time={formatTime(item.starts_at)}
+                      timeSub={`to ${formatTime(item.ends_at)}`}
                       title={item.client_name}
                       onTitle={() => onOpenClient(item.client_id)}
                       titleHint="View client profile"
                       flag={isNext ? <Badge tone="info">{inProgress ? "Now" : "Next"}</Badge> : null}
-                      sub={sessionTypeLabel(item)}
+                      sub={kindSub(item)}
                       status={<StatusPill status={item.status} label={appointmentStatusLabel(item.status)} />}
                       closed={!isActive(item)}
                       next={isNext}
@@ -387,11 +488,11 @@ export default function PsychologistOverview({ psychologistId, name, now, onNavi
                   <AgendaRow
                     key={item.id}
                     time={new Date(item.starts_at).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })}
-                    timeSub={formatClock(item.starts_at)}
+                    timeSub={formatTime(item.starts_at)}
                     title={item.client_name}
                     onTitle={() => onOpenClient(item.client_id)}
                     titleHint="View client profile"
-                    sub={sessionTypeLabel(item)}
+                    sub={kindSub(item)}
                     status={<StatusPill status={item.status} label={appointmentStatusLabel(item.status)} />}
                     actionLabel="View"
                     actionHint={`View ${item.client_name}'s appointment`}
@@ -441,6 +542,8 @@ export default function PsychologistOverview({ psychologistId, name, now, onNavi
           </div>
         </section>
       </div>
+
+      <IncentiveProgressCard psychologistId={psychologistId} now={now} />
 
       <div className="dash-grid halves">
         <section className="dash-card">

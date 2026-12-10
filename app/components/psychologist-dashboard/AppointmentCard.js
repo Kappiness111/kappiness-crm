@@ -1,6 +1,6 @@
 "use client";
 
-import { STATUS_META, TYPE_META, formatClock } from "../../lib/calendar";
+import { STATUS_META, TYPE_META, formatClock24 } from "../../lib/calendar";
 import styles from "./dashboard.module.css";
 
 const STATUS_CLASS = {
@@ -15,6 +15,7 @@ const STATUS_CLASS = {
    Type and status are always written out as well as coloured, so colour is never the only signal. */
 export default function AppointmentCard({ appointment, position, onSelect }) {
   const isHold = appointment.type === "follow_up_hold";
+  const allDay = Boolean(appointment.allDay); // a follow-up with a date but no time yet
   const isFollowUp = appointment.type === "follow_up" || isHold;
   const showStatus = appointment.status !== "scheduled";
   const statusText = isHold ? appointment.holdLabel : STATUS_META[appointment.status].label;
@@ -36,17 +37,17 @@ export default function AppointmentCard({ appointment, position, onSelect }) {
     };
   }
 
-  const label = `${appointment.clientName}, ${formatClock(appointment.start)} to ${formatClock(appointment.end)}, ${
+  const when = allDay ? "time to be set" : `${formatClock24(appointment.start)} to ${formatClock24(appointment.end)}`;
+  const label = `${appointment.clientName}${appointment.psychologistName ? ` with ${appointment.psychologistName}` : ""}, ${when}, ${
     TYPE_META[appointment.type].label
-  }, ${statusText}`;
+  }${allDay ? "" : `, ${statusText}`}`;
 
   return (
     <button type="button" className={classes} style={style} onClick={() => onSelect(appointment)} aria-label={label}>
-      <span className={styles.cardTime}>
-        {formatClock(appointment.start)} – {formatClock(appointment.end)}
-      </span>
+      <span className={styles.cardTime}>{allDay ? appointment.holdLabel : `${formatClock24(appointment.start)} – ${formatClock24(appointment.end)}`}</span>
       <span className={styles.cardName}>{appointment.clientName}</span>
-      {(isFollowUp || showStatus) && (!position || position.height >= 62) ? (
+      {appointment.psychologistName ? <span className={styles.cardTime}>{appointment.psychologistName}</span> : null}
+      {!allDay && (isFollowUp || showStatus) && (!position || position.height >= 62) ? (
         <span className={styles.cardTags}>
           {isFollowUp ? <span className={styles.tag}>{isHold ? "Follow-up · not booked" : "Follow-up"}</span> : null}
           {showStatus ? <span className={styles.tag}>{statusText}</span> : null}

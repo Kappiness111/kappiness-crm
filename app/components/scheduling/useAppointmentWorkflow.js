@@ -115,7 +115,7 @@ export default function useAppointmentWorkflow({ viewer, onChanged, notify }) {
         saved.status === "Completed"
           ? "Session marked as completed."
           : saved.status === "Missed"
-            ? "Session marked as missed."
+            ? "Recorded: the client did not attend."
             : "Client confirmation recorded."
       );
       onChanged(saved);

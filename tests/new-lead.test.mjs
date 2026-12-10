@@ -43,10 +43,10 @@ const form = (overrides = {}) => ({
 });
 const confirmed = (overrides = {}) => form({ status: "Confirmed", assigned_psychologist_id: "p-active", ...overrides });
 
-test("a new lead starts as New Lead by default, or as Confirmed; the workflow is unchanged", () => {
+test("a new lead can start as New Lead or Confirmed under the direct-confirm workflow", () => {
   assert.equal(DEFAULT_STATUS, "New Lead");
   assert.deepEqual(INITIAL_STATUSES, ["New Lead", "Confirmed"]);
-  assert.equal(STATUS_TRANSITIONS["New Lead"].includes("Confirmed"), false);
+  assert.equal(STATUS_TRANSITIONS["New Lead"].includes("Confirmed"), true);
 });
 
 test("New Lead: no extra checks, and the same row as before plus its id", () => {

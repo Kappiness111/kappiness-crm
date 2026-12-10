@@ -43,13 +43,13 @@ Kappiness CRM centralizes the clinic's administrative workflows into a single we
 - Available, tentative and booked slots
 - Appointment tracking
 
-### Availability & Leave
+### Follow-ups
 - Psychologist schedules
 - Daily slot availability
 - Booked versus available capacity
 - Leave and availability tracking
 
-### Follow-ups & Notifications
+### Follow-up Notifications
 - Follow-up reminders
 - Due reminder tracking
 - Reminder delivery records

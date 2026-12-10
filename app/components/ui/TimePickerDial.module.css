@@ -1,0 +1,60 @@
+/* TimePickerDial: clock-style time picker. Theme variables only, so it follows the light and dark themes. */
+
+.body.body { display: flex; flex: 0 1 258px; flex-direction: column; align-items: center; justify-content: center; gap: 10px; min-height: 0; box-sizing: border-box; padding: 10px 12px; }
+
+.readout { display: flex; align-items: center; justify-content: center; gap: 6px; }
+
+.box {
+  width: 58px;
+  height: 44px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 26px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+  line-height: 1;
+}
+.box:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.boxActive { border-color: var(--brand); background: var(--brand-soft); color: var(--nav-active-text); }
+
+.colon { font-size: 26px; font-weight: 500; color: var(--text-2); }
+
+.typedField { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+.caption { font-size: 11.5px; color: var(--text-3); }
+
+.period { display: flex; flex-direction: column; margin-left: 4px; border: 1px solid var(--border); border-radius: var(--radius-sm); overflow: hidden; }
+.period button { height: 22px; padding: 0 8px; border: 0; background: var(--surface); color: var(--text-2); font-size: 12px; font-weight: 600; }
+.period button + button { border-top: 1px solid var(--border); }
+.period button:focus-visible { outline: none; box-shadow: var(--focus-ring); position: relative; }
+.period .active { background: var(--brand-soft); color: var(--nav-active-text); }
+
+.dial { position: relative; flex: 0 0 auto; border-radius: 50%; background: var(--surface-3); }
+
+.centre { position: absolute; left: 50%; top: 50%; width: 8px; height: 8px; margin: -4px 0 0 -4px; border-radius: 50%; background: var(--brand); }
+.hand { position: absolute; left: 50%; bottom: 50%; width: 2px; background: var(--brand); transform-origin: bottom center; pointer-events: none; }
+
+.number {
+  position: absolute;
+  width: 32px;
+  height: 32px;
+  margin: -16px 0 0 -16px;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.number:hover { background: var(--surface-2); }
+.number:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.inner { width: 24px; height: 24px; margin: -12px 0 0 -12px; font-size: 11px; color: var(--text-2); }
+.selected, .selected:hover { background: var(--brand); color: var(--brand-contrast); }
+
+.footer { display: flex; align-items: center; gap: 8px; width: 100%; }
+.spacer { flex: 1; }
+.modeToggle { display: inline-grid; place-items: center; width: 32px; height: 32px; border: 0; border-radius: 50%; background: transparent; color: var(--text-2); }
+.modeToggle:hover { background: var(--surface-3); color: var(--text); }
+.modeToggle:focus-visible { outline: none; box-shadow: var(--focus-ring); }

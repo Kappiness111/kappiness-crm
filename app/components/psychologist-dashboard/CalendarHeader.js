@@ -11,7 +11,8 @@ const VIEWS = [
 ];
 
 export default function CalendarHeader({ view, anchor, selected, today, narrow, onView, onPrev, onNext, onToday, onPickDate }) {
-  const views = narrow ? VIEWS.filter((item) => item.value !== "week") : VIEWS;
+  // Day, Week and Month on every screen width, like the staff calendar (the week grid scrolls sideways on phones).
+  const views = VIEWS;
   const noun = view === "month" ? "month" : view === "week" ? "week" : "day";
 
   return (

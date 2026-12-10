@@ -1,4 +1,4 @@
-/* Styles for the Psychologist Schedule & Capacity page. Loaded with the /schedule route.
+/* Styles for Follow-ups and its availability board. Loaded with the /follow-ups route.
    Uses only the CRM design tokens from app/globals.css (light and dark themes). */
 
 /* =====================================================================
@@ -26,7 +26,7 @@
 .sched-kpi-bar { display: block; height: 4px; margin-top: 6px; border-radius: 2px; background: var(--chart-track); overflow: hidden; }
 .sched-kpi-bar span { display: block; height: 100%; background: var(--chart-1); }
 .sched-filters { flex-wrap: wrap; padding: 0; border: 0; background: none; }
-.sched-note { margin-top: -6px; }
+.sched-note { margin: 8px 0 14px; }
 
 /* status labels: colour plus text, never colour alone */
 .slot-tags { display: inline-flex; flex-wrap: wrap; gap: 4px; }
@@ -134,7 +134,7 @@
 .confirm-body p { margin: 0; color: var(--text-2); line-height: 1.5; }
 
 /* =====================================================================
-   Availability & Leave, diary layout: one overview bar for the day, then each
+   Follow-ups board, diary layout: one overview bar for the day, then each
    psychologist's day as time-ordered rows with a coloured edge for the status.
    ===================================================================== */
 .sched-overview { display: flex; flex-direction: column; gap: 12px; padding: 18px 20px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface); }
@@ -188,7 +188,7 @@
 .slot-name.is-free { color: var(--brand); font-weight: 600; }
 .slot-icon { border-radius: 8px; }
 
-/* Availability & Leave: date bar, overview chart, card rings */
+/* Follow-ups: date bar, overview chart, card rings */
 .sched-toolbar { align-items: center; }
 .sched-date { flex-wrap: nowrap; gap: 6px; padding: 4px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
 .sched-date input[type="date"] { width: auto; flex: 0 0 auto; height: 36px; border: 0; background: transparent; font-weight: 600; padding: 0 8px; }
@@ -240,3 +240,37 @@
 .sched-key.is-info i { background: var(--mc-brand); }
 .sched-key.is-leave i { background: var(--mc-late); }
 .sched-slot.slot-leave { box-shadow: inset 3px 0 0 var(--mc-late); }
+
+/* Follow-ups recorded by psychologists, not booked yet: shown in their slot (held time) or as "time to be set". */
+.slot-status.tone-hold { background: color-mix(in srgb, #7c5cd6 14%, transparent); color: #6b4fc4; }
+:root[data-theme="dark"] .slot-status.tone-hold { color: #b9a6f0; }
+.sched-slot.slot-hold { box-shadow: inset 3px 0 0 #7c5cd6; background: color-mix(in srgb, #7c5cd6 7%, var(--surface-2)); }
+.sched-slot.slot-hold:hover { background: color-mix(in srgb, #7c5cd6 12%, var(--surface-2)); }
+.prac-strip .strip-hold { background: #7c5cd6; }
+.sched-key.is-hold i { background: #7c5cd6; }
+.mg-btn.tone-hold { border-left: 3px solid #7c5cd6; }
+.slot-todo { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.slot-todo-btn { width: 100%; display: flex; align-items: center; gap: 8px; min-width: 0; padding: 8px 10px; border: 1px dashed color-mix(in srgb, #7c5cd6 45%, var(--border)); border-radius: 10px; background: transparent; color: var(--text); text-align: left; }
+.slot-todo-btn:hover:not(:disabled) { background: color-mix(in srgb, #7c5cd6 8%, var(--surface-2)); }
+.slot-todo-btn .slot-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slot-todo-btn small { color: var(--text-3); font-size: 11.5px; white-space: nowrap; }
+
+/* Follow-ups to book (top of the Follow-ups page) */
+.fu-book { display: flex; flex-direction: column; gap: 10px; margin-bottom: 16px; padding: 14px 16px; border: 1px solid color-mix(in srgb, #7c5cd6 30%, var(--border)); border-radius: 16px; background: var(--surface); }
+.fu-book-head h2 { display: flex; align-items: center; gap: 8px; margin: 0; font-size: 15px; font-weight: 650; }
+.fu-book-count { display: inline-grid; place-items: center; min-width: 22px; height: 22px; padding: 0 7px; border-radius: 999px; background: #7c5cd6; color: #fff; font-size: 12px; font-weight: 700; }
+.fu-book-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+.fu-book-list li { display: grid; grid-template-columns: 120px minmax(0, 1fr) auto auto; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--divider); }
+.fu-book-list li:first-child { border-top: 0; }
+.fu-book-when { display: flex; flex-direction: column; align-items: flex-start; padding: 0; border: 0; background: none; color: var(--text); text-align: left; }
+.fu-book-when b { font-size: 13px; font-weight: 650; }
+.fu-book-when small { font-size: 12px; color: var(--text-3); }
+.fu-book-when:hover b { text-decoration: underline; }
+.fu-book-who { display: flex; flex-direction: column; min-width: 0; }
+.fu-book-who strong { font-size: 13.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fu-book-who small { font-size: 12px; color: var(--text-3); }
+.fu-book > .link-btn { align-self: flex-start; }
+@media (max-width: 599px) {
+  .fu-book-list li { grid-template-columns: minmax(0, 1fr) auto; }
+  .fu-book-list li .slot-status { display: none; }
+}

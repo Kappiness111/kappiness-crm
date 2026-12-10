@@ -43,9 +43,11 @@ test("bug 4: a membership error is explained, loading is silent, and neither gra
   assert.equal(staffAccessNotice(null), null);
 });
 
-test("bug 4: every staff page shows the notice", () => {
-  for (const page of ["clients/page.js", "clients/[id]/page.js", "follow-ups/page.js", "schedule/page.js", "services/page.js", "sessions/page.js"]) {
+test("bug 4: staff pages show the notice, and schedule redirects to a protected page", () => {
+  for (const page of ["clients/page.js", "clients/[id]/page.js", "follow-ups/page.js", "services/page.js", "sessions/page.js"]) {
     const source = readFileSync(new URL(`../app/${page}`, import.meta.url), "utf8");
     assert.match(source, /<StaffAccessNotice viewer=\{viewer\} \/>/, page);
   }
+  const schedule = readFileSync(new URL("../app/schedule/page.js", import.meta.url), "utf8");
+  assert.match(schedule, /redirect\("\/follow-ups"\)/);
 });

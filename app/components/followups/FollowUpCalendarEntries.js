@@ -2,12 +2,13 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { formatClock } from "../../lib/calendar";
+import { formatClock24 } from "../../lib/calendar";
 import { listFollowUpCalendarEntries } from "../../lib/followUpsApi";
 
-/* Staff calendar, selected day: assigned follow-ups with a proposed date and time that are NOT booked yet
-   (Tentative, Pending Confirmation, or confirmed without an appointment). Booked follow-ups are already in the
-   day's appointment list, so they are not repeated here. Each entry opens the follow-up in the Follow-ups section.
+/* Staff calendar, selected day: assigned follow-ups that are NOT booked yet. A held time (Tentative, Pending
+   Confirmation, or confirmed without an appointment) is listed at that time; a follow-up with a date but no time is
+   listed first as "Follow-up - time to be set". Booked follow-ups are already in the day's appointment list, so they
+   are not repeated here. Each entry opens the consolidated Follow-ups page.
    psychologistId: "all" or one psychologist. psychologistNames: { [id]: name }. */
 export default function FollowUpCalendarEntries({ day, psychologistId = "all", psychologistNames = {} }) {
   const from = new Date(day.getFullYear(), day.getMonth(), day.getDate());
@@ -40,11 +41,11 @@ export default function FollowUpCalendarEntries({ day, psychologistId = "all", p
     <ul className="list">
       {state.items.map((entry) => (
         <li key={entry.id} className="list-row" style={{ borderLeft: "3px dashed var(--warning-dot)" }}>
-          <span className="when num">{formatClock(entry.start)}</span>
+          <span className="when num">{entry.allDay ? "All day" : formatClock24(entry.start)}</span>
           <span className="grow">
             <strong>{entry.clientName}</strong>
             <span>
-              Follow-up, not booked yet · {entry.statusLabel}
+              {entry.allDay ? entry.statusLabel : `Follow-up, not booked yet · ${entry.statusLabel}`}
               {psychologistNames[entry.psychologistId] ? ` · ${psychologistNames[entry.psychologistId]}` : ""}
             </span>
           </span>

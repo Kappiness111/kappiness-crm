@@ -3,7 +3,7 @@
 import { useState } from "react";
 import Icon from "../Icon";
 import ModalShell from "../ModalShell";
-import { OPEN_STATUSES, STATUS_META, TYPE_META, formatClock, formatLongDate } from "../../lib/calendar";
+import { OPEN_STATUSES, STATUS_META, TYPE_META, formatClock24, formatLongDate } from "../../lib/calendar";
 
 const STATUS_TONE = {
   confirmed: "tone-info",
@@ -53,7 +53,7 @@ export default function AppointmentDetailsPanel({ appointment, now = new Date(),
           <dd>{formatLongDate(appointment.start)}</dd>
           <dt>Time</dt>
           <dd className="num">
-            {formatClock(appointment.start)} – {formatClock(appointment.end)} ({minutes} min)
+            {formatClock24(appointment.start)} – {formatClock24(appointment.end)} ({minutes} min)
           </dd>
           <dt>Session type</dt>
           <dd>{appointment.serviceType || "—"}</dd>
@@ -77,7 +77,7 @@ export default function AppointmentDetailsPanel({ appointment, now = new Date(),
         </dl>
 
         {isOpen && !started && (
-          <p className="subtle-text">Once the appointment has started, you can mark the session as completed or missed here.</p>
+          <p className="subtle-text">Once the appointment has started, you can mark the session as completed here.</p>
         )}
 
         {form === "cancel" && (
@@ -107,7 +107,7 @@ export default function AppointmentDetailsPanel({ appointment, now = new Date(),
         )}
         {appointment.status === "completed" && form === null && onOpenFollowUps && (
           <button type="button" className="btn" onClick={() => onOpenFollowUps({ appointmentId: appointment.id })}>
-            Follow-up: open Follow-ups
+            Record follow-up decision
           </button>
         )}
         {isOpen && form === null && (
@@ -120,15 +120,11 @@ export default function AppointmentDetailsPanel({ appointment, now = new Date(),
             <button type="button" className="btn" disabled={busy} onClick={() => setForm("cancel")}>
               Cancel appointment
             </button>
+            {/* No "Mark as missed" here: missed sessions are recorded by reception on the staff side. */}
             {started && (
-              <>
-                <button type="button" className="btn" disabled={busy} onClick={() => onStatus(appointment, "missed")}>
-                  Mark as missed
-                </button>
-                <button type="button" className="btn btn-primary" disabled={busy} onClick={() => onStatus(appointment, "completed")}>
-                  <Icon name="check" /> Mark as completed
-                </button>
-              </>
+              <button type="button" className="btn btn-primary" disabled={busy} onClick={() => onStatus(appointment, "completed")}>
+                <Icon name="check" /> Mark as completed
+              </button>
             )}
           </>
         )}

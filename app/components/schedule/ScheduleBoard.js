@@ -15,11 +15,14 @@ import { confirmAppointment, describeAppointmentError, listAppointments } from "
 import { listClients } from "../../lib/clientsApi";
 import { listAllAvailability, listPsychologists } from "../../lib/psychologistsApi";
 import { addBlock, blockConflicts, listBlocks, listServices, removeBlock } from "../../lib/schedulingApi";
+import { listFollowUpCalendarEntries } from "../../lib/followUpsApi";
+import { formatClock24 } from "../../lib/calendar";
+import FollowUpBookingDialog from "../followups/FollowUpBookingDialog";
 import { daySummary, formatSlotTime, monthOverview, scheduleForDay, slotNumbers } from "../../lib/scheduleCapacity";
 
 const VIEWS = [
-  { id: "cards", label: "10-Slot Cards" },
-  { id: "grid", label: "Master Grid" },
+  { id: "cards", label: "Cards" },
+  { id: "grid", label: "Grid" },
   { id: "month", label: "Month" },
 ];
 
@@ -27,9 +30,10 @@ const STATUS_FILTERS = [
   { id: "all", label: "All statuses" },
   { id: "Confirmed", label: "Confirmed" },
   { id: "Scheduled", label: "Will inform (awaiting confirmation)" },
+  { id: "followup", label: "Follow-ups to book" },
   { id: "rescheduled", label: "Rescheduled" },
   { id: "Completed", label: "Completed" },
-  { id: "Missed", label: "Missed" },
+  { id: "Missed", label: "Did not attend" },
   { id: "available", label: "Available slots" },
   { id: "leave", label: "Leave / unavailable" },
 ];
@@ -51,6 +55,7 @@ export default function ScheduleBoard({ viewer, notify, onOpenClient, compact = 
   const [reload, setReload] = useState(0);
   const [now, setNow] = useState(() => new Date());
   const [openAppt, setOpenAppt] = useState(null);
+  const [openFollowUp, setOpenFollowUp] = useState(null); // a follow-up row (follow_ups_with_status) to book
   const [confirm, setConfirm] = useState(null); // { title, body, label, danger, run }
 
   const monthKey = `${date.getFullYear()}-${date.getMonth()}`;
@@ -75,8 +80,13 @@ export default function ScheduleBoard({ viewer, notify, onOpenClient, compact = 
       listServices({ activeOnly: true }),
       listBlocks({ from: monthStart }),
       listAppointments({ from: monthStart, to: monthEnd }),
+      // Follow-ups recorded by psychologists and not booked yet; the schedule still works if these fail to load.
+      listFollowUpCalendarEntries({ from: monthStart, to: monthEnd }).catch((error) => {
+        console.error("Failed to load follow-ups for the schedule:", error);
+        return [];
+      }),
     ])
-      .then(([psychologists, availability, services, blocks, appointments]) => {
+      .then(([psychologists, availability, services, blocks, appointments, followUps]) => {
         if (cancelled) return;
         const shortest = services.reduce((best, s) => (!best || s.duration_minutes < best.duration_minutes ? s : best), null);
         setData({
@@ -88,6 +98,7 @@ export default function ScheduleBoard({ viewer, notify, onOpenClient, compact = 
           services,
           blocks,
           appointments,
+          followUps,
           slotService: shortest,
         });
         setNow(new Date());
@@ -112,6 +123,7 @@ export default function ScheduleBoard({ viewer, notify, onOpenClient, compact = 
             availability: data.availability,
             appointments: data.appointments,
             blocks: data.blocks,
+            followUps: data.followUps,
             slotMinutes: data.slotService ? data.slotService.duration_minutes : 60,
             bufferMinutes: data.slotService ? data.slotService.buffer_minutes : 0,
             now,
@@ -134,9 +146,10 @@ export default function ScheduleBoard({ viewer, notify, onOpenClient, compact = 
       if (statusFilter === "available" && slot.kind !== "free") return false;
       if (statusFilter === "leave" && slot.kind !== "leave") return false;
       if (statusFilter === "rescheduled" && !(appt && appt.rescheduled_from_id)) return false;
-      if (!["all", "available", "leave", "rescheduled"].includes(statusFilter) && (!appt || appt.status !== statusFilter)) return false;
+      if (statusFilter === "followup" && slot.kind !== "hold") return false;
+      if (!["all", "available", "leave", "rescheduled", "followup"].includes(statusFilter) && (!appt || appt.status !== statusFilter)) return false;
       if (!term) return true;
-      const text = [slot.label, appt && appt.client_name, appt && appt.notes, appt && appt.service_type, slot.start && formatSlotTime(slot.start, slot.end)]
+      const text = [slot.label, appt && appt.client_name, slot.followUp && slot.followUp.clientName, appt && appt.notes, appt && appt.service_type, slot.start && formatSlotTime(slot.start, slot.end)]
         .filter(Boolean)
         .join(" ")
         .toLowerCase();
@@ -148,6 +161,7 @@ export default function ScheduleBoard({ viewer, notify, onOpenClient, compact = 
   const visibleDays = days.filter((day) => {
     if (practitionerFilter !== "all" && String(day.psychologist.id) !== practitionerFilter) return false;
     if (statusFilter === "leave" && day.onLeave) return true;
+    if (statusFilter === "followup" && day.toSchedule.length > 0) return true;
     if (!filtering) return true;
     if (term && day.psychologist.name.toLowerCase().includes(term) && statusFilter === "all") return true;
     return day.slots.some(slotMatches);
@@ -158,7 +172,7 @@ export default function ScheduleBoard({ viewer, notify, onOpenClient, compact = 
     .filter((appt) => {
       if (statusFilter === "rescheduled" && !appt.rescheduled_from_id && appt.status !== "Rescheduled") return false;
       if (!["all", "available", "leave", "rescheduled"].includes(statusFilter) && appt.status !== statusFilter) return false;
-      if (["available", "leave"].includes(statusFilter)) return false;
+      if (["available", "leave", "followup"].includes(statusFilter)) return false;
       if (!term) return true;
       return [appt.client_name, appt.notes, appt.service_type, names[appt.psychologist_id], labels[appt.id]].filter(Boolean).join(" ").toLowerCase().includes(term);
     })
@@ -311,6 +325,7 @@ export default function ScheduleBoard({ viewer, notify, onOpenClient, compact = 
     { id: "available", label: "Available", value: summary.available, unit: "open slots", meta: summary.available ? "Ready to book" : "Fully booked", tone: "free" },
     { id: "Confirmed", label: "Confirmed", value: summary.confirmed, unit: "clients", meta: "Show confirmed", tone: "ok" },
     { id: "Scheduled", label: "Will inform", value: summary.willInform, unit: "pending", meta: "Call to confirm", tone: "wait" },
+    { id: "followup", label: "Follow-ups", value: summary.followUps, unit: "to book", meta: "Follow-ups to book", tone: "hold" },
     { id: "rescheduled", label: "Rescheduled", value: summary.rescheduled, unit: "shifted", meta: "Show rescheduled", tone: "info" },
     { id: "leave", label: "On leave", value: summary.onLeave, unit: "staff off", meta: `of ${summary.practitioners} psychologists`, tone: "leave" },
   ];
@@ -358,6 +373,18 @@ export default function ScheduleBoard({ viewer, notify, onOpenClient, compact = 
             </button>
           </div>
         </div>
+      )}
+
+      {ready && canManage && (
+        <FollowUpsToBook
+          items={(data.followUps || []).filter((item) => item.start >= startOfDay(now))}
+          names={names}
+          onOpen={setOpenFollowUp}
+          onShowDay={(day) => {
+            setDate(startOfDay(day));
+            setView("cards");
+          }}
+        />
       )}
 
       {view === "month" ? (
@@ -481,8 +508,7 @@ export default function ScheduleBoard({ viewer, notify, onOpenClient, compact = 
 
           {!compact && ready && data.slotService && (
             <p className="subtle-text sched-note">
-              Slots are {data.slotService.duration_minutes}-minute sessions{data.slotService.buffer_minutes ? ` with ${data.slotService.buffer_minutes} minutes between them` : ""}, inside each
-              psychologist&apos;s working hours. Capacity counts those slots, minus leave.
+              {data.slotService.duration_minutes}-minute slots{data.slotService.buffer_minutes ? `, ${data.slotService.buffer_minutes} min gap` : ""}
             </p>
           )}
 
@@ -522,13 +548,14 @@ export default function ScheduleBoard({ viewer, notify, onOpenClient, compact = 
                   onMarkSlotUnavailable={markSlotUnavailable}
                   onFreeSlot={freeSlot}
                   onToggleLeave={toggleLeave}
+                  onOpenFollowUp={canManage ? setOpenFollowUp : null}
                 />
               ))}
             </div>
           )}
 
           {ready && visibleDays.length > 0 && view === "grid" && (
-            <MasterGrid days={visibleDays} matches={filtering ? slotMatches : null} canManage={canManage} onBook={bookSlot} onOpen={setOpenAppt} />
+            <MasterGrid days={visibleDays} matches={filtering ? slotMatches : null} canManage={canManage} onBook={bookSlot} onOpen={setOpenAppt} onOpenFollowUp={canManage ? setOpenFollowUp : null} />
           )}
 
           {!compact && ready && <DailyRoster rows={rosterRows} slotLabels={labels} psychologistNames={names} allAppointments={data.appointments} onOpen={setOpenAppt} />}
@@ -554,6 +581,16 @@ export default function ScheduleBoard({ viewer, notify, onOpenClient, compact = 
         />
       )}
 
+      {openFollowUp && (
+        <FollowUpBookingDialog
+          followUp={openFollowUp}
+          psychologistNames={names}
+          notify={notify}
+          onClose={() => setOpenFollowUp(null)}
+          onChanged={refresh}
+        />
+      )}
+
       {confirm && (
         <ConfirmDialog title={confirm.title} confirmLabel={confirm.label} danger={confirm.danger} onConfirm={confirm.run} onClose={() => setConfirm(null)}>
           <p>{confirm.body}</p>
@@ -562,5 +599,45 @@ export default function ScheduleBoard({ viewer, notify, onOpenClient, compact = 
 
       {workflow.dialogs}
     </>
+  );
+}
+
+/* Follow-ups the psychologists recorded that still need booking, soonest first. "Book" opens the booking dialog
+   (confirm the held time with the client, or choose a time). */
+function FollowUpsToBook({ items, names, onOpen, onShowDay }) {
+  const [all, setAll] = useState(false);
+  if (items.length === 0) return null;
+  const shown = all ? items : items.slice(0, 5);
+  return (
+    <section className="fu-book" aria-labelledby="fu-book-title">
+      <header className="fu-book-head">
+        <h2 id="fu-book-title">
+          Follow-ups to book <span className="fu-book-count">{items.length}</span>
+        </h2>
+      </header>
+      <ul className="fu-book-list">
+        {shown.map((item) => (
+          <li key={item.id}>
+            <button type="button" className="fu-book-when" onClick={() => onShowDay(item.start)} title="Show this day">
+              <b>{item.start.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })}</b>
+              <small>{item.allDay ? "Time to be set" : formatClock24(item.start)}</small>
+            </button>
+            <span className="fu-book-who">
+              <strong>{item.clientName}</strong>
+              <small>{names[item.psychologistId] || "Psychologist"}</small>
+            </span>
+            <span className="slot-status tone-hold">{item.allDay ? "Needs a time" : item.statusLabel}</span>
+            <button type="button" className="btn btn-sm btn-primary" onClick={() => onOpen(item.followUp)}>
+              Book
+            </button>
+          </li>
+        ))}
+      </ul>
+      {items.length > 5 && (
+        <button type="button" className="link-btn" onClick={() => setAll((value) => !value)}>
+          {all ? "Show fewer" : `Show all ${items.length}`}
+        </button>
+      )}
+    </section>
   );
 }

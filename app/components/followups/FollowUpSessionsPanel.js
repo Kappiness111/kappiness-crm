@@ -5,6 +5,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import Dialog from "../Dialog";
 import Icon from "../Icon";
 import ReasonDialog from "../ReasonDialog";
+import { FOLLOW_UP_CANCEL_REASONS } from "../../lib/followUpReasons";
 import FollowUpDrawer from "./FollowUpDrawer";
 import ReminderUpdateDialog from "./ReminderUpdateDialog";
 import FollowUpRecommendationForm from "../psychologist-dashboard/FollowUpRecommendationForm";
@@ -12,6 +13,7 @@ import useAppointmentWorkflow from "../scheduling/useAppointmentWorkflow";
 import { Badge, DeliveryBadge, FollowUpStateBadge, ResponseBadge } from "../ui/StatusBadges";
 import { describeAppointmentError, listAppointments } from "../../lib/appointmentsApi";
 import { buildFollowUpSessions, followUpCounts } from "../../lib/followUpSessions";
+import { filterRecommendationsBySessionDate } from "../../lib/followUpRecordViews";
 import { formatDate, formatTime } from "../../lib/leads";
 import { listReminders } from "../../lib/remindersApi";
 import { closeRecommendation, listRecommendations, updateRecommendation } from "../../lib/sessionsApi";
@@ -45,7 +47,16 @@ function ReminderCell({ reminder }) {
 /* Follow-up sessions: psychologist recommendations, their bookings and the two reminders of each booking.
    viewer: { isStaff, isAdmin, ownPsychologist }. psychologistId limits the list (psychologist workspace).
    Reminders are readable by CRM staff only, so psychologists see sessions without reminder columns. */
-export default function FollowUpSessionsPanel({ viewer, psychologistId = null, psychologistNames = {}, notify, onOpenClient, initialFocusId = null, initialView = null }) {
+export default function FollowUpSessionsPanel({
+  viewer,
+  psychologistId = null,
+  psychologistNames = {},
+  notify,
+  onOpenClient,
+  initialFocusId = null,
+  initialView = null,
+  dateFilter = "",
+}) {
   const [data, setData] = useState({ status: "loading", message: "", recs: [], appts: [], reminders: [] });
   const [reload, setReload] = useState(0);
   const [view, setView] = useState(() => (VIEWS.some((item) => item.id === initialView) ? initialView : "action"));
@@ -91,11 +102,12 @@ export default function FollowUpSessionsPanel({ viewer, psychologistId = null, p
       ),
     [data, now]
   );
-  const counts = useMemo(() => followUpCounts(rows), [rows]);
+  const dateRows = useMemo(() => filterRecommendationsBySessionDate(rows, dateFilter), [rows, dateFilter]);
+  const counts = useMemo(() => followUpCounts(dateRows), [dateRows]);
 
   const visible = useMemo(() => {
     const term = search.trim().toLowerCase();
-    return rows.filter((row) => {
+    return dateRows.filter((row) => {
       if (!inView[view](row)) return false;
       if (psychologistFilter !== "all" && String(row.psychologistId) !== psychologistFilter) return false;
       if (!term) return true;
@@ -103,10 +115,12 @@ export default function FollowUpSessionsPanel({ viewer, psychologistId = null, p
         String(field || "").toLowerCase().includes(term)
       );
     });
-  }, [rows, view, search, psychologistFilter, psychologistNames]);
+  }, [dateRows, view, search, psychologistFilter, psychologistNames]);
 
-  const selected = selectedId ? rows.find((row) => row.id === selectedId) || null : null;
-  const psychologistIds = [...new Set(rows.map((row) => String(row.psychologistId)))];
+  const selected = selectedId
+    ? dateRows.find((row) => row.id === selectedId) || (selectedId === initialFocusId ? rows.find((row) => row.id === selectedId) : null)
+    : null;
+  const psychologistIds = [...new Set(dateRows.map((row) => String(row.psychologistId)))];
   const loading = data.status === "loading";
 
   return (
@@ -192,7 +206,7 @@ export default function FollowUpSessionsPanel({ viewer, psychologistId = null, p
           )}
           <span className="spacer" />
           <span className="count">
-            {visible.length} of {rows.length}
+            {visible.length} of {dateRows.length}
           </span>
         </div>
 
@@ -201,8 +215,22 @@ export default function FollowUpSessionsPanel({ viewer, psychologistId = null, p
         )}
         {loading && <LoadingState label="Loading follow-up sessions…" />}
         {data.status === "ready" && visible.length === 0 && (
-          <EmptyState icon="checkCircle" title={rows.length === 0 ? "No follow-up sessions yet" : "Nothing in this view"}>
-            {rows.length === 0 ? "Follow-ups are recommended after a completed session." : "Try another tab, search or filter."}
+          <EmptyState
+            compact
+            icon="checkCircle"
+            title={
+              dateRows.length === 0
+                ? dateFilter
+                  ? "No recommendations from sessions on this date."
+                  : "No recommendations across all dates."
+                : "Nothing in this view"
+            }
+          >
+            {dateRows.length === 0
+              ? dateFilter
+                ? "Recommendations are shown by the date of their originating session."
+                : "Recommendations will appear here after a follow-up is recommended."
+              : "Try another tab, search, or filter."}
           </EmptyState>
         )}
         {data.status === "ready" && visible.length > 0 && (
@@ -316,19 +344,20 @@ export default function FollowUpSessionsPanel({ viewer, psychologistId = null, p
 
       {closing && (
         <ReasonDialog
-          title="Close follow-up"
+          title="Close or cancel follow-up"
           subtitle={`Recommended for ${formatDate(closing.recommended_date)}`}
           label="Outcome"
           confirmLabel="Close follow-up"
           choices={[
             { value: "Completed", label: "Follow-up done" },
-            { value: "Dismissed", label: "Not needed / declined" },
+            { value: "Dismissed", label: "Cancel follow-up" },
           ]}
+          reasons={{ Dismissed: FOLLOW_UP_CANCEL_REASONS }}
           onClose={() => setClosing(null)}
           onSubmit={async (outcome, status) => {
             try {
               await closeRecommendation(closing.id, status, outcome);
-              notify(status === "Completed" ? "Follow-up closed as done" : "Follow-up dismissed");
+              notify(status === "Completed" ? "Follow-up closed as done" : "Follow-up cancelled");
               refresh();
               return { ok: true };
             } catch (error) {

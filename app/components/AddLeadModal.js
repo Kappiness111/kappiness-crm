@@ -6,6 +6,7 @@ import Icon from "./Icon";
 import ModalShell from "./ModalShell";
 import PsychologistPicker from "./PsychologistPicker";
 import { normalizePhone, phoneInputError } from "../lib/phone";
+import { FilterChips } from "./ui/Controls";
 import { clientIdLabel } from "../lib/clientsApi";
 import { INITIAL_STATUSES, clientsWithPhone, confirmedLeadErrors, matchKey } from "../lib/newLead";
 import {
@@ -258,13 +259,11 @@ export default function AddLeadModal({
 
     if (errorCount > 0) {
       const first = FIELD_ORDER.find((field) => errors[field]);
-      const focusFirst = () => first && document.getElementById(`add-${first}`)?.focus();
       if (errors.email && !showMore) {
-        // The email field is unmounted while collapsed: open the section, then focus once it renders.
         setShowMore(true);
-        requestAnimationFrame(focusFirst);
-      } else {
-        focusFirst();
+        requestAnimationFrame(() => document.getElementById("add-email")?.focus());
+      } else if (first) {
+        document.getElementById(`add-${first}`)?.focus();
       }
       return;
     }
@@ -528,6 +527,16 @@ export default function AddLeadModal({
               </div>
             </Box>
 
+            {/* Service choices are shown directly (not under "optional details"); one is always selected. */}
+            <div className="fwrap">
+              <span className="field-label" id="add-service_interest-label">Service of interest</span>
+              <FilterChips
+                label="Service of interest"
+                value={values.service_interest}
+                onChange={(service) => setField("service_interest", service)}
+                options={SERVICES.map((service) => ({ value: service, label: service }))}
+              />
+            </div>
           </div>
 
           <div className="al-col">
@@ -627,40 +636,31 @@ export default function AddLeadModal({
               </button>
               {moreOpen && (
                 <div id="add-more-fields" className="al-more-fields">
-                <Box id="add-email" label="Email ID" error={visibleError("email")}>
-                  <input
-                    {...props("email")}
-                    type="email"
-                    autoComplete="off"
-                    value={values.email}
-                    onChange={onChange("email")}
-                    onBlur={onBlur("email")}
-                  />
-                </Box>
-
-                <Box id="add-service_interest" label="Service of interest">
-                  <select {...props("service_interest")} value={values.service_interest} onChange={onChange("service_interest")}>
-                    {SERVICES.map((service) => (
-                      <option key={service}>{service}</option>
-                    ))}
-                  </select>
-                </Box>
-
-                <Box id="add-assigned_staff" label="Assigned staff">
-                  <input
-                    {...props("assigned_staff")}
-                    list="add-staff-options"
-                    autoComplete="off"
-                    value={values.assigned_staff}
-                    onChange={onChange("assigned_staff")}
-                    placeholder="Select or type a name"
-                  />
-                  <datalist id="add-staff-options">
-                    {staffOptions.map((name) => (
-                      <option key={name} value={name} />
-                    ))}
-                  </datalist>
-                </Box>
+                  <Box id="add-email" label="Email ID" error={visibleError("email")}>
+                    <input
+                      {...props("email")}
+                      type="email"
+                      autoComplete="off"
+                      value={values.email}
+                      onChange={onChange("email")}
+                      onBlur={onBlur("email")}
+                    />
+                  </Box>
+                  <Box id="add-assigned_staff" label="Assigned staff">
+                    <input
+                      {...props("assigned_staff")}
+                      list="add-staff-options"
+                      autoComplete="off"
+                      value={values.assigned_staff}
+                      onChange={onChange("assigned_staff")}
+                      placeholder="Select or type a name"
+                    />
+                    <datalist id="add-staff-options">
+                      {staffOptions.map((name) => (
+                        <option key={name} value={name} />
+                      ))}
+                    </datalist>
+                  </Box>
                 </div>
               )}
             </div>

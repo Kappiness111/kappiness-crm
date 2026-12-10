@@ -9,7 +9,7 @@ import {
   listAppointments,
   recordAttendance,
 } from "./appointmentsApi";
-import { createRecommendation, getSessionByAppointment } from "./sessionsApi";
+import { createRecommendation, getSessionByAppointment, isFollowUpSession, listSessions } from "./sessionsApi";
 
 export const CAPABILITIES = {
   read: true,
@@ -35,7 +35,7 @@ export function normalizeAppointment(row) {
     psychologistId: row.psychologist_id,
     start,
     end,
-    type: row.recommendation_id ? "follow_up" : "regular",
+    type: "regular",
     status: STATUS_KEYS.includes(status) ? status : "scheduled",
     serviceType: row.service_type || "",
     notes: row.notes || "",
@@ -47,8 +47,17 @@ export function normalizeAppointment(row) {
 export async function fetchAppointments(psychologistId, rangeStart, rangeEnd) {
   if (!psychologistId) return { supported: true, items: [] };
   try {
-    const rows = await listAppointments({ psychologistId, from: rangeStart, to: rangeEnd });
-    return { supported: true, items: rows.map(normalizeAppointment).filter(Boolean) };
+    const [rows, sessions] = await Promise.all([
+      listAppointments({ psychologistId, from: rangeStart, to: rangeEnd }),
+      listSessions({ psychologistId, from: rangeStart, to: rangeEnd }),
+    ]);
+    const sessionsByAppointment = new Map(sessions.filter((row) => row.appointment_id).map((row) => [row.appointment_id, row]));
+    const items = rows.map(normalizeAppointment).filter(Boolean);
+    items.forEach((item) => {
+      const session = sessionsByAppointment.get(item.id);
+      if (session) item.type = isFollowUpSession(session) ? "follow_up" : "regular";
+    });
+    return { supported: true, items };
   } catch (error) {
     if (isMissingBackend(error)) return { supported: false, items: [] };
     throw error;

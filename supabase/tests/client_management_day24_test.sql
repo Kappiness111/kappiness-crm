@@ -107,7 +107,7 @@ BEGIN
      OR md5(replace((SELECT prosrc FROM pg_proc WHERE oid = 'public.update_lead_with_history(uuid,text,jsonb,jsonb)'::regprocedure), E'\r', ''))
        <> '0a62ea753396e7da751446e34373c29e'
      OR md5(replace((SELECT prosrc FROM pg_proc WHERE oid = 'public.enforce_lead_workflow()'::regprocedure), E'\r', ''))
-       <> '7c9f820ac5dd11e57e6b4a11b2785a6b' THEN
+       <> '6825deee78111b9c4536dfa9cea23ce6' THEN
     RAISE EXCEPTION 'FAIL T0: a Day 21 / Day 23 function changed';
   END IF;
   RAISE NOTICE 'PASS T0: catalog (phone number not unique, audit policy, grants)';
@@ -419,15 +419,19 @@ BEGIN
          '00000000-0000-4000-b024-000000000001', f.svc, f.t0 + interval '5 hours', NULL, NULL);
   IF (v ->> 'link_created')::boolean OR (v ->> 'client_id')::uuid <> ca THEN RAISE EXCEPTION 'FAIL T3h: %', v; END IF;
 
-  -- T3i: the Day 21 transition rules still apply and nothing is kept, not even the link.
+  -- T3i: the lead transition rules still apply and nothing is kept, not even the link. A closed (Lost Lead) lead
+  -- cannot be Confirmed (New Lead and Contacted can since 20261204140000). The Lost Lead change is inside this
+  -- block, so it is rolled back together with the refused conversion.
   BEGIN
-    PERFORM public.convert_lead_to_existing_client('00000000-0000-4000-c024-00000000000f', 'New Lead', ca,
+    UPDATE public.leads SET status = 'Lost Lead', not_converted_reason = 'T3i'
+     WHERE id = '00000000-0000-4000-c024-00000000000f';
+    PERFORM public.convert_lead_to_existing_client('00000000-0000-4000-c024-00000000000f', 'Lost Lead', ca,
               '00000000-0000-4000-b024-000000000001', f.svc, f.t0 + interval '6 hours', NULL, NULL);
-    RAISE EXCEPTION 'FAIL T3i: New Lead converted';
+    RAISE EXCEPTION 'FAIL T3i: Lost Lead converted';
   EXCEPTION WHEN OTHERS THEN
     GET STACKED DIAGNOSTICS v_state = RETURNED_SQLSTATE, v_msg = MESSAGE_TEXT;
     IF v_msg LIKE 'FAIL%' THEN RAISE; END IF;
-    IF v_state <> 'P0001' OR v_msg NOT LIKE 'A lead cannot move from New Lead to Confirmed%' THEN RAISE EXCEPTION 'FAIL T3i: % %', v_state, v_msg; END IF;
+    IF v_state <> 'P0001' OR v_msg NOT LIKE 'A lead cannot move from Lost Lead to Confirmed%' THEN RAISE EXCEPTION 'FAIL T3i: % %', v_state, v_msg; END IF;
   END;
   IF EXISTS (SELECT 1 FROM public.lead_client_links WHERE lead_id = '00000000-0000-4000-c024-00000000000f')
      OR (SELECT status FROM public.leads WHERE id = '00000000-0000-4000-c024-00000000000f') <> 'New Lead' THEN

@@ -27,8 +27,8 @@ export const REASON_REQUIRED_STATUSES = ["Not Interested", "Lost Lead"];
 // Allowed lead status changes. Confirmed, Not Interested and Lost Lead are final. The database trigger
 // enforce_lead_workflow (migration 20261123150448) applies the same table, so this only keeps the menus honest.
 export const STATUS_TRANSITIONS = {
-  "New Lead": ["Contacted", "Interested", "Follow-up Required", "Awaiting Confirmation", "Not Interested", "Lost Lead"],
-  Contacted: ["Interested", "Follow-up Required", "Awaiting Confirmation", "Not Interested", "Lost Lead"],
+  "New Lead": ["Contacted", "Interested", "Follow-up Required", "Awaiting Confirmation", "Confirmed", "Not Interested", "Lost Lead"],
+  Contacted: ["Interested", "Follow-up Required", "Awaiting Confirmation", "Confirmed", "Not Interested", "Lost Lead"],
   Interested: ["Follow-up Required", "Awaiting Confirmation", "Confirmed", "Not Interested", "Lost Lead"],
   "Follow-up Required": ["Contacted", "Interested", "Awaiting Confirmation", "Confirmed", "Not Interested", "Lost Lead"],
   "Awaiting Confirmation": ["Follow-up Required", "Confirmed", "Not Interested", "Lost Lead"],
@@ -44,7 +44,7 @@ export function statusOptions(current) {
 }
 
 // Explains how an open lead reaches Confirmed when it cannot move there directly. Derived from STATUS_TRANSITIONS:
-// only Interested, Follow-up Required and Awaiting Confirmation can move to Confirmed.
+// every open status can now move to Confirmed directly (migration 20261204140000), so this returns "" for them.
 export function confirmPathHint(current) {
   const next = STATUS_TRANSITIONS[current] || [];
   if (next.length === 0 || next.includes(CONFIRMED_STATUS)) return "";

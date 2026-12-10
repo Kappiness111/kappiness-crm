@@ -48,7 +48,7 @@ export default function FollowUpDrawer({
 
   const actions = current ? workflow.actionsFor(current) : [];
   const ownId = viewer.ownPsychologist ? String(viewer.ownPsychologist.id) : null;
-  const canBook = rec.status === "Open" && !current && (viewer.isStaff || ownId === String(rec.psychologist_id));
+  const canBook = rec.status === "Open" && !current && viewer.isStaff;
   const canClose = viewer.isStaff && (rec.status === "Open" || rec.status === "Scheduled");
   const canEdit = rec.status === "Open" && ownId === String(rec.psychologist_id);
 
@@ -183,7 +183,7 @@ export default function FollowUpDrawer({
             )}
             {actions.includes("missed") && (
               <button type="button" className="btn btn-sm" disabled={workflow.busyId === current.id} onClick={() => workflow.runAction(current, "missed")}>
-                Mark as missed
+                Mark as did not attend
               </button>
             )}
             {actions.includes("cancel") && (

@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import Icon from "../Icon";
 import ModalShell from "../ModalShell";
 import { StatusPill } from "../AppointmentTable";
-import { Badge, DeliveryBadge, ResponseBadge } from "../ui/StatusBadges";
+import { DeliveryBadge, ResponseBadge, SessionKindTag } from "../ui/StatusBadges";
 import SessionChecklist from "./SessionChecklist";
 import SessionFollowUpDecision from "./SessionFollowUpDecision";
 import styles from "./checklist.module.css";
@@ -94,6 +94,7 @@ export default function SessionDetailsPanel({
           session,
           followUpRequired: session && followUpFlags[session.id] ? followUpFlags[session.id].required : undefined,
           followUpDate: session && followUpFlags[session.id] ? followUpFlags[session.id].date : null,
+          noFollowUpReason: session && followUpFlags[session.id] ? followUpFlags[session.id].reason : null,
           followUpFlagError,
           checklist,
           activity,
@@ -119,7 +120,7 @@ export default function SessionDetailsPanel({
 
   const ready = data.status === "ready";
   const appt = ready ? data.appt : appointment;
-  const kind = sessionKind(appt, ready ? data.session : null);
+  const kind = sessionKind(ready ? data.session : null);
   const canTick = isStaff || (ownId && ownId === String(appt.psychologist_id));
   const canEditDecision = ownId && String(appt.psychologist_id) === ownId;
   const actions = workflow.actionsFor(appt);
@@ -169,7 +170,7 @@ export default function SessionDetailsPanel({
               </span>
             </div>
             <div className={styles.summaryRow}>
-              <Badge tone={kind.followUp ? "info" : "neutral"}>{kind.label}</Badge>
+              <SessionKindTag followUp={kind.followUp} />
               <StatusPill status={appt.status} label={appt.status === "Scheduled" ? "Yet to confirm" : appointmentStatusLabel(appt.status)} />
               {ready && data.original ? <span className="muted">Rescheduled from {formatDate(data.original.starts_at)}</span> : null}
             </div>
@@ -200,7 +201,7 @@ export default function SessionDetailsPanel({
                 )}
                 {actions.includes("missed") && (
                   <button type="button" className="btn btn-sm" disabled={Boolean(busy) || workflow.busyId === appt.id} onClick={() => workflow.runAction(appt, "missed")}>
-                    Mark as missed
+                    Mark as did not attend
                   </button>
                 )}
                 {actions.includes("reschedule") && (
@@ -276,7 +277,7 @@ export default function SessionDetailsPanel({
                   <SessionFollowUpDecision key={`${data.session.id}|${tick}`} sessionId={data.session.id} notify={notify} canEdit={false} />
                   {onOpenFollowUps && (
                     <button type="button" className="btn btn-primary btn-sm" onClick={() => onOpenFollowUps({ sessionId: data.session.id })}>
-                      Record or change the follow-up in Follow-ups
+                      Record follow-up decision (in Follow-ups)
                     </button>
                   )}
                 </>
@@ -287,8 +288,8 @@ export default function SessionDetailsPanel({
                   {data.followUpRequired === true
                     ? "The psychologist recorded that a follow-up is required."
                     : data.followUpRequired === false
-                      ? "The psychologist recorded that no follow-up is required."
-                      : "The psychologist will record the follow-up decision."}
+                      ? `The psychologist recorded that no follow-up is required.${data.noFollowUpReason ? ` Reason: ${data.noFollowUpReason}` : ""}`
+                      : "The psychologist has not recorded the follow-up decision yet."}
                 </p>
               )}
             </section>
@@ -341,7 +342,7 @@ export default function SessionDetailsPanel({
                       Follow-up required{data.followUpDate ? ` · ${formatDate(data.followUpDate)}` : ""}
                     </span>
                   ) : (
-                    <span className="muted">{data.followUpRequired === false || data.noFollowUpNeeded ? "No follow-up needed" : "No follow-up planned"}</span>
+                    <span className="muted">{data.followUpRequired === false || data.noFollowUpNeeded ? "No follow-up required" : "No follow-up planned yet"}</span>
                   )}
                 </div>
               </div>
