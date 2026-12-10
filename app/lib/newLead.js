@@ -1,15 +1,23 @@
 /* Rules for the Add Lead form: which status a new lead may start in, what a lead created directly as Confirmed needs,
    what is inserted, and the history entry it gets. Shared by AddLeadModal.js and page.js.
 
-   The database stays the authority. Both triggers on leads also run on INSERT: enforce_lead_workflow (BEFORE) refuses a
-   Confirmed lead without an active psychologist, and sync_client_from_lead (AFTER) creates its one client profile in
-   the same transaction. Nothing here creates a client, an appointment or a session. */
+   The database stays the authority. Lead triggers also run on INSERT: the workflow trigger refuses a Confirmed lead
+   without an active psychologist, the assignment guard rejects inactive psychologists, and sync_client_from_lead
+   creates its one client profile in the same transaction. Nothing here creates an appointment or a session. */
 
-import { CONFIRMED_STATUS, CONFIRM_NEEDS_PSYCHOLOGIST, DEFAULT_STATUS, formatDateTime, parseDate } from "./leads.js";
+import {
+  buildLostReason,
+  CONFIRMED_STATUS,
+  CONFIRM_NEEDS_PSYCHOLOGIST,
+  DEFAULT_STATUS,
+  formatDateTime,
+  isReasonRequired,
+  parseDate,
+  STATUSES,
+} from "./leads.js";
 import { normalizePhone } from "./phone.js";
 
-// Every other status is reached from New Lead through the normal workflow (STATUS_TRANSITIONS).
-export const INITIAL_STATUSES = [DEFAULT_STATUS, CONFIRMED_STATUS];
+export const INITIAL_STATUSES = [...STATUSES];
 
 export const CONFIRM_NEEDS_ACTIVE_PSYCHOLOGIST = "The selected psychologist is not active. Choose an active psychologist.";
 export const CONFIRM_NEEDS_CLIENT_CHOICE =
@@ -30,13 +38,19 @@ export function matchKey(clients) {
     .join(",");
 }
 
-// Extra errors for a lead that starts as Confirmed; {} for any other status.
+// Validate an optional psychologist assignment, and the extra requirements for a Confirmed lead.
 export function confirmedLeadErrors(values, { psychologists = [], matches = [] } = {}) {
-  if (values.status !== CONFIRMED_STATUS) return {};
   const errors = {};
-  const psychologist = psychologists.find((item) => String(item.id) === String(values.assigned_psychologist_id));
-  if (!values.assigned_psychologist_id) errors.assigned_psychologist_id = CONFIRM_NEEDS_PSYCHOLOGIST;
-  else if (!psychologist || !psychologist.active) errors.assigned_psychologist_id = CONFIRM_NEEDS_ACTIVE_PSYCHOLOGIST;
+  const psychologist = values.assigned_psychologist_id
+    ? psychologists.find((item) => String(item.id) === String(values.assigned_psychologist_id))
+    : null;
+  if (values.assigned_psychologist_id && (!psychologist || !psychologist.active)) {
+    errors.assigned_psychologist_id = CONFIRM_NEEDS_ACTIVE_PSYCHOLOGIST;
+  } else if (values.status === CONFIRMED_STATUS && !values.assigned_psychologist_id) {
+    errors.assigned_psychologist_id = CONFIRM_NEEDS_PSYCHOLOGIST;
+  }
+  if (values.status !== CONFIRMED_STATUS) return errors;
+
   // A Confirmed lead gets its own client at once and can never be linked to another one afterwards
   // (link_lead_to_client refuses it), so with matching clients staff must choose, as in the Day 24 booking dialog.
   if (matches.length > 0 && values.separate_client_key !== matchKey(matches)) {
@@ -46,7 +60,7 @@ export function confirmedLeadErrors(values, { psychologists = [], matches = [] }
 }
 
 // The row inserted into leads. `id` stays the same when a failed save is retried, so a save whose response was lost
-// cannot create a second lead (and with it a second client). The psychologist is only sent for a Confirmed lead.
+// cannot create a second lead (and with it a second client).
 export function newLeadPayload(values, id) {
   const status = values.status || DEFAULT_STATUS;
   return {
@@ -61,7 +75,10 @@ export function newLeadPayload(values, id) {
     assigned_staff: values.assigned_staff || null,
     next_follow_up_at: values.next_follow_up_at ? parseDate(values.next_follow_up_at)?.toISOString() || null : null,
     status,
-    ...(status === CONFIRMED_STATUS ? { assigned_psychologist_id: values.assigned_psychologist_id } : {}),
+    ...(isReasonRequired(status)
+      ? { not_converted_reason: buildLostReason(values.lost_reason, values.lost_detail) }
+      : {}),
+    ...(values.assigned_psychologist_id ? { assigned_psychologist_id: values.assigned_psychologist_id } : {}),
   };
 }
 

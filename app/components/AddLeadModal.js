@@ -12,8 +12,13 @@ import { INITIAL_STATUSES, clientsWithPhone, confirmedLeadErrors, matchKey } fro
 import {
   CONFIRMED_STATUS,
   DEFAULT_STATUS,
+  LOST_DETAIL_LIMIT,
+  LOST_REASONS,
+  LOST_REASON_OTHER,
   NOTES_LIMIT,
   CONTACT_METHODS,
+  isReasonRequired,
+  reasonLabel,
   SERVICES,
   SOURCES,
   formatDate,
@@ -21,6 +26,7 @@ import {
   parseDate,
   quickFollowUpValue,
   toInputValue,
+  validateLostReason,
 } from "../lib/leads";
 
 function Box({ id, label, required = false, error, hint, className = "", children }) {
@@ -59,9 +65,11 @@ function makeInitialValues(staffName = "") {
     assigned_staff: staffName,
     next_follow_up_at: "",
     status: DEFAULT_STATUS,
-    // Only used when the lead starts as Confirmed (app/lib/newLead.js).
+    // Optional for other statuses; required when the lead starts as Confirmed.
     assigned_psychologist_id: "",
     separate_client_key: "",
+    lost_reason: "",
+    lost_detail: "",
   };
 }
 
@@ -73,6 +81,8 @@ const FIELD_ORDER = [
   "source",
   "contact_method",
   "assigned_psychologist_id",
+  "lost_reason",
+  "lost_detail",
   "notes",
   "next_follow_up_at",
 ];
@@ -85,6 +95,11 @@ function matchingClients(phone, clients, phoneMatches) {
 
 function validate(values, leads, matches, psychologists) {
   const errors = confirmedLeadErrors(values, { psychologists, matches });
+  if (isReasonRequired(values.status)) {
+    const reasonErrors = validateLostReason(values.lost_reason, values.lost_detail, values.status);
+    if (reasonErrors.choice) errors.lost_reason = reasonErrors.choice;
+    if (reasonErrors.detail) errors.lost_detail = reasonErrors.detail;
+  }
   const name = values.full_name.trim();
   const phoneError = phoneInputError(values.phone);
 
@@ -553,20 +568,49 @@ export default function AddLeadModal({
                 </Box>
               )}
 
-              {startsConfirmed && (
-                <PsychologistPicker
-                  id="add-assigned_psychologist_id"
-                  label="Assigned psychologist *"
-                  psychologists={psychologists}
-                  availability={availability}
-                  value={values.assigned_psychologist_id || null}
-                  onChange={(value) => setField("assigned_psychologist_id", value ? String(value) : "")}
-                  disabled={isSaving}
-                  loadState={psychologistsState}
-                  onRetry={onRetryPsychologists}
-                  error={visibleError("assigned_psychologist_id")}
-                />
+              {isReasonRequired(values.status) && (
+                <>
+                  <Box id="add-lost_reason" label={reasonLabel(values.status)} required error={visibleError("lost_reason")}>
+                    <select {...props("lost_reason")} value={values.lost_reason} onChange={onChange("lost_reason")}>
+                      <option value="" disabled>Choose a reason</option>
+                      {LOST_REASONS.map((reason) => (
+                        <option key={reason} value={reason}>{reason}</option>
+                      ))}
+                    </select>
+                  </Box>
+                  {values.lost_reason === LOST_REASON_OTHER && (
+                    <Box
+                      id="add-lost_detail"
+                      label="Explanation"
+                      required
+                      error={visibleError("lost_detail")}
+                      hint={`${values.lost_detail.length}/${LOST_DETAIL_LIMIT} characters`}
+                    >
+                      <input
+                        {...props("lost_detail")}
+                        type="text"
+                        maxLength={LOST_DETAIL_LIMIT}
+                        value={values.lost_detail}
+                        onChange={onChange("lost_detail")}
+                        placeholder="For example: Moved abroad for work"
+                      />
+                    </Box>
+                  )}
+                </>
               )}
+
+              <PsychologistPicker
+                id="add-assigned_psychologist_id"
+                label={startsConfirmed ? "Assigned psychologist *" : "Assigned psychologist"}
+                psychologists={psychologists}
+                availability={availability}
+                value={values.assigned_psychologist_id || null}
+                onChange={(value) => setField("assigned_psychologist_id", value ? String(value) : "")}
+                disabled={isSaving}
+                loadState={psychologistsState}
+                onRetry={onRetryPsychologists}
+                error={visibleError("assigned_psychologist_id")}
+              />
 
               <Box id="add-next_follow_up_at" label="Next follow up" error={visibleError("next_follow_up_at")}>
                 <input

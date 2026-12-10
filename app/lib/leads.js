@@ -191,6 +191,9 @@ export function describeLeadError(error, fallback = "Could not save your changes
     console.error("leads_status_check rejected the status; migration 202611030002 may be missing:", error);
     return "This status can't be saved yet because the database needs an update. Please let your administrator know.";
   }
+  if (code === "23514" && /assigned psychologist is not active/i.test(text)) {
+    return "The selected psychologist is no longer active. Choose an active psychologist.";
+  }
   if (code === "23514") return "One of these values isn't allowed. Please check the form and try again.";
   if (code === "23503") return "The selected psychologist no longer exists. Refresh the page and choose again.";
   if (code === "23502") return "A required field is missing. Please fill in every required field.";

@@ -12,7 +12,7 @@
 --
 -- PRECONDITIONS
 --   The production path from supabase/test-bootstrap/README.md (bootstrap + 202611030002 + 202611040001 +
---   202611130001 + 202611130002), then 20261123150448.
+--   202611130001 + 202611130002), then 20261123150448 and 20261210120000.
 --
 -- WHAT IS COVERED
 --   T0  catalog: constraint, default, triggers, function settings/grants, RLS + membership policies, backup table
@@ -67,8 +67,13 @@ BEGIN
 
   SELECT string_agg(t.tgname::text || ':' || t.tgenabled::text, ',' ORDER BY t.tgname) INTO v_text
   FROM pg_trigger AS t WHERE t.tgrelid = 'public.leads'::regclass AND NOT t.tgisinternal;
-  IF v_text IS DISTINCT FROM 'leads_enforce_workflow:O,leads_sync_client:O,set_lead_code:O' THEN
+  IF v_text IS DISTINCT FROM 'leads_assigned_psychologist_active:O,leads_enforce_workflow:O,leads_sync_client:O,set_lead_code:O' THEN
     RAISE EXCEPTION 'FAIL T0: triggers on leads are %', v_text;
+  END IF;
+  IF NOT coalesce((SELECT prosecdef FROM pg_proc
+                   WHERE oid = to_regprocedure('public.enforce_active_lead_psychologist()')), false)
+     OR has_function_privilege('authenticated', 'public.enforce_active_lead_psychologist()', 'EXECUTE') THEN
+    RAISE EXCEPTION 'FAIL T0: active psychologist assignment guard must be SECURITY DEFINER and not API-callable';
   END IF;
 
   IF EXISTS (SELECT 1 FROM pg_proc
@@ -449,6 +454,7 @@ DO $$
 DECLARE
   c record;
   refused boolean;
+  v_message text;
   v_lead record;
   failures text := '';
 BEGIN
@@ -481,6 +487,26 @@ BEGIN
   END;
   IF NOT refused THEN failures := failures || E'\n  direct UPDATE: Confirmed without psychologist allowed'; END IF;
 
+  refused := false;
+  BEGIN
+    INSERT INTO public.leads (id, full_name, phone, status, assigned_psychologist_id)
+    VALUES ('00000000-0000-4000-c100-000000000049', 'D21 inactive assignment insert', '+910000004009',
+            'Interested', '00000000-0000-4000-b000-000000000004');
+  EXCEPTION WHEN check_violation THEN refused := true; v_message := SQLERRM;
+  END;
+  IF NOT refused THEN failures := failures || E'\n  INSERT: inactive psychologist assignment allowed on an open lead'; END IF;
+  IF v_message NOT ILIKE '%assigned psychologist is not active%' THEN
+    failures := failures || format(E'\n  INSERT: unexpected inactive-assignment message: %s', v_message);
+  END IF;
+
+  refused := false;
+  BEGIN
+    UPDATE public.leads SET assigned_psychologist_id = '00000000-0000-4000-b000-000000000004'
+    WHERE id = '00000000-0000-4000-c100-000000000041';
+  EXCEPTION WHEN check_violation THEN refused := true;
+  END;
+  IF NOT refused THEN failures := failures || E'\n  UPDATE: inactive psychologist assignment allowed on an open lead'; END IF;
+
   IF (SELECT status FROM public.leads WHERE id = '00000000-0000-4000-c100-000000000041') <> 'Interested'
      OR EXISTS (SELECT 1 FROM public.clients WHERE lead_id = '00000000-0000-4000-c100-000000000041')
      OR EXISTS (SELECT 1 FROM public.lead_activities WHERE lead_id = '00000000-0000-4000-c100-000000000041') THEN
@@ -511,7 +537,7 @@ BEGIN
   IF NOT refused THEN failures := failures || E'\n  reassigning a Confirmed lead to an inactive psychologist allowed'; END IF;
 
   IF failures <> '' THEN RAISE EXCEPTION 'FAIL T4: psychologist%', failures; END IF;
-  RAISE NOTICE 'PASS T4: Confirmed refused without / with an inactive psychologist; active psychologist succeeds with exactly one client';
+  RAISE NOTICE 'PASS T4: inactive assignments refused on INSERT and UPDATE; Confirmed needs an active psychologist; active psychologist succeeds with exactly one client';
 END
 $$;
 
@@ -658,6 +684,7 @@ DO $$
 DECLARE
   v_code text;
   v_status text;
+  v_psych uuid;
   v_before jsonb;
   v_n integer;
   refused boolean;
@@ -665,9 +692,14 @@ DECLARE
   failures text := '';
 BEGIN
   -- Lead code generation and the new default (the app's insert path, as staff under RLS).
-  INSERT INTO public.leads (full_name, phone) VALUES ('D21 new', '+910000007099') RETURNING lead_code, status INTO v_code, v_status;
+  INSERT INTO public.leads (full_name, phone, assigned_psychologist_id)
+  VALUES ('D21 new', '+910000007099', '00000000-0000-4000-b000-000000000001')
+  RETURNING lead_code, status, assigned_psychologist_id INTO v_code, v_status, v_psych;
   IF v_code IS NULL OR v_code NOT LIKE 'KAP-%' OR v_status <> 'New Lead' THEN
     failures := failures || format(E'\n  insert: lead_code=%s status=%s', v_code, v_status);
+  END IF;
+  IF v_psych IS DISTINCT FROM '00000000-0000-4000-b000-000000000001'::uuid THEN
+    failures := failures || format(E'\n  insert did not retain active psychologist assignment: %s', v_psych);
   END IF;
 
   -- Old statuses are gone on every path.
