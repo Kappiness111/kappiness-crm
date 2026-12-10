@@ -1,9 +1,16 @@
 // Unit tests for the Add Lead rules (app/lib/newLead.js): starting status, Confirmed checks, payload, errors, history.
 // Saving and retrying are covered by tests/lead-saver.test.mjs.
-// The database side is covered by supabase/tests/direct_confirmed_lead_test.sql. Run with:  node --test
+// Database-side workflow and assignment guards are covered in supabase/tests/lead_status_workflow_test.sql.
+// Run with: node --test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CONFIRM_NEEDS_PSYCHOLOGIST, DEFAULT_STATUS, STATUS_TRANSITIONS } from "../app/lib/leads.js";
+import {
+  CONFIRM_NEEDS_PSYCHOLOGIST,
+  DEFAULT_STATUS,
+  describeLeadError,
+  STATUSES,
+  STATUS_TRANSITIONS,
+} from "../app/lib/leads.js";
 import {
   CONFIRM_NEEDS_ACTIVE_PSYCHOLOGIST,
   CONFIRM_NEEDS_CLIENT_CHOICE,
@@ -43,16 +50,36 @@ const form = (overrides = {}) => ({
 });
 const confirmed = (overrides = {}) => form({ status: "Confirmed", assigned_psychologist_id: "p-active", ...overrides });
 
-test("a new lead can start as New Lead or Confirmed under the direct-confirm workflow", () => {
+test("a new lead can start with any existing status and defaults to New Lead", () => {
   assert.equal(DEFAULT_STATUS, "New Lead");
-  assert.deepEqual(INITIAL_STATUSES, ["New Lead", "Confirmed"]);
+  assert.deepEqual(INITIAL_STATUSES, STATUSES);
   assert.equal(STATUS_TRANSITIONS["New Lead"].includes("Confirmed"), true);
 });
 
-test("New Lead: no extra checks, and the same row as before plus its id", () => {
+test("the selected initial status is included in the create payload", () => {
+  for (const status of STATUSES) {
+    const payload = newLeadPayload(
+      form({ status, lost_reason: "No response", lost_detail: "" }),
+      `lead-${status}`
+    );
+    assert.equal(payload.status, status);
+    if (status === "Not Interested" || status === "Lost Lead") {
+      assert.equal(payload.not_converted_reason, "No response");
+    } else {
+      assert.equal("not_converted_reason" in payload, false);
+    }
+  }
+
+  assert.equal(
+    newLeadPayload(form({ status: "Lost Lead", lost_reason: "Other", lost_detail: "Moved abroad" }), "lead-other")
+      .not_converted_reason,
+    "Other: Moved abroad"
+  );
+});
+
+test("New Lead: psychologist is optional", () => {
   assert.deepEqual(confirmedLeadErrors(form(), { psychologists, matches: clients }), {});
-  // A psychologist chosen before switching back to New Lead is not sent.
-  assert.deepEqual(newLeadPayload(form({ assigned_psychologist_id: "p-active" }), "lead-1"), {
+  assert.deepEqual(newLeadPayload(form(), "lead-1"), {
     id: "lead-1",
     full_name: "Asha",
     phone: "98765 43210",
@@ -65,6 +92,30 @@ test("New Lead: no extra checks, and the same row as before plus its id", () => 
     next_follow_up_at: null,
     status: "New Lead",
   });
+});
+
+test("optional active psychologist assignment is validated and persisted for non-confirmed leads", () => {
+  for (const status of ["New Lead", "Interested"]) {
+    const values = form({ status, assigned_psychologist_id: "p-active" });
+    assert.deepEqual(confirmedLeadErrors(values, { psychologists }), {});
+    assert.equal(newLeadPayload(values, `lead-${status}`).assigned_psychologist_id, "p-active");
+  }
+  for (const id of ["p-off", "p-unknown"]) {
+    assert.equal(
+      confirmedLeadErrors(form({ assigned_psychologist_id: id }), { psychologists }).assigned_psychologist_id,
+      CONFIRM_NEEDS_ACTIVE_PSYCHOLOGIST
+    );
+  }
+});
+
+test("the inactive psychologist database guard has a clear form error", () => {
+  assert.equal(
+    describeLeadError({
+      code: "23514",
+      message: "The assigned psychologist is not active. Choose an active psychologist.",
+    }),
+    "The selected psychologist is no longer active. Choose an active psychologist."
+  );
 });
 
 test("Confirmed: needs an active, known psychologist", () => {
