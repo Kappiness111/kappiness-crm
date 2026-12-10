@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import Icon from "../Icon";
 import { BarList, Legend, LineChart, RingGauge } from "../dashboard/Charts";
 import { StatusPill } from "../AppointmentTable";
+import IncentiveGoalCard from "../incentives/IncentiveGoalCard";
 import { Badge, FollowUpStateBadge } from "../ui/StatusBadges";
 import { ACTIVE_APPOINTMENT_STATUSES, describeAppointmentError, isMissingBackend, listAppointments } from "../../lib/appointmentsApi";
 import { periodsFor, slotsForDay } from "../../lib/appointmentSlots";
@@ -257,7 +258,7 @@ export default function PsychologistOverview({ psychologistId, name, now, onNavi
               .join(" · ")}
           </p>
         </div>
-        <div className="dash-hero-side">
+        <div className="dash-hero-side has-incentives">
           <RingGauge
             size={164}
             stroke={11}
@@ -270,6 +271,7 @@ export default function PsychologistOverview({ psychologistId, name, now, onNavi
                 : "No completed or missed sessions yet"
             }
           />
+          <IncentiveGoalCard psychologistId={psychologistId} now={now} />
         </div>
       </section>
 

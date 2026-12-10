@@ -11,6 +11,7 @@ export const CRM_NAV = [
   { id: "FollowUpSessions", label: "Follow-ups", icon: "note", section: "Scheduling", href: "/follow-ups" },
   { id: "Availability", label: "Availability & Leave", icon: "clock", section: "Management", href: "/schedule" },
   { id: "Reports", label: "Reports", icon: "chart", section: "Management" },
+  { id: "Incentives", label: "Incentives", icon: "sparkle", section: "Management", href: "/incentives" },
   { id: "Settings", label: "Settings", icon: "settings", section: "Management", href: "/services" },
 ];
 

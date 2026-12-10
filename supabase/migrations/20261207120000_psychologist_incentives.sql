@@ -1,0 +1,695 @@
+-- Kappiness CRM: psychologist incentives and monthly goal tracking.
+-- Owner: Aswathy (psychologist dashboard / My profile / admin incentives).
+--
+-- STATUS: NOT APPLIED ANYWHERE. Reviewable artifact. Tested only on a disposable in-memory PGlite database
+-- (supabase/tests/psychologist_incentives_test.sql). Do NOT deploy with `supabase db push`. Deployment needs its own
+-- approval.
+--
+-- RULES (agreed 7 Dec 2026; one place: public.incentive_rates())
+--   Scheme start   = 1 December 2026 (clinic time). Sessions before it count for nothing: not for the 110 target, not
+--                    for F5/F10 numbering, not for any amount. No month before December 2026 can have overtime or be
+--                    closed, and none appears in the incentive views.
+--   Month          = calendar month in the clinic timezone (public.clinic_timezone(), Asia/Kolkata) of the session's
+--                    starts_at: the same day convention as psychologist_daily_session_counts (202612040004).
+--   Sessions       = sessions with status 'Completed', any session_type. Scheduled, Missed and Cancelled never count.
+--   Goal / base    = 110 completed sessions in the month -> Rs 5,000 (once per month). The target resets every month.
+--   F5 / F10       = Rs 50 / Rs 100 when a client's 5th / 10th completed session (since the scheme start) WITH THAT
+--                    PSYCHOLOGIST is reached. Sessions are numbered per (psychologist, client) in chronological order
+--                    (starts_at, then id). Sessions with other psychologists and clinic-wide client totals are never used.
+--   Overtime       = Rs 250 per hour, hours entered by an administrator per psychologist and month.
+--
+-- F5/F10 LEDGER (no double or missed payments after a month is closed)
+--   Closing a month writes every F5/F10 it settles to public.psychologist_incentive_milestones (append-only):
+--   +1 = paid, -1 = reversed. For each (psychologist, client, milestone) the ledger total is always 0 or 1 (enforced by
+--   a trigger), so a milestone can never be paid twice.
+--   Due now = (reached in the current session data ? 1 : 0) - ledger total. A due item is settled in its pay month:
+--     - reached in an open month          -> that month, as a normal F5/F10;
+--     - reached in a closed month, unpaid -> the first open month, as a +adjustment (late attendance, corrections);
+--     - paid, but no longer reached       -> the first open month, as a -adjustment (an earlier session corrected);
+--     - paid, and now reached by another session -> nothing (already paid once).
+--   Months are closed in order (each month needs the previous scheme month closed), so "the first open month" is
+--   always the month after the last closed one. Closed snapshots are never changed.
+--
+-- LOCKING
+--   set_psychologist_overtime, the overtime guard trigger and close_incentive_month all take the same transaction-level
+--   advisory lock for the month (public._incentive_month_lock) BEFORE they check or write anything; closing also takes
+--   one clinic-wide closing lock. An overtime save therefore either commits before the close reads the month (and is in
+--   the snapshot) or waits and is then refused because the month is closed.
+--
+-- WHAT THIS ADDS (nothing existing is changed: no existing table, view, function, trigger or policy is altered)
+--   functions  incentive_rates(), incentive_clinic_today(), incentive_first_open_month(), _incentive_month_lock(date),
+--              set_psychologist_overtime(...), close_incentive_month(date), and three trigger functions
+--   tables     psychologist_overtime_entries, incentive_month_closings, psychologist_incentive_snapshots,
+--              psychologist_incentive_milestones
+--   views      psychologist_incentive_sessions, psychologist_incentive_milestones_due, psychologist_incentive_live,
+--              psychologist_incentive_months
+--
+-- PERMISSIONS
+--   Administrators (public.is_crm_admin()) read every psychologist's rows; a psychologist reads only their own
+--   (public.current_psychologist_id()); other staff and anon read nothing. Only administrators can write, and only
+--   through set_psychologist_overtime and close_incentive_month. All views are security_invoker.
+--
+-- TESTING HOOK
+--   public.incentive_clinic_today() is the only clock the functions use. The SQL tests redefine it inside their own
+--   transaction (owner only, rolled back) to close future months. Nobody else can change it.
+--
+-- ROLLBACK (only while no month has been closed that must be kept; snapshots and the ledger are the payroll record)
+--   DROP VIEW public.psychologist_incentive_months, public.psychologist_incentive_live,
+--             public.psychologist_incentive_milestones_due, public.psychologist_incentive_sessions;
+--   DROP FUNCTION public.close_incentive_month(date), public.set_psychologist_overtime(uuid, date, numeric, text);
+--   DROP TABLE public.psychologist_incentive_milestones, public.psychologist_incentive_snapshots,
+--              public.incentive_month_closings, public.psychologist_overtime_entries;
+--   DROP FUNCTION public.incentive_records_append_only(), public.psychologist_overtime_guard_closed(),
+--                 public.incentive_milestones_check_net(), public.incentive_first_open_month(),
+--                 public._incentive_month_lock(date), public.incentive_clinic_today(), public.incentive_rates();
+--
+-- Safe to re-run on a database that has this exact version: objects are created with IF NOT EXISTS / CREATE OR
+-- REPLACE, triggers and policies are dropped and recreated, and no data is changed.
+
+BEGIN;
+
+/* =====================================================================
+   0. Prerequisites
+   ===================================================================== */
+DO $$
+BEGIN
+  IF to_regclass('public.sessions') IS NULL OR to_regclass('public.psychologists') IS NULL
+     OR to_regclass('public.clients') IS NULL OR to_regclass('public.crm_staff_members') IS NULL
+     OR to_regprocedure('public.clinic_timezone()') IS NULL OR to_regprocedure('public.is_crm_admin()') IS NULL
+     OR to_regprocedure('public.current_psychologist_id()') IS NULL
+     OR to_regprocedure('public.current_actor_name()') IS NULL THEN
+    RAISE EXCEPTION 'Apply 202611040001 and 202611130001 first.';
+  END IF;
+  IF public.clinic_timezone() IS DISTINCT FROM 'Asia/Kolkata' THEN
+    RAISE EXCEPTION 'clinic_timezone() is %, expected Asia/Kolkata: review month boundaries before applying.', public.clinic_timezone();
+  END IF;
+END
+$$;
+
+/* =====================================================================
+   1. Rules, clock and lock
+   ===================================================================== */
+CREATE OR REPLACE FUNCTION public.incentive_rates()
+RETURNS TABLE (
+  scheme_start date, goal_sessions integer, base_amount numeric, f5_amount numeric, f10_amount numeric,
+  overtime_hourly_amount numeric
+)
+LANGUAGE sql
+IMMUTABLE
+SET search_path = ''
+AS $$
+  SELECT date '2026-12-01', 110, 5000::numeric, 50::numeric, 100::numeric, 250::numeric;
+$$;
+
+COMMENT ON FUNCTION public.incentive_rates() IS
+  'Incentive rules: scheme from 1 Dec 2026; goal 110 completed sessions/month -> Rs 5000; Rs 50 per F5 and Rs 100 per F10 client; Rs 250 per overtime hour (20261207120000).';
+
+-- Today in the clinic. The single clock of the incentive functions (the tests redefine it in a rolled-back transaction).
+CREATE OR REPLACE FUNCTION public.incentive_clinic_today()
+RETURNS date
+LANGUAGE sql
+STABLE
+SET search_path = ''
+AS $$
+  SELECT (now() AT TIME ZONE public.clinic_timezone())::date;
+$$;
+
+-- Transaction-level advisory lock for one incentive month (key: class 726001, months since year 0).
+CREATE OR REPLACE FUNCTION public._incentive_month_lock(p_month date)
+RETURNS void
+LANGUAGE sql
+VOLATILE
+SET search_path = ''
+AS $$
+  SELECT pg_catalog.pg_advisory_xact_lock(726001,
+    (extract(year FROM p_month)::integer * 12 + extract(month FROM p_month)::integer - 1));
+$$;
+
+/* =====================================================================
+   2. Tables
+   ===================================================================== */
+CREATE TABLE IF NOT EXISTS public.psychologist_overtime_entries (
+  psychologist_id uuid NOT NULL REFERENCES public.psychologists(id) ON DELETE RESTRICT,
+  month date NOT NULL CHECK (month = date_trunc('month', month)::date AND month >= date '2026-12-01'),
+  hours numeric(5,2) NOT NULL CHECK (hours > 0 AND hours <= 300),
+  note text CHECK (char_length(note) <= 500),
+  updated_by uuid,
+  updated_by_name text,
+  updated_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (psychologist_id, month)
+);
+
+CREATE TABLE IF NOT EXISTS public.incentive_month_closings (
+  month date PRIMARY KEY CHECK (month = date_trunc('month', month)::date AND month >= date '2026-12-01'),
+  closed_at timestamptz NOT NULL DEFAULT now(),
+  closed_by uuid,
+  closed_by_name text
+);
+
+CREATE TABLE IF NOT EXISTS public.psychologist_incentive_snapshots (
+  month date NOT NULL REFERENCES public.incentive_month_closings(month) ON DELETE RESTRICT,
+  psychologist_id uuid NOT NULL REFERENCES public.psychologists(id) ON DELETE RESTRICT,
+  psychologist_name text NOT NULL,
+  completed_sessions integer NOT NULL CHECK (completed_sessions >= 0),
+  goal_sessions integer NOT NULL,
+  goal_met boolean NOT NULL,
+  base_amount numeric(10,2) NOT NULL,
+  f5_clients integer NOT NULL CHECK (f5_clients >= 0),
+  f5_amount numeric(10,2) NOT NULL,
+  f10_clients integer NOT NULL CHECK (f10_clients >= 0),
+  f10_amount numeric(10,2) NOT NULL,
+  f5_adjustment integer NOT NULL,
+  f10_adjustment integer NOT NULL,
+  adjustment_amount numeric(10,2) NOT NULL,
+  overtime_hours numeric(5,2) NOT NULL,
+  overtime_amount numeric(10,2) NOT NULL,
+  total_amount numeric(10,2) NOT NULL,
+  rates jsonb NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (month, psychologist_id),
+  CONSTRAINT snapshot_total_matches
+    CHECK (total_amount = base_amount + f5_amount + f10_amount + adjustment_amount + overtime_amount)
+);
+CREATE INDEX IF NOT EXISTS idx_incentive_snapshots_psychologist ON public.psychologist_incentive_snapshots (psychologist_id, month);
+
+-- F5/F10 ledger: one row per milestone settled by a month's closing. delta +1 paid, -1 reversed.
+CREATE TABLE IF NOT EXISTS public.psychologist_incentive_milestones (
+  month date NOT NULL REFERENCES public.incentive_month_closings(month) ON DELETE RESTRICT,
+  psychologist_id uuid NOT NULL REFERENCES public.psychologists(id) ON DELETE RESTRICT,
+  client_id uuid NOT NULL REFERENCES public.clients(id) ON DELETE RESTRICT,
+  milestone smallint NOT NULL CHECK (milestone IN (5, 10)),
+  delta smallint NOT NULL CHECK (delta IN (-1, 1)),
+  is_adjustment boolean NOT NULL,
+  session_id uuid,               -- the session that reached it (NULL for a reversal); no FK: sessions can change later
+  session_starts_at timestamptz,
+  amount numeric(10,2) NOT NULL,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (psychologist_id, client_id, milestone, month),
+  CONSTRAINT milestone_amount_sign CHECK (sign(amount) = delta),
+  CONSTRAINT milestone_reversal_is_adjustment CHECK (delta = 1 OR is_adjustment)
+);
+CREATE INDEX IF NOT EXISTS idx_incentive_milestones_month ON public.psychologist_incentive_milestones (month);
+
+COMMENT ON TABLE public.psychologist_overtime_entries IS
+  'Overtime hours per psychologist and clinic month, entered by an administrator through set_psychologist_overtime (20261207120000).';
+COMMENT ON TABLE public.incentive_month_closings IS
+  'Closed incentive months. Append-only; the primary key prevents closing a month twice; closed in order (20261207120000).';
+COMMENT ON TABLE public.psychologist_incentive_snapshots IS
+  'Frozen incentive breakdown per psychologist for a closed month. Append-only (20261207120000).';
+COMMENT ON TABLE public.psychologist_incentive_milestones IS
+  'F5/F10 ledger written by close_incentive_month: +1 paid, -1 reversed; per psychologist, client and milestone the total is 0 or 1. Append-only (20261207120000).';
+
+/* =====================================================================
+   3. Guards
+   ===================================================================== */
+CREATE OR REPLACE FUNCTION public.incentive_records_append_only()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
+BEGIN
+  RAISE EXCEPTION 'Closed incentive months are final and cannot be changed or removed.' USING ERRCODE = 'P0001';
+END;
+$$;
+
+DROP TRIGGER IF EXISTS incentive_month_closings_append_only ON public.incentive_month_closings;
+CREATE TRIGGER incentive_month_closings_append_only
+  BEFORE UPDATE OR DELETE ON public.incentive_month_closings
+  FOR EACH ROW EXECUTE FUNCTION public.incentive_records_append_only();
+DROP TRIGGER IF EXISTS incentive_month_closings_no_truncate ON public.incentive_month_closings;
+CREATE TRIGGER incentive_month_closings_no_truncate
+  BEFORE TRUNCATE ON public.incentive_month_closings
+  FOR EACH STATEMENT EXECUTE FUNCTION public.incentive_records_append_only();
+DROP TRIGGER IF EXISTS incentive_snapshots_append_only ON public.psychologist_incentive_snapshots;
+CREATE TRIGGER incentive_snapshots_append_only
+  BEFORE UPDATE OR DELETE ON public.psychologist_incentive_snapshots
+  FOR EACH ROW EXECUTE FUNCTION public.incentive_records_append_only();
+DROP TRIGGER IF EXISTS incentive_snapshots_no_truncate ON public.psychologist_incentive_snapshots;
+CREATE TRIGGER incentive_snapshots_no_truncate
+  BEFORE TRUNCATE ON public.psychologist_incentive_snapshots
+  FOR EACH STATEMENT EXECUTE FUNCTION public.incentive_records_append_only();
+DROP TRIGGER IF EXISTS incentive_milestones_append_only ON public.psychologist_incentive_milestones;
+CREATE TRIGGER incentive_milestones_append_only
+  BEFORE UPDATE OR DELETE ON public.psychologist_incentive_milestones
+  FOR EACH ROW EXECUTE FUNCTION public.incentive_records_append_only();
+DROP TRIGGER IF EXISTS incentive_milestones_no_truncate ON public.psychologist_incentive_milestones;
+CREATE TRIGGER incentive_milestones_no_truncate
+  BEFORE TRUNCATE ON public.psychologist_incentive_milestones
+  FOR EACH STATEMENT EXECUTE FUNCTION public.incentive_records_append_only();
+
+-- A milestone can never be paid twice: the ledger total per (psychologist, client, milestone) stays 0 or 1.
+CREATE OR REPLACE FUNCTION public.incentive_milestones_check_net()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
+DECLARE
+  v_net integer;
+BEGIN
+  SELECT coalesce(sum(m.delta), 0) INTO v_net
+  FROM public.psychologist_incentive_milestones AS m
+  WHERE m.psychologist_id = NEW.psychologist_id AND m.client_id = NEW.client_id AND m.milestone = NEW.milestone;
+  IF v_net + NEW.delta NOT IN (0, 1) THEN
+    RAISE EXCEPTION 'F% for this client and psychologist is already %.', NEW.milestone,
+      CASE WHEN NEW.delta > 0 THEN 'paid' ELSE 'reversed' END USING ERRCODE = 'P0001';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS incentive_milestones_check_net ON public.psychologist_incentive_milestones;
+CREATE TRIGGER incentive_milestones_check_net
+  BEFORE INSERT ON public.psychologist_incentive_milestones
+  FOR EACH ROW EXECUTE FUNCTION public.incentive_milestones_check_net();
+
+-- Overtime of a closed month cannot change. Takes the month lock first, so it waits for a close in progress.
+CREATE OR REPLACE FUNCTION public.psychologist_overtime_guard_closed()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = ''
+AS $$
+BEGIN
+  IF TG_OP <> 'INSERT' THEN
+    PERFORM public._incentive_month_lock(OLD.month);
+  END IF;
+  IF TG_OP <> 'DELETE' THEN
+    PERFORM public._incentive_month_lock(NEW.month);
+  END IF;
+  IF (TG_OP <> 'INSERT' AND EXISTS (SELECT 1 FROM public.incentive_month_closings AS c WHERE c.month = OLD.month))
+     OR (TG_OP <> 'DELETE' AND EXISTS (SELECT 1 FROM public.incentive_month_closings AS c WHERE c.month = NEW.month)) THEN
+    RAISE EXCEPTION 'This month is closed: its overtime can no longer be changed.' USING ERRCODE = 'P0001';
+  END IF;
+  RETURN CASE WHEN TG_OP = 'DELETE' THEN OLD ELSE NEW END;
+END;
+$$;
+
+DROP TRIGGER IF EXISTS psychologist_overtime_guard_closed ON public.psychologist_overtime_entries;
+CREATE TRIGGER psychologist_overtime_guard_closed
+  BEFORE INSERT OR UPDATE OR DELETE ON public.psychologist_overtime_entries
+  FOR EACH ROW EXECUTE FUNCTION public.psychologist_overtime_guard_closed();
+
+-- The first month that is not closed (months are closed in order from the scheme start).
+CREATE OR REPLACE FUNCTION public.incentive_first_open_month()
+RETURNS date
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT greatest(
+    (SELECT r.scheme_start FROM public.incentive_rates() AS r),
+    (SELECT (max(c.month) + interval '1 month')::date FROM public.incentive_month_closings AS c)
+  );
+$$;
+
+/* =====================================================================
+   4. Views
+   ===================================================================== */
+-- Completed sessions since the scheme start, numbered per psychologist-client pair in chronological order.
+CREATE OR REPLACE VIEW public.psychologist_incentive_sessions
+WITH (security_invoker = true) AS
+SELECT
+  s.id AS session_id,
+  s.psychologist_id,
+  s.client_id,
+  s.starts_at,
+  date_trunc('month', s.starts_at AT TIME ZONE public.clinic_timezone())::date AS month,
+  row_number() OVER (PARTITION BY s.psychologist_id, s.client_id ORDER BY s.starts_at, s.id)::integer AS seq
+FROM public.sessions AS s
+CROSS JOIN public.incentive_rates() AS r
+WHERE s.status = 'Completed'
+  AND s.starts_at >= (r.scheme_start::timestamp AT TIME ZONE public.clinic_timezone())
+  AND (public.is_crm_admin() OR s.psychologist_id = public.current_psychologist_id());
+
+COMMENT ON VIEW public.psychologist_incentive_sessions IS
+  'Completed sessions since the incentive scheme start, numbered per psychologist-client pair (starts_at, id). Admins see all, a psychologist their own. security_invoker (20261207120000).';
+
+-- F5/F10 items not yet settled: due = reached now (0/1) - ledger total; pay_month = the month that settles it.
+CREATE OR REPLACE VIEW public.psychologist_incentive_milestones_due
+WITH (security_invoker = true) AS
+WITH reached AS (
+  SELECT s.psychologist_id, s.client_id, s.seq::smallint AS milestone, s.session_id, s.starts_at, s.month
+  FROM public.psychologist_incentive_sessions AS s
+  WHERE s.seq IN (5, 10)
+),
+ledger AS (
+  SELECT m.psychologist_id, m.client_id, m.milestone, sum(m.delta)::integer AS net_paid
+  FROM public.psychologist_incentive_milestones AS m
+  GROUP BY m.psychologist_id, m.client_id, m.milestone
+),
+pairs AS (
+  SELECT
+    coalesce(r.psychologist_id, l.psychologist_id) AS psychologist_id,
+    coalesce(r.client_id, l.client_id) AS client_id,
+    coalesce(r.milestone, l.milestone) AS milestone,
+    r.session_id,
+    r.starts_at AS session_starts_at,
+    r.month AS reached_month,
+    coalesce(l.net_paid, 0) AS net_paid,
+    (CASE WHEN r.session_id IS NULL THEN 0 ELSE 1 END) - coalesce(l.net_paid, 0) AS due
+  FROM reached AS r
+  FULL JOIN ledger AS l
+    ON l.psychologist_id = r.psychologist_id AND l.client_id = r.client_id AND l.milestone = r.milestone
+)
+SELECT
+  p.psychologist_id, p.client_id, p.milestone, p.session_id, p.session_starts_at, p.reached_month, p.net_paid, p.due,
+  greatest(p.reached_month, f.month) AS pay_month,
+  (p.due < 0 OR p.reached_month < f.month) AS is_adjustment
+FROM pairs AS p
+CROSS JOIN (SELECT public.incentive_first_open_month() AS month) AS f
+WHERE p.due <> 0;
+
+COMMENT ON VIEW public.psychologist_incentive_milestones_due IS
+  'F5/F10 still to settle: +1 to pay (normal, or an adjustment when reached in a closed month), -1 to reverse; pay_month is the open month that settles it. security_invoker (20261207120000).';
+
+CREATE OR REPLACE VIEW public.psychologist_incentive_live
+WITH (security_invoker = true) AS
+WITH session_months AS (
+  SELECT s.psychologist_id, s.month, count(*)::integer AS completed_sessions
+  FROM public.psychologist_incentive_sessions AS s
+  GROUP BY s.psychologist_id, s.month
+),
+due_months AS (
+  SELECT
+    d.psychologist_id,
+    d.pay_month AS month,
+    count(*) FILTER (WHERE d.milestone = 5 AND NOT d.is_adjustment)::integer AS f5_clients,
+    count(*) FILTER (WHERE d.milestone = 10 AND NOT d.is_adjustment)::integer AS f10_clients,
+    coalesce(sum(d.due) FILTER (WHERE d.milestone = 5 AND d.is_adjustment), 0)::integer AS f5_adjustment,
+    coalesce(sum(d.due) FILTER (WHERE d.milestone = 10 AND d.is_adjustment), 0)::integer AS f10_adjustment
+  FROM public.psychologist_incentive_milestones_due AS d
+  GROUP BY d.psychologist_id, d.pay_month
+),
+months AS (
+  SELECT sm.psychologist_id, sm.month FROM session_months AS sm
+  UNION
+  SELECT dm.psychologist_id, dm.month FROM due_months AS dm
+  UNION
+  SELECT o.psychologist_id, o.month FROM public.psychologist_overtime_entries AS o
+),
+figures AS (
+  SELECT
+    m.psychologist_id,
+    m.month,
+    coalesce(sm.completed_sessions, 0) AS completed_sessions,
+    r.goal_sessions,
+    coalesce(sm.completed_sessions, 0) >= r.goal_sessions AS goal_met,
+    CASE WHEN coalesce(sm.completed_sessions, 0) >= r.goal_sessions THEN r.base_amount ELSE 0 END::numeric(10,2) AS base_amount,
+    coalesce(dm.f5_clients, 0) AS f5_clients,
+    (coalesce(dm.f5_clients, 0) * r.f5_amount)::numeric(10,2) AS f5_amount,
+    coalesce(dm.f10_clients, 0) AS f10_clients,
+    (coalesce(dm.f10_clients, 0) * r.f10_amount)::numeric(10,2) AS f10_amount,
+    coalesce(dm.f5_adjustment, 0) AS f5_adjustment,
+    coalesce(dm.f10_adjustment, 0) AS f10_adjustment,
+    (coalesce(dm.f5_adjustment, 0) * r.f5_amount + coalesce(dm.f10_adjustment, 0) * r.f10_amount)::numeric(10,2) AS adjustment_amount,
+    coalesce(o.hours, 0)::numeric(5,2) AS overtime_hours,
+    round(coalesce(o.hours, 0) * r.overtime_hourly_amount, 2)::numeric(10,2) AS overtime_amount
+  FROM months AS m
+  CROSS JOIN public.incentive_rates() AS r
+  LEFT JOIN session_months AS sm ON sm.psychologist_id = m.psychologist_id AND sm.month = m.month
+  LEFT JOIN due_months AS dm ON dm.psychologist_id = m.psychologist_id AND dm.month = m.month
+  LEFT JOIN public.psychologist_overtime_entries AS o ON o.psychologist_id = m.psychologist_id AND o.month = m.month
+  WHERE m.month >= r.scheme_start
+    AND (public.is_crm_admin() OR m.psychologist_id = public.current_psychologist_id())
+)
+SELECT
+  f.*,
+  (f.base_amount + f.f5_amount + f.f10_amount + f.adjustment_amount + f.overtime_amount)::numeric(10,2) AS total_amount
+FROM figures AS f;
+
+COMMENT ON VIEW public.psychologist_incentive_live IS
+  'Live incentive calculation per psychologist and clinic month from the scheme start (sessions, goal, F5/F10 and their adjustments, overtime). Admins see all, a psychologist their own. security_invoker (20261207120000).';
+
+CREATE OR REPLACE VIEW public.psychologist_incentive_months
+WITH (security_invoker = true) AS
+SELECT
+  s.psychologist_id, s.month, s.completed_sessions, s.goal_sessions, s.goal_met, s.base_amount,
+  s.f5_clients, s.f5_amount, s.f10_clients, s.f10_amount, s.f5_adjustment, s.f10_adjustment, s.adjustment_amount,
+  s.overtime_hours, s.overtime_amount, s.total_amount,
+  true AS is_closed, c.closed_at, c.closed_by_name
+FROM public.psychologist_incentive_snapshots AS s
+JOIN public.incentive_month_closings AS c ON c.month = s.month
+UNION ALL
+SELECT
+  l.psychologist_id, l.month, l.completed_sessions, l.goal_sessions, l.goal_met, l.base_amount,
+  l.f5_clients, l.f5_amount, l.f10_clients, l.f10_amount, l.f5_adjustment, l.f10_adjustment, l.adjustment_amount,
+  l.overtime_hours, l.overtime_amount, l.total_amount,
+  false AS is_closed, NULL::timestamptz AS closed_at, NULL::text AS closed_by_name
+FROM public.psychologist_incentive_live AS l
+WHERE NOT EXISTS (SELECT 1 FROM public.incentive_month_closings AS c WHERE c.month = l.month);
+
+COMMENT ON VIEW public.psychologist_incentive_months IS
+  'Incentives per psychologist and month from the scheme start: the frozen snapshot for closed months, the live calculation otherwise. security_invoker (20261207120000).';
+
+/* =====================================================================
+   5. Admin functions
+   ===================================================================== */
+CREATE OR REPLACE FUNCTION public.set_psychologist_overtime(
+  p_psychologist_id uuid,
+  p_month date,
+  p_hours numeric,
+  p_note text DEFAULT NULL
+)
+RETURNS public.psychologist_overtime_entries
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_month date := date_trunc('month', p_month)::date;
+  v_current date := date_trunc('month', public.incentive_clinic_today())::date;
+  v_start date := (SELECT r.scheme_start FROM public.incentive_rates() AS r);
+  v_note text := nullif(btrim(coalesce(p_note, '')), '');
+  v_row public.psychologist_overtime_entries;
+BEGIN
+  IF NOT public.is_crm_admin() THEN
+    RAISE EXCEPTION 'Only an administrator can record overtime.' USING ERRCODE = '42501';
+  END IF;
+  IF p_psychologist_id IS NULL OR NOT EXISTS (SELECT 1 FROM public.psychologists AS p WHERE p.id = p_psychologist_id) THEN
+    RAISE EXCEPTION 'Choose a psychologist.' USING ERRCODE = '22023';
+  END IF;
+  IF p_month IS NULL THEN
+    RAISE EXCEPTION 'Choose a month.' USING ERRCODE = '22023';
+  END IF;
+  IF v_month < v_start THEN
+    RAISE EXCEPTION 'The incentive scheme starts in %: no overtime can be recorded before it.', to_char(v_start, 'FMMonth YYYY')
+      USING ERRCODE = '22023';
+  END IF;
+  IF v_month > v_current THEN
+    RAISE EXCEPTION 'Overtime can only be recorded for the current or a past month.' USING ERRCODE = '22023';
+  END IF;
+  IF p_hours IS NULL OR p_hours < 0 OR p_hours > 300 OR p_hours <> round(p_hours, 2) THEN
+    RAISE EXCEPTION 'Enter overtime hours between 0 and 300 (up to two decimals).' USING ERRCODE = '22023';
+  END IF;
+  IF char_length(coalesce(v_note, '')) > 500 THEN
+    RAISE EXCEPTION 'Keep the note under 500 characters.' USING ERRCODE = '22023';
+  END IF;
+
+  -- Same month lock as close_incentive_month, taken BEFORE the closed check: a close in progress finishes first.
+  PERFORM public._incentive_month_lock(v_month);
+  IF EXISTS (SELECT 1 FROM public.incentive_month_closings AS c WHERE c.month = v_month) THEN
+    RAISE EXCEPTION 'This month is closed: its overtime can no longer be changed.' USING ERRCODE = 'P0001';
+  END IF;
+
+  IF p_hours = 0 THEN
+    DELETE FROM public.psychologist_overtime_entries AS o
+    WHERE o.psychologist_id = p_psychologist_id AND o.month = v_month
+    RETURNING * INTO v_row;
+    RETURN v_row;
+  END IF;
+
+  INSERT INTO public.psychologist_overtime_entries AS o (psychologist_id, month, hours, note, updated_by, updated_by_name, updated_at)
+  VALUES (p_psychologist_id, v_month, p_hours, v_note, auth.uid(), public.current_actor_name(), now())
+  ON CONFLICT (psychologist_id, month) DO UPDATE
+    SET hours = EXCLUDED.hours, note = EXCLUDED.note, updated_by = EXCLUDED.updated_by,
+        updated_by_name = EXCLUDED.updated_by_name, updated_at = EXCLUDED.updated_at
+  RETURNING * INTO v_row;
+  RETURN v_row;
+END;
+$$;
+
+COMMENT ON FUNCTION public.set_psychologist_overtime(uuid, date, numeric, text) IS
+  'Admin only: sets the overtime hours of a psychologist for a month (0 removes them). Refused before the scheme start, for future months and for closed months; takes the month lock (20261207120000).';
+
+CREATE OR REPLACE FUNCTION public.close_incentive_month(p_month date)
+RETURNS integer
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_month date := date_trunc('month', p_month)::date;
+  v_current date := date_trunc('month', public.incentive_clinic_today())::date;
+  v_start date := (SELECT r.scheme_start FROM public.incentive_rates() AS r);
+  v_first_open date;
+  v_rates jsonb;
+  v_count integer;
+BEGIN
+  IF NOT public.is_crm_admin() THEN
+    RAISE EXCEPTION 'Only an administrator can close an incentive month.' USING ERRCODE = '42501';
+  END IF;
+  IF p_month IS NULL THEN
+    RAISE EXCEPTION 'Choose a month.' USING ERRCODE = '22023';
+  END IF;
+  IF v_month < v_start THEN
+    RAISE EXCEPTION 'The incentive scheme starts in %: earlier months cannot be closed.', to_char(v_start, 'FMMonth YYYY')
+      USING ERRCODE = '22023';
+  END IF;
+  IF v_month >= v_current THEN
+    RAISE EXCEPTION 'A month can only be closed after it has ended.' USING ERRCODE = '22023';
+  END IF;
+
+  -- One close at a time (clinic-wide), and the month lock shared with overtime saves; both BEFORE any check.
+  PERFORM pg_catalog.pg_advisory_xact_lock(726002, 0);
+  PERFORM public._incentive_month_lock(v_month);
+
+  IF EXISTS (SELECT 1 FROM public.incentive_month_closings AS c WHERE c.month = v_month) THEN
+    RAISE EXCEPTION 'The incentives for % are already closed.', to_char(v_month, 'FMMonth YYYY') USING ERRCODE = 'P0001';
+  END IF;
+  v_first_open := public.incentive_first_open_month();
+  IF v_month <> v_first_open THEN
+    RAISE EXCEPTION 'Close % first: months are closed in order.', to_char(v_first_open, 'FMMonth YYYY') USING ERRCODE = 'P0001';
+  END IF;
+
+  SELECT to_jsonb(r) INTO v_rates FROM public.incentive_rates() AS r;
+
+  -- One statement: the live figures and the due F5/F10 are read once, before the closing row exists, and the
+  -- closing, the snapshot and the ledger are written from that same reading.
+  WITH live AS (
+    SELECT * FROM public.psychologist_incentive_live AS l WHERE l.month = v_month
+  ),
+  due AS (
+    SELECT * FROM public.psychologist_incentive_milestones_due AS d WHERE d.pay_month = v_month
+  ),
+  closing AS (
+    INSERT INTO public.incentive_month_closings (month, closed_at, closed_by, closed_by_name)
+    VALUES (v_month, now(), auth.uid(), public.current_actor_name())
+    RETURNING month
+  ),
+  ledger AS (
+    INSERT INTO public.psychologist_incentive_milestones (
+      month, psychologist_id, client_id, milestone, delta, is_adjustment, session_id, session_starts_at, amount)
+    SELECT v_month, d.psychologist_id, d.client_id, d.milestone, d.due::smallint, d.is_adjustment, d.session_id,
+           d.session_starts_at,
+           (d.due * CASE d.milestone WHEN 5 THEN (v_rates ->> 'f5_amount')::numeric ELSE (v_rates ->> 'f10_amount')::numeric END)::numeric(10,2)
+    FROM due AS d
+    RETURNING 1
+  ),
+  snap AS (
+    INSERT INTO public.psychologist_incentive_snapshots (
+      month, psychologist_id, psychologist_name, completed_sessions, goal_sessions, goal_met, base_amount,
+      f5_clients, f5_amount, f10_clients, f10_amount, f5_adjustment, f10_adjustment, adjustment_amount,
+      overtime_hours, overtime_amount, total_amount, rates)
+    SELECT
+      v_month, p.id, p.full_name,
+      coalesce(l.completed_sessions, 0), coalesce(l.goal_sessions, (v_rates ->> 'goal_sessions')::integer),
+      coalesce(l.goal_met, false), coalesce(l.base_amount, 0),
+      coalesce(l.f5_clients, 0), coalesce(l.f5_amount, 0), coalesce(l.f10_clients, 0), coalesce(l.f10_amount, 0),
+      coalesce(l.f5_adjustment, 0), coalesce(l.f10_adjustment, 0), coalesce(l.adjustment_amount, 0),
+      coalesce(l.overtime_hours, 0), coalesce(l.overtime_amount, 0), coalesce(l.total_amount, 0), v_rates
+    FROM public.psychologists AS p
+    LEFT JOIN live AS l ON l.psychologist_id = p.id
+    WHERE p.is_active OR l.psychologist_id IS NOT NULL
+    RETURNING 1
+  )
+  SELECT (SELECT count(*) FROM snap)::integer + 0 * (SELECT count(*) FROM ledger) + 0 * (SELECT count(*) FROM closing)
+  INTO v_count;
+
+  -- The snapshot's F5/F10 and the ledger rows written for this month must agree.
+  IF (SELECT coalesce(sum(s.f5_clients + s.f5_adjustment), 0) FROM public.psychologist_incentive_snapshots AS s WHERE s.month = v_month)
+       IS DISTINCT FROM
+     (SELECT coalesce(sum(m.delta), 0) FROM public.psychologist_incentive_milestones AS m WHERE m.month = v_month AND m.milestone = 5)
+     OR
+     (SELECT coalesce(sum(s.f10_clients + s.f10_adjustment), 0) FROM public.psychologist_incentive_snapshots AS s WHERE s.month = v_month)
+       IS DISTINCT FROM
+     (SELECT coalesce(sum(m.delta), 0) FROM public.psychologist_incentive_milestones AS m WHERE m.month = v_month AND m.milestone = 10) THEN
+    RAISE EXCEPTION 'Internal check failed: the F5/F10 ledger and the snapshot for % disagree.', to_char(v_month, 'FMMonth YYYY');
+  END IF;
+  RETURN v_count;
+END;
+$$;
+
+COMMENT ON FUNCTION public.close_incentive_month(date) IS
+  'Admin only: freezes the incentive breakdown of every active psychologist (and any inactive one with activity) for an ended month, in order from the scheme start, and records its F5/F10 in the ledger. Once per month (20261207120000).';
+
+/* =====================================================================
+   6. Row Level Security and grants
+   ===================================================================== */
+ALTER TABLE public.psychologist_overtime_entries ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.incentive_month_closings ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.psychologist_incentive_snapshots ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.psychologist_incentive_milestones ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS overtime_read ON public.psychologist_overtime_entries;
+CREATE POLICY overtime_read ON public.psychologist_overtime_entries FOR SELECT TO authenticated
+  USING (public.is_crm_admin() OR psychologist_id = public.current_psychologist_id());
+
+-- Which months are closed is not personal; psychologists need it so the months view hides live figures for them.
+DROP POLICY IF EXISTS incentive_closings_read ON public.incentive_month_closings;
+CREATE POLICY incentive_closings_read ON public.incentive_month_closings FOR SELECT TO authenticated
+  USING (public.is_crm_admin() OR public.current_psychologist_id() IS NOT NULL);
+
+DROP POLICY IF EXISTS incentive_snapshots_read ON public.psychologist_incentive_snapshots;
+CREATE POLICY incentive_snapshots_read ON public.psychologist_incentive_snapshots FOR SELECT TO authenticated
+  USING (public.is_crm_admin() OR psychologist_id = public.current_psychologist_id());
+
+DROP POLICY IF EXISTS incentive_milestones_read ON public.psychologist_incentive_milestones;
+CREATE POLICY incentive_milestones_read ON public.psychologist_incentive_milestones FOR SELECT TO authenticated
+  USING (public.is_crm_admin() OR psychologist_id = public.current_psychologist_id());
+
+REVOKE ALL ON TABLE public.psychologist_overtime_entries, public.incentive_month_closings,
+  public.psychologist_incentive_snapshots, public.psychologist_incentive_milestones,
+  public.psychologist_incentive_sessions, public.psychologist_incentive_milestones_due,
+  public.psychologist_incentive_live, public.psychologist_incentive_months
+  FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON TABLE public.psychologist_overtime_entries, public.incentive_month_closings,
+  public.psychologist_incentive_snapshots, public.psychologist_incentive_milestones,
+  public.psychologist_incentive_sessions, public.psychologist_incentive_milestones_due,
+  public.psychologist_incentive_live, public.psychologist_incentive_months
+  TO authenticated;
+
+REVOKE ALL ON FUNCTION public.incentive_rates(), public.incentive_clinic_today(), public._incentive_month_lock(date),
+  public.incentive_first_open_month(), public.incentive_records_append_only(), public.incentive_milestones_check_net(),
+  public.psychologist_overtime_guard_closed(), public.set_psychologist_overtime(uuid, date, numeric, text),
+  public.close_incentive_month(date) FROM PUBLIC, anon, authenticated;
+-- incentive_rates and incentive_first_open_month are read by the security_invoker views.
+GRANT EXECUTE ON FUNCTION public.incentive_rates(), public.incentive_first_open_month(),
+  public.set_psychologist_overtime(uuid, date, numeric, text), public.close_incentive_month(date) TO authenticated;
+
+/* =====================================================================
+   7. Self-check
+   ===================================================================== */
+DO $$
+DECLARE
+  v text;
+BEGIN
+  FOREACH v IN ARRAY ARRAY['public.psychologist_incentive_sessions', 'public.psychologist_incentive_milestones_due',
+                           'public.psychologist_incentive_live', 'public.psychologist_incentive_months'] LOOP
+    IF NOT EXISTS (SELECT 1 FROM pg_class AS c WHERE c.oid = v::regclass
+                   AND 'security_invoker=true' = ANY (coalesce(c.reloptions, ARRAY[]::text[]))) THEN
+      RAISE EXCEPTION '% must be security_invoker.', v;
+    END IF;
+    IF has_table_privilege('anon', v, 'SELECT') THEN
+      RAISE EXCEPTION 'anon must not read %.', v;
+    END IF;
+  END LOOP;
+  FOREACH v IN ARRAY ARRAY['public.psychologist_overtime_entries', 'public.incentive_month_closings',
+                           'public.psychologist_incentive_snapshots', 'public.psychologist_incentive_milestones'] LOOP
+    IF NOT (SELECT c.relrowsecurity FROM pg_class AS c WHERE c.oid = v::regclass) THEN
+      RAISE EXCEPTION 'RLS must be enabled on %.', v;
+    END IF;
+    IF has_table_privilege('authenticated', v, 'INSERT') OR has_table_privilege('authenticated', v, 'UPDATE')
+       OR has_table_privilege('authenticated', v, 'DELETE') OR has_table_privilege('anon', v, 'SELECT') THEN
+      RAISE EXCEPTION '% must be read-only for authenticated and closed to anon.', v;
+    END IF;
+  END LOOP;
+  IF has_function_privilege('anon', 'public.close_incentive_month(date)', 'EXECUTE')
+     OR has_function_privilege('anon', 'public.set_psychologist_overtime(uuid, date, numeric, text)', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public.incentive_clinic_today()', 'EXECUTE')
+     OR has_function_privilege('authenticated', 'public._incentive_month_lock(date)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'Incentive internals must not be executable by anon or authenticated.';
+  END IF;
+END
+$$;
+
+COMMIT;

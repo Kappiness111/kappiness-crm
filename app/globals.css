@@ -2896,3 +2896,40 @@ h1, h2, h3, h4 { font-family: var(--font); letter-spacing: -0.01em; }
   .lead-booking { padding: 12px; }
   .booking-inline-foot > * { flex: 1 1 auto; }
 }
+
+/* Incentives and monthly goal (psychologist dashboard card, My profile, admin /incentives) */
+.incentive-card {
+  display: flex; flex-direction: column; gap: 12px; width: 300px; max-width: 100%; padding: 14px 16px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
+}
+.incentive-card > header { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.incentive-card h2 { font-size: 14px; font-weight: 600; }
+.incentive-card .muted { font-size: 12px; }
+.incentive-lines { display: flex; flex-direction: column; margin: 12px 0 0; font-size: 13px; }
+.incentive-lines.compact { margin: 0; font-size: 12.5px; }
+.incentive-line { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 6px 0; border-bottom: 1px solid var(--divider); }
+.incentive-line dt { display: flex; flex-direction: column; gap: 2px; color: var(--text-2); }
+.incentive-line dt small { color: var(--text-3); font-size: 12px; }
+.incentive-line dd { margin: 0; color: var(--text); font-weight: 550; white-space: nowrap; }
+.incentive-line.total { border-bottom: 0; }
+.incentive-line.total dt, .incentive-line.total dd { color: var(--text); font-weight: 650; }
+.incentive-badges { display: flex; flex-wrap: wrap; gap: 6px; }
+.incentive-progress { display: flex; align-items: center; gap: 10px; min-width: 160px; }
+.incentive-progress .meter-track { flex: 1 1 auto; min-width: 80px; }
+.incentive-progress > .num { flex: 0 0 64px; text-align: right; }
+.achievement-list { display: flex; flex-direction: column; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.achievement-list li { display: flex; gap: 10px; align-items: flex-start; }
+.achievement-list li > div { display: flex; flex-direction: column; gap: 2px; font-size: 13px; }
+.achievement-list li span:not(.achievement-icon) { color: var(--text-3); font-size: 12.5px; }
+.achievement-icon {
+  display: inline-grid; place-items: center; width: 26px; height: 26px; flex-shrink: 0; border-radius: 8px;
+  background: var(--surface-3); color: var(--chart-1);
+}
+.achievement-icon .ui-svg { width: 15px; height: 15px; }
+/* Psychologist dashboard: the attendance ring and the incentive card side by side at the top right. */
+.dash-hero-side.has-incentives { flex-direction: row; align-items: flex-start; gap: 20px; }
+@media (max-width: 1099px) {
+  .incentive-card { width: auto; }
+  .dash-hero-side.has-incentives { flex-direction: column; align-items: stretch; }
+  .dash-hero-side.has-incentives .ring { align-self: center; }
+}

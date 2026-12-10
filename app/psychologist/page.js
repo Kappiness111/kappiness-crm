@@ -21,6 +21,7 @@ import SessionDecisionQueue from "../components/followups/SessionDecisionQueue";
 import SessionsPanel from "../components/sessions/SessionsPanel";
 import DailySessionCounts from "../components/sessions/DailySessionCounts";
 import DailyChecklist from "../components/checklist/DailyChecklist";
+import MyIncentives from "../components/incentives/MyIncentives";
 import { PSYCHOLOGIST_NAV } from "../lib/navigation";
 import { addDays, addMonthsClamped, followUpHoldItem, getVisibleRange, startOfDay } from "../lib/calendar";
 import { listFollowUpCalendarEntries } from "../lib/followUpsApi";
@@ -626,6 +627,7 @@ function PsychologistDashboard() {
                 <dd>{auth.user.email || "—"}</dd>
               </dl>
             </section>
+            {hasProfile && <MyIncentives psychologistId={psychologistId} />}
           </>
         )}
       </div>
