@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import Icon from "../Icon";
 import AppointmentTable, { StatusPill } from "../AppointmentTable";
 import { SessionKindTag } from "../ui/StatusBadges";
@@ -19,6 +19,8 @@ import ReasonDialog from "../ReasonDialog";
 import ClientEditDialog from "./ClientEditDialog";
 import ClientFollowUpHistory from "./ClientFollowUpHistory";
 import useClientSessionStats from "./useClientSessionStats";
+import useClientSessionProgress, { NO_PROGRESS_STATUSES, completeSessionProgress } from "./useClientSessionProgress";
+import SessionChecklist from "../checklist/SessionChecklist";
 import { recommendationCountLabel } from "../../lib/sessionCounts";
 import { HISTORY_STATES, historyAnchorId, recommendationBookingAction } from "../../lib/followUpHistory";
 import CaseSheets from "./CaseSheets";
@@ -56,6 +58,8 @@ export default function ClientDetails({ clientId, viewer, psychologists = [], on
   // Which Open recommendations already have an open follow-up requirement: the raw report from ClientFollowUpHistory
   // (checked against this client and reload before use: recRequirements below).
   const [recRequirementsReport, setRecRequirements] = useState({ status: "loading", map: {} });
+  // The session whose Session Progress is open in the session history (one at a time).
+  const [progressSessionId, setProgressSessionId] = useState(null);
 
   const names = useMemo(() => {
     const map = {};
@@ -115,6 +119,8 @@ export default function ClientDetails({ clientId, viewer, psychologists = [], on
   const refresh = useCallback(() => setReload((value) => value + 1), []);
   const workflow = useAppointmentWorkflow({ viewer, onChanged: refresh, notify });
   const sessionStats = useClientSessionStats(clientId, reload);
+  const sessionAppointmentIds = useMemo(() => sessions.map((item) => item.appointment_id), [sessions]);
+  const progress = useClientSessionProgress(sessionAppointmentIds, reload);
 
   if (state.status === "loading") {
     return (
@@ -152,6 +158,15 @@ export default function ClientDetails({ clientId, viewer, psychologists = [], on
     .sort((a, b) => new Date(b.starts_at) - new Date(a.starts_at));
   const canBook = client.is_active && viewer.isStaff; // booking is the front desk's job
   const historyFor = (id) => history.filter((row) => row.appointment_id === id);
+  const appointmentFor = (session) => appointments.find((item) => String(item.id) === String(session.appointment_id)) || null;
+  const ownPsychologistId = viewer.ownPsychologist ? String(viewer.ownPsychologist.id) : null;
+  // Same rule as the Sessions page: staff, or the appointment's own psychologist (update_session_checklist checks
+  // again). A psychologist only sees Session Progress for their own sessions, since RLS hides other checklists.
+  const canTickFor = (appt) => Boolean(appt) && (viewer.isStaff || (ownPsychologistId && ownPsychologistId === String(appt.psychologist_id)));
+  const progressAvailableFor = (session) => {
+    const appt = appointmentFor(session);
+    return Boolean(appt) && !NO_PROGRESS_STATUSES.includes(appt.status) && canTickFor(appt);
+  };
 
   // Use the history's report only if it was made for this client and this reload; anything older counts as still
   // loading, so a stale report can never enable a booking action (the history reports with an effect, one render late).
@@ -433,7 +448,10 @@ export default function ClientDetails({ clientId, viewer, psychologists = [], on
             <h2>
               Session history <span className="muted num">{sessions.length}</span>
             </h2>
-            <p>Clinical notes are private: only the psychologist who held the session and clinic administrators can read them.</p>
+            <p>
+              Clinical notes are private: only the psychologist who held the session and clinic administrators can read them. Open
+              Session Progress on a session to see and update that session&apos;s checklist.
+            </p>
           </div>
         </div>
         <div className="panel">
@@ -451,29 +469,93 @@ export default function ClientDetails({ clientId, viewer, psychologists = [], on
                     <th scope="col">Session summary</th>
                     <th scope="col">Clinical notes</th>
                     <th scope="col">Follow-up recommendations</th>
+                    <th scope="col">Session Progress</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {sessions.map((item) => (
-                    <tr key={item.id}>
-                      <td>
-                        {formatDate(item.starts_at)}, {formatTime(item.starts_at)}
-                      </td>
-                      <td>
-                        <SessionKindTag followUp={isFollowUpSession(item)} />{" "}
-                        <small className="muted">{item.session_type}</small>
-                      </td>
-                      <td>{names[item.psychologist_id] || "—"}</td>
-                      <td>
-                        <StatusPill status={item.status} label={sessionStatusLabel(item.status)} />
-                      </td>
-                      <td className="wrap">{item.outcome || <span className="muted">—</span>}</td>
-                      <td className="wrap">{notes[item.id] ? notes[item.id].notes : <span className="muted">—</span>}</td>
-                      <td>
-                        <SessionRecommendationCount counts={sessionStats.recommendationsBySession} sessionId={item.id} />
-                      </td>
-                    </tr>
-                  ))}
+                  {sessions.map((item) => {
+                    const appt = appointmentFor(item);
+                    const progressOpen = progressSessionId === item.id && progressAvailableFor(item);
+                    const checklist = appt ? progress.checklists[appt.id] || null : null;
+                    return (
+                      <Fragment key={item.id}>
+                        <tr>
+                          <td>
+                            {formatDate(item.starts_at)}, {formatTime(item.starts_at)}
+                          </td>
+                          <td>
+                            <SessionKindTag followUp={isFollowUpSession(item)} />{" "}
+                            <small className="muted">{item.session_type}</small>
+                          </td>
+                          <td>{names[item.psychologist_id] || "—"}</td>
+                          <td>
+                            <StatusPill status={item.status} label={sessionStatusLabel(item.status)} />
+                          </td>
+                          <td className="wrap">{item.outcome || <span className="muted">—</span>}</td>
+                          <td className="wrap">{notes[item.id] ? notes[item.id].notes : <span className="muted">—</span>}</td>
+                          <td>
+                            <SessionRecommendationCount counts={sessionStats.recommendationsBySession} sessionId={item.id} />
+                          </td>
+                          <td>
+                            {progressAvailableFor(item) ? (
+                              <button
+                                type="button"
+                                className="btn btn-sm"
+                                aria-expanded={progressOpen}
+                                aria-controls={`client-session-progress-${item.id}`}
+                                onClick={() => setProgressSessionId(progressOpen ? null : item.id)}
+                              >
+                                Session Progress
+                              </button>
+                            ) : (
+                              <span className="muted">—</span>
+                            )}
+                          </td>
+                        </tr>
+                        {progressOpen && (
+                          <tr id={`client-session-progress-${item.id}`}>
+                            <td colSpan={8} className="wrap">
+                              <div role="region" aria-label={`Session Progress for the session on ${formatDate(item.starts_at)}, ${formatTime(item.starts_at)}`}>
+                                {progress.status === "loading" ? (
+                                  <p className="subtle-text">Loading Session Progress…</p>
+                                ) : progress.status === "error" ? (
+                                  <p className="field-error" role="alert">
+                                    {progress.message}{" "}
+                                    <button type="button" className="btn btn-sm" onClick={progress.reload}>
+                                      Try again
+                                    </button>
+                                  </p>
+                                ) : (
+                                  <SessionChecklist
+                                    compact
+                                    flat
+                                    appointmentId={appt.id}
+                                    clientName={client.full_name}
+                                    checklist={checklist}
+                                    entries={checklist ? progress.activity[checklist.id] || [] : []}
+                                    canTick={canTickFor(appt)}
+                                    appointmentStatus={appt.status}
+                                    notify={notify}
+                                    onComplete={() =>
+                                      completeSessionProgress(appt).catch((error) => {
+                                        refresh(); // attendance may already be recorded
+                                        throw error;
+                                      })
+                                    }
+                                    onSaved={(saved, stepId, value) => {
+                                      // Completing the session changes the appointment and session too: reload the profile.
+                                      if (stepId === "session_completed" && value) refresh();
+                                      else progress.reload();
+                                    }}
+                                  />
+                                )}
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                      </Fragment>
+                    );
+                  })}
                 </tbody>
               </table>
             </div>

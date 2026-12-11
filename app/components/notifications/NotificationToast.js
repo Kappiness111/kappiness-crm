@@ -7,7 +7,8 @@ import { displayOf } from "./notificationDisplay";
 import styles from "./NotificationToast.module.css";
 import useNewNotificationQueue from "./useNewNotificationQueue";
 
-const AUTO_CLOSE_MS = 60000;
+// About 4 seconds on screen; paused while the pointer or keyboard focus is on the pop-up, so its buttons stay usable.
+const AUTO_CLOSE_MS = 4000;
 
 // A short, soft two-note "ding" (about 0.4 s), made with the Web Audio API. Any failure is silent.
 function playDing() {
@@ -44,25 +45,31 @@ function playDing() {
      Mark as read            marks only this notification as read (onAcknowledge([id])); the bell count drops
      View all notifications  opens the full list in the notification box (onView); marks nothing as read
      ×                       dismisses the toast only: the notification stays unread in the box
-   A short ding plays when something new arrives (never when a pop-up closes). Each pop-up closes after a minute. hidden: true while the notification box is open.
+   A short ding plays when something new arrives (never when a pop-up closes). Each pop-up closes after about 4 seconds (not while hovered or focused). hidden: true while the notification box is open.
    items / ready / read: the bell's list, load state and read ids. parts: display details (useNotificationParts). */
 export default function NotificationToast({ items, ready, read, sourceStatus = {}, hidden = false, parts = {}, onAcknowledge, onView }) {
   const { current, waiting, done, dismiss, arrivals } = useNewNotificationQueue({ items, ready, read, sourceStatus });
   const currentId = current ? current.id : "";
   const visible = Boolean(current) && !hidden;
   const [now, setNow] = useState(null); // set after mount, so server and browser render the same HTML
+  // Which pop-up the pointer / keyboard focus is on. Keyed by id, so a pop-up that closed while hovered cannot keep
+  // the next one open.
+  const [hoverId, setHoverId] = useState("");
+  const [focusId, setFocusId] = useState("");
+  const paused = Boolean(currentId) && (hoverId === currentId || focusId === currentId);
 
   // Sound only when something new arrives: never when a pop-up closes, the next one shows, or the box closes.
   useEffect(() => {
     if (arrivals > 0) playDing();
   }, [arrivals]);
 
-  // Each pop-up closes by itself after a minute (it stays unread in the bell).
+  // Each pop-up closes by itself after about 4 seconds (it stays unread in the bell). Hover or focus pauses it; the
+  // full time starts again when the pointer / focus leaves.
   useEffect(() => {
-    if (!currentId) return undefined;
+    if (!currentId || paused) return undefined;
     const timer = setTimeout(() => dismiss(currentId), AUTO_CLOSE_MS);
     return () => clearTimeout(timer);
-  }, [currentId, dismiss]);
+  }, [currentId, dismiss, paused]);
 
   // Keep "5 minutes ago" current while a toast is on screen.
   useEffect(() => {
@@ -76,7 +83,18 @@ export default function NotificationToast({ items, ready, read, sourceStatus = {
   if (!visible) return null;
 
   return (
-    <div className={styles.toast} role="status" aria-live="polite" aria-atomic="true">
+    <div
+      className={styles.toast}
+      role="status"
+      aria-live="polite"
+      aria-atomic="true"
+      onMouseEnter={() => setHoverId(currentId)}
+      onMouseLeave={() => setHoverId("")}
+      onFocus={() => setFocusId(currentId)}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget)) setFocusId("");
+      }}
+    >
       <button type="button" className={styles.dismiss} onClick={done} aria-label="Dismiss this pop-up (the notification stays unread)">
         <Icon name="close" />
       </button>

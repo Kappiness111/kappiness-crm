@@ -3,7 +3,6 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 import DailyChecklist from "../components/checklist/DailyChecklist";
-import DailySessionCounts from "../components/sessions/DailySessionCounts";
 import SessionsToolbar, { DEFAULT_SESSION_FILTERS } from "../components/sessions/SessionsToolbar";
 import { dateKey } from "../lib/calendar";
 import SessionHistory from "../components/checklist/SessionHistory";
@@ -77,8 +76,6 @@ function SessionsView() {
             kind={filters.kind}
             onDayChange={(day) => setFilters((current) => ({ ...current, day, range: "daily" }))}
           />
-          {/* Sessions handled per psychologist on the selected day (total, new, follow-up). */}
-          <DailySessionCounts psychologistNames={psychologistNames} title="Sessions per psychologist" day={filters.day} />
         </>
       )}
       <Toast toast={toast} />

@@ -11,6 +11,7 @@ import { loadNotifications, NOTIFICATION_CATEGORIES, readIds, saveReadIds } from
 import { EVENT_CATEGORIES, loadNotificationEvents, plainText } from "../../lib/notificationEvents";
 import { loadPsychologistNotifications, PSYCHOLOGIST_CATEGORIES } from "../../lib/psychologistNotifications";
 import { getStaffName } from "../../lib/staff";
+import { notificationViewer } from "../../lib/notificationViewer";
 import { createClient } from "../../../utils/supabase/client";
 
 const RECENT = 5; // notifications shown before "View all notifications"
@@ -47,7 +48,7 @@ export default function NotificationCenter({ onNavigate, sessionItems = [], onSe
   const [items, setItems] = useState([]);
   const [sourceStatus, setSourceStatus] = useState({});
   const [failed, setFailed] = useState([]); // sources that could not be read, shown in the box
-  const [status, setStatus] = useState("idle"); // idle | loading | ready | error
+  const [status, setStatus] = useState("idle"); // idle | loading | ready | error | signed-out
   const [read, setRead] = useState(() => new Set());
   const [filter, setFilter] = useState("all");
   const [now, setNow] = useState(null); // set on each load, so server and browser render the same HTML
@@ -58,11 +59,21 @@ export default function NotificationCenter({ onNavigate, sessionItems = [], onSe
     setStatus((current) => (current === "ready" ? "ready" : "loading"));
     try {
       const at = new Date();
-      if (!meRef.current) {
-        const { data } = await createClient().auth.getSession();
-        const user = data && data.session ? data.session.user : null;
-        meRef.current = user ? { id: user.id, name: getStaffName(user) } : {};
+      // Every source is data only the signed-in (`authenticated`) role may read. Without a session the requests would
+      // run as `anon` and every table would answer "permission denied" (for example after signing out in another tab
+      // or when the session can no longer be refreshed). Load nothing then, and say so in the box.
+      const { data } = await createClient().auth.getSession();
+      const viewer = notificationViewer(data ? data.session : null, getStaffName);
+      if (!viewer) {
+        meRef.current = null;
+        setItems([]);
+        setFailed([]);
+        // Like a failed load: the toast queue starts a fresh baseline once the sources answer again (no flood).
+        setSourceStatus((current) => Object.fromEntries(Object.keys(current).map((source) => [source, false])));
+        setStatus("signed-out");
+        return;
       }
+      if (!meRef.current || meRef.current.id !== viewer.id) meRef.current = viewer;
       const me = meRef.current;
       const [base, events] =
         mode === "psychologist"
@@ -251,6 +262,11 @@ export default function NotificationCenter({ onNavigate, sessionItems = [], onSe
           <div className="notif-list">
             {status === "loading" && <p className="notif-empty">Loading notifications…</p>}
             {status === "error" && <p className="notif-empty">We couldn&apos;t load notifications. Close and open this box to try again.</p>}
+            {status === "signed-out" && (
+              <p className="notif-empty" role="status">
+                You&apos;re signed out. Sign in again to see notifications.
+              </p>
+            )}
 
             {visible.map((item) => {
               if (item.sessionItem) {
