@@ -326,6 +326,7 @@ export default function DailyChecklist({
     progressItem && (isStaff || (ownId && ownId === String(progressItem.psychologist_id)));
   // Session Management offers Session Progress for every eligible appointment of the day, whatever its time.
   const progressAvailable =
+    !isStaff &&
     progressItem &&
     (sessionManagement || new Date(progressItem.starts_at).getTime() <= Date.now()) &&
     !NO_PROGRESS_STATUSES.includes(progressItem.status);
@@ -415,7 +416,7 @@ export default function DailyChecklist({
                 const canTick = isStaff || (ownId && ownId === String(item.psychologist_id));
                 const expanded = expandedId === item.id;
                 const sessionNumber = data.sessionNumbers[item.id];
-                const progressAvailable = !NO_PROGRESS_STATUSES.includes(item.status);
+                const progressAvailable = !isStaff && !NO_PROGRESS_STATUSES.includes(item.status); // psychologists only
                 return (
                   <Fragment key={item.id}>
                     {headingDay && (
@@ -547,21 +548,23 @@ export default function DailyChecklist({
                         </Badge>
                       )}
                       <span className={styles.grow} />
-                      <button
-                        type="button"
-                        className="btn btn-sm"
-                        aria-expanded={expanded}
-                        aria-controls={`session-checklist-${item.id}`}
-                        onClick={() => setExpandedId(expanded ? null : item.id)}
-                      >
-                        {expanded ? "Hide checklist" : "Checklist"}
-                      </button>
+                      {!isStaff && (
+                        <button
+                          type="button"
+                          className="btn btn-sm"
+                          aria-expanded={expanded}
+                          aria-controls={`session-checklist-${item.id}`}
+                          onClick={() => setExpandedId(expanded ? null : item.id)}
+                        >
+                          {expanded ? "Hide checklist" : "Checklist"}
+                        </button>
+                      )}
                       <button type="button" className="btn btn-sm" onClick={() => setOpenId(item.id)} aria-label={`Open session for ${item.client_name}`}>
                         Open
                       </button>
                     </div>
 
-                    {expanded && (
+                    {expanded && !isStaff && (
                       <div id={`session-checklist-${item.id}`} className={styles.expandedChecklist}>
                         <SessionChecklist
                           compact

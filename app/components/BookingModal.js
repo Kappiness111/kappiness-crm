@@ -373,7 +373,7 @@ export function BookingForm({
                   <option value="">{services.length ? "Select a service" : "No active services configured"}</option>
                   {services.map((item) => (
                     <option key={item.id} value={item.id}>
-                      {item.name} · {item.duration_minutes} min{item.buffer_minutes ? ` + ${item.buffer_minutes} min buffer` : ""}
+                      {item.name} · {item.duration_minutes} min
                     </option>
                   ))}
                 </select>

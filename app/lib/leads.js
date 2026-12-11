@@ -221,7 +221,7 @@ export const SERVICES = [
   "Family counselling",
   "Child & adolescent",
   "Career guidance",
-  "Workshop / group session",
+  "Home counselling",
   "Not sure yet",
 ];
 

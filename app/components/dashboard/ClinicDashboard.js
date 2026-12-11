@@ -1,5 +1,6 @@
 "use client";
 
+import { isCallReminder, reminderLabel, reminderMessage } from "../../lib/reminderSteps";
 import { useEffect, useRef, useState } from "react";
 import Dialog from "../Dialog";
 import Icon from "../Icon";
@@ -17,15 +18,7 @@ import { CountUp, Ring, SlotBar } from "../ui/MiniCharts";
 
 const tel = (phone) => `tel:${String(phone || "").replace(/[^\d+]/g, "")}`;
 // The reminder message, ready to send from WhatsApp.
-function reminderText(row) {
-  const name = (row.appointment.client?.full_name || "").split(/\s+/)[0];
-  const start = new Date(row.appointment.starts_at);
-  const day = start.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
-  const time = start.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
-  return row.reminder_number === 1
-    ? `Hi ${name}, this is a reminder of your session at Kappiness tomorrow, ${day} at ${time}. Reply to confirm, or let us know if you need to change it.`
-    : `Hi ${name}, your session at Kappiness starts at ${time} today. See you soon!`;
-}
+const reminderText = (row) => reminderMessage(row.appointment.client?.full_name, row.appointment.starts_at);
 const clock = (value) => new Date(value).toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit", hour12: true });
 const shortDay = (value) => new Date(value).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 const initials = (name) =>
@@ -705,14 +698,23 @@ export default function ClinicDashboard({
                 </span>
                 <span className="cd-list-text">
                   <strong>
-                    {row.reminder_number === 1 ? "Day-before" : "1-hour"} reminder · {row.appointment.client?.full_name || "client"}
+                    {reminderLabel(row.reminder_number)} · {row.appointment.client?.full_name || "client"}
                   </strong>
                   <small>
                     Session {shortDay(row.appointment.starts_at)}, {clock(row.appointment.starts_at)}
                   </small>
                 </span>
                 <span className={`cd-prio ${late ? "is-high" : "is-medium"}`}>{late ? "Due now" : `By ${clock(row.due_at)}`}</span>
-                {row.appointment.client?.phone ? (
+                {row.appointment.client?.phone && isCallReminder(row.reminder_number) ? (
+                  <a
+                    className="cd-mini"
+                    href={tel(row.appointment.client.phone)}
+                    onClick={() => void markSent(row)}
+                    aria-label={`Call ${row.appointment.client.full_name} to confirm`}
+                  >
+                    <Icon name="phone" /> Call
+                  </a>
+                ) : row.appointment.client?.phone ? (
                   <a
                     className="cd-mini"
                     href={whatsappMessageLink(row.appointment.client.phone, reminderText(row))}

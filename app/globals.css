@@ -3376,3 +3376,20 @@ a.cd-mini svg { width: 14px; height: 14px; }
 .ct-link { border: 0; background: transparent; color: var(--brand); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; padding: 4px 6px; border-radius: 6px; text-decoration: underline; text-underline-offset: 2px; }
 .ct-chosen .ct-link { color: var(--brand-contrast); }
 .ct-link:hover:not(:disabled) { background: rgba(127, 127, 127, .12); }
+
+/* Leave requests */
+.lv-form { padding: 14px 16px; margin-bottom: 12px; display: grid; gap: 12px; }
+.lv-mode { display: inline-flex; gap: 4px; padding: 3px; border-radius: 10px; background: var(--surface-2); justify-self: start; }
+.lv-mode button { border: 0; background: transparent; padding: 6px 14px; border-radius: 8px; font: inherit; font-size: 13px; font-weight: 600; color: var(--text-2); cursor: pointer; }
+.lv-mode button.is-on { background: var(--surface); color: var(--brand); box-shadow: 0 1px 2px rgba(15, 23, 42, .08); }
+.lv-fields { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; }
+.lv-fields .field { margin: 0; min-width: 150px; }
+.lv-fields .lv-reason { flex: 1 1 220px; }
+.lv-form .field-error { margin: 0; }
+.lv-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.lv-list { list-style: none; margin: 0; padding: 0; }
+.lv-list li { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-top: 1px solid var(--border); }
+.lv-list li:first-child { border-top: 0; }
+.lv-list li > div { flex: 1; min-width: 0; }
+.lv-inbox .panel { border-left: 3px solid var(--warning, #d97706); }
+.ar-answer { display: inline-flex; gap: 6px; }

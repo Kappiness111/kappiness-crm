@@ -218,7 +218,7 @@ export default function SessionDetailsPanel({
             )}
           </section>
 
-          {!sessionManagement && !readOnly && (
+          {!sessionManagement && !readOnly && !isStaff && (
             <section className="info-section" aria-labelledby="session-checklist-title">
               <h4 id="session-checklist-title">Checklist</h4>
               {data.status === "error" && data.key === key ? (

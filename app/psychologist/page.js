@@ -543,7 +543,7 @@ function PsychologistDashboard() {
             <header className="page-head">
               <div>
                 <h1>My availability</h1>
-                <p>Your weekly working hours</p>
+                <p>Edit your weekly hours, or request leave for specific days or times.</p>
               </div>
             </header>
             <AvailabilityManager psychologistId={psychologistId} notify={notify} onChanged={() => setPeriodsTick((tick) => tick + 1)} />

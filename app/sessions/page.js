@@ -38,7 +38,7 @@ function SessionsView() {
       <header className="page-head">
         <div>
           <h1>Session Management</h1>
-          <p>{view === "history" ? "Find and review appointment records." : "Each client’s sessions and their progress, by day or over a period."}</p>
+          <p>{view === "history" ? "Find and review appointment records." : "Each client’s sessions, by day or over a period."}</p>
         </div>
       </header>
       <PageTabs

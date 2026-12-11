@@ -163,7 +163,10 @@ export default function ClientDetails({ clientId, viewer, psychologists = [], on
   // Same rule as the Sessions page: staff, or the appointment's own psychologist (update_session_checklist checks
   // again). A psychologist only sees Session Progress for their own sessions, since RLS hides other checklists.
   const canTickFor = (appt) => Boolean(appt) && (viewer.isStaff || (ownPsychologistId && ownPsychologistId === String(appt.psychologist_id)));
+  // Session Progress is the psychologist's own working checklist: staff never see it.
+  const showProgress = !viewer.isStaff;
   const progressAvailableFor = (session) => {
+    if (!showProgress) return false;
     const appt = appointmentFor(session);
     return Boolean(appt) && !NO_PROGRESS_STATUSES.includes(appt.status) && canTickFor(appt);
   };
@@ -449,8 +452,8 @@ export default function ClientDetails({ clientId, viewer, psychologists = [], on
               Session history <span className="muted num">{sessions.length}</span>
             </h2>
             <p>
-              Clinical notes are private: only the psychologist who held the session and clinic administrators can read them. Open
-              Session Progress on a session to see and update that session&apos;s checklist.
+              Clinical notes are private: only the psychologist who held the session and clinic administrators can read them.
+              {showProgress ? " Open Session Progress on a session to see and update that session’s checklist." : ""}
             </p>
           </div>
         </div>
@@ -469,7 +472,7 @@ export default function ClientDetails({ clientId, viewer, psychologists = [], on
                     <th scope="col">Session summary</th>
                     <th scope="col">Clinical notes</th>
                     <th scope="col">Follow-up recommendations</th>
-                    <th scope="col">Session Progress</th>
+                    {showProgress && <th scope="col">Session Progress</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -496,6 +499,7 @@ export default function ClientDetails({ clientId, viewer, psychologists = [], on
                           <td>
                             <SessionRecommendationCount counts={sessionStats.recommendationsBySession} sessionId={item.id} />
                           </td>
+                          {showProgress && (
                           <td>
                             {progressAvailableFor(item) ? (
                               <button
@@ -511,6 +515,7 @@ export default function ClientDetails({ clientId, viewer, psychologists = [], on
                               <span className="muted">—</span>
                             )}
                           </td>
+                          )}
                         </tr>
                         {progressOpen && (
                           <tr id={`client-session-progress-${item.id}`}>
@@ -642,7 +647,7 @@ export default function ClientDetails({ clientId, viewer, psychologists = [], on
         onChanged={refresh}
         onRequirementsChange={setRecRequirements}
       />
-      <CaseSheets clientId={client.id} viewer={viewer} notify={notify} />
+      {!viewer.isStaff && <CaseSheets clientId={client.id} viewer={viewer} notify={notify} />}
 
       {viewer.isStaff && (
         <section className="section">
