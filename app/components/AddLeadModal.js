@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { fieldProps } from "./Field";
 import Icon from "./Icon";
 import ModalShell from "./ModalShell";
+import BookingModal from "./BookingModal";
 import PsychologistPicker from "./PsychologistPicker";
 import { normalizePhone, phoneInputError } from "../lib/phone";
 import { FilterChips } from "./ui/Controls";
@@ -93,8 +94,10 @@ function matchingClients(phone, clients, phoneMatches) {
   return wanted && phoneMatches?.normalized === wanted ? phoneMatches.clients : clientsWithPhone(phone, clients);
 }
 
-function validate(values, leads, matches, psychologists) {
+function validate(values, leads, matches, psychologists, appointment = null) {
   const errors = confirmedLeadErrors(values, { psychologists, matches });
+  // With a booked time the client is chosen in the booking calendar, as in the lead drawer.
+  if (appointment) delete errors.separate_client;
   if (isReasonRequired(values.status)) {
     const reasonErrors = validateLostReason(values.lost_reason, values.lost_detail, values.status);
     if (reasonErrors.choice) errors.lost_reason = reasonErrors.choice;
@@ -179,6 +182,7 @@ export default function AddLeadModal({
   availability = [],
   psychologistsState = "ready",
   onRetryPsychologists,
+  booking = null, // { psychologists, services, availability, blocks, appointments, now } when this user may confirm and book
 }) {
   const initialValues = useMemo(() => makeInitialValues(currentStaffName), [currentStaffName]);
   const [values, setValues] = useState(initialValues);
@@ -186,6 +190,9 @@ export default function AddLeadModal({
   const [submitted, setSubmitted] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [showMore, setShowMore] = useState(false);
+  // The first appointment, chosen in the calendar over this form. Booked (lead Confirmed) when the lead is saved.
+  const [appointment, setAppointment] = useState(null);
+  const [picking, setPicking] = useState(false);
   const nameRef = useRef(null);
   const panelRef = useRef(null);
 
@@ -202,8 +209,8 @@ export default function AddLeadModal({
     [values.phone, clients, phoneMatches]
   );
   const errors = useMemo(
-    () => validate(values, leads, matches, psychologists),
-    [values, leads, matches, psychologists]
+    () => validate(values, leads, matches, psychologists, appointment),
+    [values, leads, matches, psychologists, appointment]
   );
   const startsConfirmed = values.status === CONFIRMED_STATUS;
   const existingNotice = useMemo(
@@ -227,6 +234,23 @@ export default function AddLeadModal({
     const source = event.target.value;
     setValues((current) => ({ ...current, source, contact_method: "" }));
   };
+  // A booked time makes the lead Confirmed; moving to another status drops the time.
+  function onStatusChange(event) {
+    const status = event.target.value;
+    setValues((current) => ({ ...current, status }));
+    if (status !== CONFIRMED_STATUS && appointment) setAppointment(null);
+  }
+  function pickAppointment(picked) {
+    setAppointment(picked);
+    setValues((current) => ({
+      ...current,
+      status: CONFIRMED_STATUS,
+      assigned_psychologist_id: String(picked.psychologist_id),
+      lost_reason: "",
+      lost_detail: "",
+    }));
+  }
+  const closedStatus = isReasonRequired(values.status);
   const onBlur = (field) => () => setTouched((current) => ({ ...current, [field]: true }));
   const visibleError = (field) => (touched[field] || submitted ? errors[field] : undefined);
   // Optional fields are shown or hidden only by the toggle. Values stay in state while hidden,
@@ -234,7 +258,7 @@ export default function AddLeadModal({
   const moreOpen = showMore;
 
   function requestClose() {
-    if (isSaving) return;
+    if (isSaving || picking) return;
     if (!blocked) {
       const question = saveState.unconfirmed
         ? "This lead may already be saved. If you close now, what you have entered will be cleared and you'll be asked to check the save before adding another lead. Close anyway?"
@@ -246,6 +270,7 @@ export default function AddLeadModal({
 
   function reset() {
     setValues(initialValues);
+    setAppointment(null);
     setTouched({});
     setSubmitted(false);
   }
@@ -294,7 +319,7 @@ export default function AddLeadModal({
           notes: values.notes.trim(),
           assigned_staff: values.assigned_staff.trim(),
         },
-        { addAnother }
+        { addAnother, appointment }
       );
 
       if (created === false) return;
@@ -471,7 +496,7 @@ export default function AddLeadModal({
                     : existingNotice.clients.length
                     ? "You can still save this enquiry. If it is from one of these clients, link it to them from the lead drawer; if it is someone else (for example a family member), it can become a separate client."
                     : "You can still save this new enquiry."}
-                  {startsConfirmed && existingNotice.clients.length > 0 && (
+                  {startsConfirmed && !appointment && existingNotice.clients.length > 0 && (
                     <>
                       <label className="check-row" style={{ marginTop: 8 }}>
                         <input
@@ -560,7 +585,7 @@ export default function AddLeadModal({
 
               {canConfirm && (
                 <Box id="add-status" label="Status">
-                  <select {...props("status")} value={values.status} onChange={onChange("status")}>
+                  <select {...props("status")} value={values.status} onChange={onStatusChange}>
                     {INITIAL_STATUSES.map((status) => (
                       <option key={status} value={status}>{status}</option>
                     ))}
@@ -568,7 +593,7 @@ export default function AddLeadModal({
                 </Box>
               )}
 
-              {isReasonRequired(values.status) && (
+              {closedStatus && (
                 <>
                   <Box id="add-lost_reason" label={reasonLabel(values.status)} required error={visibleError("lost_reason")}>
                     <select {...props("lost_reason")} value={values.lost_reason} onChange={onChange("lost_reason")}>
@@ -599,6 +624,35 @@ export default function AddLeadModal({
                 </>
               )}
 
+              {booking && !closedStatus && (
+                <div className="al-booking">
+                  {appointment ? (
+                    <div className="al-booked">
+                      <Icon name="calendarCheck" />
+                      <span>
+                        <strong>
+                          {new Date(appointment.starts_at).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })},{" "}
+                          {new Date(appointment.starts_at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}
+                        </strong>
+                        <small>
+                          {(booking.psychologists.find((item) => String(item.id) === String(appointment.psychologist_id)) || {}).name || "Psychologist"}
+                        </small>
+                      </span>
+                      <button type="button" className="link-btn" onClick={() => setPicking(true)}>
+                        Change
+                      </button>
+                      <button type="button" className="link-btn" onClick={() => setAppointment(null)}>
+                        Remove
+                      </button>
+                    </div>
+                  ) : (
+                    <button type="button" className="secondary-button al-book-btn" onClick={() => setPicking(true)}>
+                      <Icon name="calendar" /> Book appointment
+                    </button>
+                  )}
+                </div>
+              )}
+
               <PsychologistPicker
                 id="add-assigned_psychologist_id"
                 label={startsConfirmed ? "Assigned psychologist *" : "Assigned psychologist"}
@@ -606,7 +660,7 @@ export default function AddLeadModal({
                 availability={availability}
                 value={values.assigned_psychologist_id || null}
                 onChange={(value) => setField("assigned_psychologist_id", value ? String(value) : "")}
-                disabled={isSaving}
+                disabled={isSaving || Boolean(appointment)}
                 loadState={psychologistsState}
                 onRetry={onRetryPsychologists}
                 error={visibleError("assigned_psychologist_id")}
@@ -722,8 +776,10 @@ export default function AddLeadModal({
             <span className="footer-meta footer-error" role="alert">
               {saveState.error}
             </span>
+          ) : appointment ? (
+            <span className="footer-meta">Saves the lead as Confirmed and books the appointment.</span>
           ) : startsConfirmed ? (
-            <span className="footer-meta">Saving also creates the client profile. No appointment is booked: book it separately.</span>
+            <span className="footer-meta">Saving also creates the client profile. No appointment is booked yet.</span>
           ) : (
             <span className="footer-meta">New leads start as {DEFAULT_STATUS}. Next step: call them and update the status.</span>
           )}
@@ -740,10 +796,44 @@ export default function AddLeadModal({
             Save &amp; add another
           </button>
           <button type="submit" className="primary-button" disabled={isSaving || isChecking}>
-            {isSaving ? "Saving..." : "Save lead"}
+            {isSaving ? "Saving..." : appointment ? "Save and book" : "Save lead"}
           </button>
         </div>
       </form>
+      )}
+
+      {/* The booking calendar opens over this form; choosing a time only fills in the appointment above. */}
+      {picking && booking && (
+        <BookingModal
+          mode="convert"
+          pickOnly
+          lead={{
+            id: "new",
+            full_name: values.full_name.trim() || "New lead",
+            phone: values.phone,
+            status: DEFAULT_STATUS,
+            service_interest: values.service_interest,
+          }}
+          phoneMatches={matches}
+          preset={
+            appointment
+              ? { psychologistId: appointment.psychologist_id, serviceId: appointment.service_id, day: new Date(appointment.starts_at), slotStart: appointment.starts_at }
+              : values.assigned_psychologist_id
+              ? { psychologistId: values.assigned_psychologist_id }
+              : null
+          }
+          psychologists={booking.psychologists}
+          services={booking.services}
+          availability={booking.availability}
+          blocks={booking.blocks}
+          appointments={booking.appointments}
+          now={booking.now}
+          onClose={() => setPicking(false)}
+          onSubmit={async (picked) => {
+            pickAppointment(picked);
+            return { ok: true };
+          }}
+        />
       )}
     </ModalShell>
   );

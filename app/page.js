@@ -80,6 +80,8 @@ import {
   parseLostReason,
   relativeTime,
   toInputValue,
+  buildLostReason,
+  isReasonRequired,
 } from "./lib/leads";
 
 function mapLeadRecord(record) {
@@ -1163,8 +1165,11 @@ const filteredLeads = useMemo(() => {
     return result;
   }
 
-  async function handleCreateLead(values, { addAnother = false } = {}) {
-    const result = await leadSaver.save(values, leadSaverApi(values));
+  async function handleCreateLead(values, { addAnother = false, appointment = null } = {}) {
+    // With a time chosen in the form, the lead is saved as New Lead first, then confirmed and booked in one step
+    // (the same path as the lead drawer).
+    const toSave = appointment ? { ...values, status: DEFAULT_STATUS, separate_client_key: "" } : values;
+    const result = await leadSaver.save(toSave, leadSaverApi(toSave));
     // null: a second click while the first save is still running must not create a duplicate lead.
     if (!result) return false;
     if (result.stage !== "done") {
@@ -1175,7 +1180,22 @@ const filteredLeads = useMemo(() => {
     const lead = mapLeadRecord(result.lead);
     setCreateLeadState({ stage: "form" });
     setCreateLeadMatches(null);
-    flash(
+    if (appointment) {
+      const chosenClient = appointment.existing_client_id
+        ? [...clients, ...(createLeadMatches?.clients || [])].find((item) => String(item.id) === String(appointment.existing_client_id)) || null
+        : null;
+      const booked = await submitBooking(
+        { ...appointment, existing_client_id: chosenClient ? chosenClient.id : null },
+        { mode: "convert", lead, linkedClient: null, phoneMatches: chosenClient ? [chosenClient] : [] }
+      );
+      if (!booked.ok) {
+        // The lead is saved; open it so the appointment can be booked from its drawer.
+        setShowForm(false);
+        flash(`${lead.full_name} was saved, but the appointment was not booked: ${booked.message}`, "error");
+        openLead(lead);
+        return true;
+      }
+    } else flash(
       lead.status === CONFIRMED_STATUS
         ? `${lead.full_name} added as ${lead.lead_code} (Confirmed). No appointment has been booked yet.`
         : `${lead.full_name} added as ${lead.lead_code}`
@@ -3063,6 +3083,18 @@ const filteredLeads = useMemo(() => {
           availability={availability}
           psychologistsState={psychologistsState}
           onRetryPsychologists={() => setPsychologistsReload((value) => value + 1)}
+          booking={
+            canScheduleAppointments && canEditStatuses
+              ? {
+                  psychologists: schedulablePsychologists,
+                  services: services.filter((item) => item.is_active),
+                  availability,
+                  blocks,
+                  appointments,
+                  now,
+                }
+              : null
+          }
         />
       )}
 

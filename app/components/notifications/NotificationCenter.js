@@ -11,8 +11,9 @@ import { loadNotifications, NOTIFICATION_CATEGORIES, readIds, saveReadIds } from
 import { EVENT_CATEGORIES, loadNotificationEvents } from "../../lib/notificationEvents";
 
 const RECENT = 5; // notifications shown before "View all notifications"
+const POLL_MS = 4000; // how often an open tab checks for new notifications
 
-/* Bell + notification box for staff pages. Built from real records on open (and every minute); nothing is sent to
+/* Bell + notification box for staff pages. Built from real records on open (and every 4 seconds); nothing is sent to
    clients from here. The bell shows the unread count; the box shows the latest notifications and, after
    "View all notifications", the complete list (read and unread, newest first). Psychologist-related events
    (bookings, status changes, availability, time off, new profiles) come from app/lib/notificationEvents.js.
@@ -59,12 +60,33 @@ export default function NotificationCenter({ onNavigate, sessionItems = [], onSe
   }, []);
 
   useEffect(() => {
-    // First load after mount, then every minute so the unread count and the live pop-up stay current.
+    // First load after mount, then every few seconds while the tab is open on screen, so new notifications show up
+    // within about 4 seconds. Hidden tabs are not polled; coming back to the tab refreshes at once. A check never
+    // starts while the previous one is still running.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setRead(readIds());
-    refresh();
-    const timer = setInterval(refresh, 60000);
-    return () => clearInterval(timer);
+    let running = false;
+    const tick = async () => {
+      if (running || document.visibilityState !== "visible") return;
+      running = true;
+      try {
+        await refresh();
+      } finally {
+        running = false;
+      }
+    };
+    tick();
+    const timer = setInterval(tick, POLL_MS);
+    const onVisible = () => {
+      if (document.visibilityState === "visible") tick();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("focus", onVisible);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+      window.removeEventListener("focus", onVisible);
+    };
   }, [refresh]);
 
   useEffect(() => {
