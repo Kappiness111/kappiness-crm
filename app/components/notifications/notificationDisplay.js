@@ -47,6 +47,7 @@ const CATEGORY_LOOK = {
   booking: { icon: "calendarCheck", tone: "success" },
   timeoff: { icon: "calendar", tone: "info" },
   psychologist: { icon: "userCheck", tone: "success" },
+  newlead: { icon: "plus", tone: "info" },
 };
 
 const AVAILABILITY = {

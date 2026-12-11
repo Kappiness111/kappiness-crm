@@ -9,6 +9,7 @@ import IncentiveProgressCard from "../components/incentives/IncentiveProgressCar
 import { HelpButton, PSYCHOLOGIST_STEP_SECTION, PSYCHOLOGIST_TOPICS } from "../components/help/CrmGuide";
 import PsychologistCalendar from "../components/psychologist-dashboard/PsychologistCalendar";
 import PsychologistOverview from "../components/psychologist-dashboard/PsychologistOverview";
+import NotificationCenter from "../components/notifications/NotificationCenter";
 import styles from "../components/psychologist-dashboard/dashboard.module.css";
 import followUpStyles from "../components/followups/followups.module.css";
 import useIsNarrow from "../components/psychologist-dashboard/useIsNarrow";
@@ -403,6 +404,7 @@ function PsychologistDashboard() {
       headerActions={
         <>
           {hasProfile ? <IncentiveChip psychologistId={psychologistId} now={now} /> : null}
+          {hasProfile ? <NotificationCenter mode="psychologist" onNavigate={(href) => router.push(href)} /> : null}
           <HelpButton
             topics={PSYCHOLOGIST_TOPICS}
             title="How your workspace works"

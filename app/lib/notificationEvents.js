@@ -94,7 +94,8 @@ const STATUS_EVENTS = {
 const DAY_NAMES = ["", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const hhmm = (value) => String(value || "").slice(0, 5) || "--:--";
 
-export async function loadNotificationEvents(now = new Date()) {
+// me: { id } of the signed-in account; changes it made are left out (no notifications about your own actions).
+export async function loadNotificationEvents(now = new Date(), me = {}) {
   const supabase = createClient();
   const since = new Date(now.getTime() - 7 * DAY).toISOString();
   const failures = [];
@@ -163,10 +164,11 @@ export async function loadNotificationEvents(now = new Date()) {
   ]);
 
   const { psychologistName, actorName, isPsychologistLogin } = nameResolvers(psychologists);
+  const notMine = (userId) => !(me.id && userId && userId === me.id);
   const items = [];
   const push = (item) => items.push({ ...item, message: plainText(item.display.description) });
 
-  booked.forEach((row) => {
+  booked.filter((row) => notMine(row.created_by)).forEach((row) => {
     push({
       id: `booked-${row.id}`,
       category: "booking",
@@ -190,7 +192,7 @@ export async function loadNotificationEvents(now = new Date()) {
     });
   });
 
-  history.forEach((row) => {
+  history.filter((row) => notMine(row.changed_by)).forEach((row) => {
     const appt = row.appointment;
     const event = STATUS_EVENTS[row.new_status];
     if (!appt || !event) return;
@@ -217,7 +219,7 @@ export async function loadNotificationEvents(now = new Date()) {
     });
   });
 
-  staffAvailability.forEach((row) => {
+  staffAvailability.filter((row) => notMine(row.actor)).forEach((row) => {
     // Display parts for these come from notificationDisplay (same as the psychologist-made ones).
     const details = row.details || {};
     items.push({
@@ -232,7 +234,7 @@ export async function loadNotificationEvents(now = new Date()) {
     });
   });
 
-  timeOff.forEach((row) => {
+  timeOff.filter((row) => notMine(row.created_by)).forEach((row) => {
     const sameDay = new Date(row.starts_at).toDateString() === new Date(row.ends_at).toDateString();
     const span = sameDay ? `${day(row.starts_at)}, ${when(row.starts_at).slice(-5)}–${when(row.ends_at).slice(-5)}` : `${day(row.starts_at)} – ${day(row.ends_at)}`;
     push({
@@ -282,7 +284,7 @@ export async function loadNotificationEvents(now = new Date()) {
      successful save. The id includes the date and time, so a later change of date or time shows once as a new
      unread notification (the old one disappears from the list) and an unchanged follow-up is never repeated. */
   recordedFollowUps
-    .filter((row) => row.status !== "No Follow-up Required" && isPsychologistLogin(row.created_by))
+    .filter((row) => row.status !== "No Follow-up Required" && isPsychologistLogin(row.created_by) && notMine(row.created_by))
     .forEach((row) => {
       const date = row.proposed_starts_at || (row.due_on ? `${String(row.due_on).slice(0, 10)}T00:00` : null);
       if (!date) return;

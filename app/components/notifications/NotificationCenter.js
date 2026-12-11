@@ -8,7 +8,10 @@ import NotificationSummary from "./NotificationSummary";
 import styles from "./NotificationToast.module.css";
 import { displayOf, useNotificationParts } from "./notificationDisplay";
 import { loadNotifications, NOTIFICATION_CATEGORIES, readIds, saveReadIds } from "../../lib/notifications";
-import { EVENT_CATEGORIES, loadNotificationEvents } from "../../lib/notificationEvents";
+import { EVENT_CATEGORIES, loadNotificationEvents, plainText } from "../../lib/notificationEvents";
+import { loadPsychologistNotifications, PSYCHOLOGIST_CATEGORIES } from "../../lib/psychologistNotifications";
+import { getStaffName } from "../../lib/staff";
+import { createClient } from "../../../utils/supabase/client";
 
 const RECENT = 5; // notifications shown before "View all notifications"
 const POLL_MS = 4000; // how often an open tab checks for new notifications
@@ -19,7 +22,26 @@ const POLL_MS = 4000; // how often an open tab checks for new notifications
    (bookings, status changes, availability, time off, new profiles) come from app/lib/notificationEvents.js.
    Read state is kept in this browser (saveReadIds) and shared by the bell, the box and the toast.
    sessionItems: changes made in this browser tab ({ id, text, at, read }). onNavigate(href): opens the related page. */
-export default function NotificationCenter({ onNavigate, sessionItems = [], onSessionRead }) {
+// The same news from two sources (or with a new id) is shown once: items with the same title and text are merged,
+// keeping the newest.
+function contentKey(item) {
+  const display = item.display || {};
+  return `${display.title || item.title || ""}|${display.description ? plainText(display.description) : item.message || ""}`.toLowerCase();
+}
+export function uniqueByContent(items) {
+  const byKey = new Map();
+  [...items]
+    .sort((a, b) => new Date(b.at) - new Date(a.at))
+    .forEach((item) => {
+      const key = contentKey(item);
+      if (!byKey.has(key)) byKey.set(key, item);
+    });
+  return [...byKey.values()];
+}
+
+/* mode: "staff" (the CRM) or "psychologist" (the psychologist workspace: their own arrivals, bookings and changes).
+   Nothing you did yourself is ever shown to you. */
+export default function NotificationCenter({ onNavigate, sessionItems = [], onSessionRead, mode = "staff" }) {
   const [open, setOpen] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const [items, setItems] = useState([]);
@@ -30,12 +52,22 @@ export default function NotificationCenter({ onNavigate, sessionItems = [], onSe
   const [filter, setFilter] = useState("all");
   const [now, setNow] = useState(null); // set on each load, so server and browser render the same HTML
   const wrapRef = useRef(null);
+  const meRef = useRef(null); // { id, name } of the signed-in account
 
   const refresh = useCallback(async () => {
     setStatus((current) => (current === "ready" ? "ready" : "loading"));
     try {
       const at = new Date();
-      const [base, events] = await Promise.all([loadNotifications(at), loadNotificationEvents(at)]);
+      if (!meRef.current) {
+        const { data } = await createClient().auth.getSession();
+        const user = data && data.session ? data.session.user : null;
+        meRef.current = user ? { id: user.id, name: getStaffName(user) } : {};
+      }
+      const me = meRef.current;
+      const [base, events] =
+        mode === "psychologist"
+          ? [await loadPsychologistNotifications(at, me), []]
+          : await Promise.all([loadNotifications(at, me), loadNotificationEvents(at, me)]);
       // Events replace base items with the same id (clearer wording, same read state).
       const byId = new Map(base.map((item) => [item.id, item]));
       events.forEach((item) => {
@@ -47,7 +79,7 @@ export default function NotificationCenter({ onNavigate, sessionItems = [], onSe
             : item
         );
       });
-      setItems([...byId.values()]);
+      setItems(uniqueByContent([...byId.values()]));
       setSourceStatus({ ...(base.sourceStatus || {}), ...(events.sourceStatus || {}) });
       setFailed([...(base.failedSources || []), ...(events.failedSources || [])]);
       setNow(at);
@@ -57,7 +89,7 @@ export default function NotificationCenter({ onNavigate, sessionItems = [], onSe
       setSourceStatus((current) => Object.fromEntries(Object.keys(current).map((source) => [source, false])));
       setStatus("error");
     }
-  }, []);
+  }, [mode]);
 
   useEffect(() => {
     // First load after mount, then every few seconds while the tab is open on screen, so new notifications show up
@@ -115,7 +147,7 @@ export default function NotificationCenter({ onNavigate, sessionItems = [], onSe
     return [...past, ...upcoming];
   }, [items, sessionItems]);
   const filters = useMemo(() => {
-    const labels = { ...NOTIFICATION_CATEGORIES, ...EVENT_CATEGORIES };
+    const labels = { ...NOTIFICATION_CATEGORIES, ...EVENT_CATEGORIES, ...PSYCHOLOGIST_CATEGORIES };
     const categories = [...new Set(items.map((item) => item.category))];
     return [
       { id: "all", label: "All" },

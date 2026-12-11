@@ -24,6 +24,7 @@ export const NOTIFICATION_CATEGORIES = {
   status: { label: "Status change", tone: "neutral" },
   availability: { label: "Availability change", tone: "info" },
   profile: { label: "Profile change", tone: "info" },
+  newlead: { label: "New lead", tone: "info" },
 };
 
 const HOUR = 3600000;
@@ -67,7 +68,9 @@ async function safe(source, promise, failures) {
   }
 }
 
-export async function loadNotifications(now = new Date()) {
+// me: { id, name } of the signed-in account. Changes made by this account are left out: you never get a
+// notification about something you did yourself.
+export async function loadNotifications(now = new Date(), me = {}) {
   const supabase = createClient();
   const failures = []; // sources that could not be read (reported, never silently dropped)
   const soon = new Date(now.getTime() + 24 * HOUR).toISOString();
@@ -75,7 +78,7 @@ export async function loadNotifications(now = new Date()) {
   const endOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1).toISOString();
   const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
 
-  const [upcoming, changes, rescheduleAsks, dueReminders, lateFollowUps, leadCalls, availabilityChanges] = await Promise.all([
+  const [upcoming, changes, rescheduleAsks, dueReminders, lateFollowUps, leadCalls, availabilityChanges, newLeads] = await Promise.all([
     safe(
       "upcoming appointments",
       supabase
@@ -92,7 +95,7 @@ export async function loadNotifications(now = new Date()) {
       "appointment status changes",
       supabase
         .from("appointment_status_history")
-        .select("id, appointment_id, previous_status, new_status, changed_at, changed_by_name, reason, appointment:appointments(client_id, starts_at, client:clients(full_name))")
+        .select("id, appointment_id, previous_status, new_status, changed_at, changed_by, changed_by_name, reason, appointment:appointments(client_id, starts_at, client:clients(full_name))")
         .gte("changed_at", recent)
         .not("previous_status", "is", null)
         .order("changed_at", { ascending: false })
@@ -148,14 +151,27 @@ export async function loadNotifications(now = new Date()) {
       "availability and profile changes",
       supabase
         .from("activity_log")
-        .select("id, entity_type, entity_id, action, actor_name, details, psychologist_id, created_at")
+        .select("id, entity_type, entity_id, action, actor, actor_name, details, psychologist_id, created_at")
         .in("entity_type", ["psychologist_availability", "psychologist_profile"])
         .gte("created_at", new Date(now.getTime() - 7 * 24 * HOUR).toISOString())
         .order("created_at", { ascending: false })
         .limit(40),
       failures
     ),
+    safe(
+      "new leads",
+      supabase
+        .from("lead_activities")
+        .select("id, lead_id, staff_member, occurred_at, lead:leads(full_name, lead_code, source)")
+        .eq("activity_type", "Lead created")
+        .gte("occurred_at", new Date(now.getTime() - 48 * HOUR).toISOString())
+        .order("occurred_at", { ascending: false })
+        .limit(40),
+      failures
+    ),
   ]);
+  const mine = (userId) => Boolean(me.id && userId && userId === me.id);
+  const myName = String(me.name || "").trim().toLowerCase();
 
   const items = [];
   const name = (row) => (row && row.client && row.client.full_name) || "A client";
@@ -227,7 +243,22 @@ export async function loadNotifications(now = new Date()) {
       action: "Open follow-up calls",
     });
   });
+  newLeads.forEach((row) => {
+    const by = String(row.staff_member || "").trim();
+    if (myName && by.toLowerCase() === myName) return; // added by you
+    const lead = row.lead || {};
+    items.push({
+      id: `newlead-${row.lead_id}`,
+      category: "newlead",
+      title: `New lead: ${lead.full_name || "a new enquiry"}`,
+      message: `${lead.lead_code ? `${lead.lead_code}. ` : ""}${lead.source ? `From ${lead.source}. ` : ""}Added by ${shown(by, "a team member")}.`,
+      at: row.occurred_at,
+      href: "/?view=Leads",
+      action: "Open leads",
+    });
+  });
   availabilityChanges.forEach((row) => {
+    if (mine(row.actor)) return;
     const details = row.details || {};
     if (details.changed_by === "staff") return; // staff made it themselves: nothing to tell staff
     const who = shown(details.psychologist_name, shown(row.actor_name, "A psychologist"));
@@ -255,6 +286,7 @@ export async function loadNotifications(now = new Date()) {
     });
   });
   changes.forEach((row) => {
+    if (mine(row.changed_by)) return;
     const appt = row.appointment;
     items.push({
       id: `status-${row.id}`,
@@ -268,7 +300,7 @@ export async function loadNotifications(now = new Date()) {
   });
 
   // Needs-action first (reschedule, reminders, overdue), then upcoming in time order, then recent changes.
-  const order = { reschedule: 0, reminder: 1, followup: 2, lead: 3, appointment: 4, availability: 5, profile: 5, status: 6 };
+  const order = { reschedule: 0, reminder: 1, followup: 2, lead: 3, newlead: 3, appointment: 4, availability: 5, profile: 5, status: 6 };
   const sourceByCategory = {
     reschedule: "reschedule requests",
     reminder: "due reminders",
@@ -278,6 +310,7 @@ export async function loadNotifications(now = new Date()) {
     availability: "availability and profile changes",
     profile: "availability and profile changes",
     status: "appointment status changes",
+    newlead: "new leads",
   };
   const sorted = items
     .map((item) => ({ ...item, sources: [sourceByCategory[item.category]] }))

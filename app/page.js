@@ -2381,8 +2381,6 @@ const filteredLeads = useMemo(() => {
     <>
     <HelpButton onStep={goToStep} />
     <NotificationCenter
-      sessionItems={notifications}
-      onSessionRead={() => setNotifications((current) => current.map((item) => ({ ...item, read: true })))}
       onNavigate={(href) => {
         const view = href.startsWith("/?view=") ? decodeURIComponent(href.slice(7)) : null;
         if (view && CRM_VIEWS.includes(view)) navigateTo(view);

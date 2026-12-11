@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { findNewNotifications } from "../../lib/notificationQueue";
 
 /* Which notifications are NEW since this page was opened, for the live toast.
@@ -15,6 +15,8 @@ export default function useNewNotificationQueue({ items, ready, read, sourceStat
   const previous = useRef({});
   const seen = useRef(new Set()); // ids already known (baseline + queued)
   const [queue, setQueue] = useState([]); // ids, in the order they are shown
+  const shownKeys = useRef(new Set()); // title + text already shown in a pop-up: never shown again
+  const [arrivals, setArrivals] = useState(0); // goes up each time something new arrives (for the sound)
 
   useEffect(() => {
     if (!ready) return;
@@ -29,11 +31,20 @@ export default function useNewNotificationQueue({ items, ready, read, sourceStat
     items.forEach((item) => seen.current.add(item.id));
     if (result.fresh.length) {
       result.fresh.forEach((item) => seen.current.add(item.id));
-      setQueue((current) => {
-        const queued = new Set(current);
-        const added = result.fresh.map((item) => item.id).filter((id) => !queued.has(id));
-        return [...current, ...added];
+      const newOnes = result.fresh.filter((item) => {
+        const key = `${item.display ? item.display.title : item.title}|${item.message || ""}`.toLowerCase();
+        if (shownKeys.current.has(key)) return false;
+        shownKeys.current.add(key);
+        return true;
       });
+      if (newOnes.length) {
+        setQueue((current) => {
+          const queued = new Set(current);
+          const added = newOnes.map((item) => item.id).filter((id) => !queued.has(id));
+          return [...current, ...added];
+        });
+        setArrivals((n) => n + 1);
+      }
     }
   }, [items, ready, read, sourceStatus]);
 
@@ -46,5 +57,8 @@ export default function useNewNotificationQueue({ items, ready, read, sourceStat
     setQueue((existing) => existing.filter((id) => id !== current.id));
   }
 
-  return { current, waiting: Math.max(0, live.length - 1), done };
+  // Removes one pop-up by id (used by the one-minute auto close).
+  const dismiss = useCallback((id) => setQueue((existing) => existing.filter((item) => item !== id)), []);
+
+  return { current, waiting: Math.max(0, live.length - 1), done, dismiss, arrivals };
 }
