@@ -339,10 +339,10 @@ export default function SessionDetailsPanel({
                     ))
                   ) : data.followUpRequired === true ? (
                     <span className="muted">
-                      Follow-up required{data.followUpDate ? ` · ${formatDate(data.followUpDate)}` : ""}
+                      Follow-up recommended{data.followUpDate ? ` · ${formatDate(data.followUpDate)}` : ""}
                     </span>
                   ) : (
-                    <span className="muted">{data.followUpRequired === false || data.noFollowUpNeeded ? "No follow-up required" : "No follow-up planned yet"}</span>
+                    <span className="muted">{data.followUpRequired === false || data.noFollowUpNeeded ? "No follow-up needed" : "No follow-up planned yet"}</span>
                   )}
                 </div>
               </div>

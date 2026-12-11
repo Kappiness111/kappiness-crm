@@ -540,9 +540,9 @@ export default function DailyChecklist({
                       {item.status === "Completed" && (
                         <Badge tone={followUpFlag === true ? "info" : followUpFlag === false ? "neutral" : "warning"}>
                           {followUpFlag === true
-                            ? `Follow-up required${followUpDecision.date ? ` · ${formatDate(followUpDecision.date)}` : ""}`
+                            ? `Follow-up recommended${followUpDecision.date ? ` · ${formatDate(followUpDecision.date)}` : ""}`
                             : followUpFlag === false
-                              ? `No follow-up required${followUpDecision.reason ? ` · ${followUpDecision.reason}` : ""}`
+                              ? `No follow-up needed${followUpDecision.reason ? ` · ${followUpDecision.reason}` : ""}`
                               : "Follow-up decision not recorded yet"}
                         </Badge>
                       )}

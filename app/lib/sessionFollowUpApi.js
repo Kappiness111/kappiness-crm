@@ -240,3 +240,26 @@ export async function setChecklistNotApplicable(appointmentId, stepId, reason) {
   if (error) throw error;
   return Array.isArray(data) ? data[0] : data;
 }
+
+/* "Decision pending": the client will decide about another session later. Opens one Type B "Contact client"
+   follow-up, so staff see it on the Follow-ups page and call the client. No decision is saved for the session yet:
+   once the client decides, staff book the session or close the follow-up. */
+export const DECISION_PENDING_PREFIX = "Decision pending";
+
+export function isDecisionPending(followUp) {
+  return Boolean(followUp && String(followUp.notes || "").startsWith(DECISION_PENDING_PREFIX));
+}
+
+export async function recordDecisionPending(context, note = "") {
+  const text = `${DECISION_PENDING_PREFIX}: ${note.trim() || "the client will decide about the next session"}. Please call the client to ask.`;
+  try {
+    const followUp = await createFollowUp({ clientId: context.client_id, type: "Type B", notes: text });
+    return { followUp, existing: false };
+  } catch (error) {
+    if (error && error.code === "23505") {
+      const [open] = await listFollowUps({ clientId: context.client_id, type: "Type B", openOnly: true });
+      return { followUp: open || null, existing: true };
+    }
+    throw error;
+  }
+}

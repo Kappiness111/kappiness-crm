@@ -9,7 +9,7 @@ import { clientIdLabel, getClient } from "../../lib/clientsApi";
 import { OPEN_STATUSES, STATUS_META, formatClock, formatLongDate } from "../../lib/calendar";
 import { formatDate } from "../../lib/leads";
 import { getSessionByAppointment, listSessionNotes, listSessions, updateSession } from "../../lib/sessionsApi";
-import { describeAppointmentError, recordAttendance } from "../../lib/appointmentsApi";
+import { describeAppointmentError, getAppointment, recordAttendance } from "../../lib/appointmentsApi";
 
 const STATUS_TONE = { confirmed: "tone-info", scheduled: "tone-info", completed: "tone-success", missed: "tone-danger" };
 
@@ -30,6 +30,39 @@ export default function SessionWorkspace({ appointment, now = new Date(), viewer
   const started = appointment.start.getTime() <= now.getTime();
   const completed = status === "completed";
 
+  // The live status: staff may mark the session attended (or missed, cancelled) on another page while this is open.
+  async function refreshStatus() {
+    try {
+      const fresh = await getAppointment(appointment.id);
+      if (fresh && fresh.status) setStatus(String(fresh.status).toLowerCase());
+      return fresh ? String(fresh.status).toLowerCase() : null;
+    } catch (error) {
+      console.error("Could not refresh the session status:", error);
+      return null;
+    }
+  }
+  useEffect(() => {
+    let cancelled = false;
+    const check = () => {
+      if (document.visibilityState !== "visible") return;
+      getAppointment(appointment.id)
+        .then((fresh) => {
+          if (!cancelled && fresh && fresh.status) setStatus(String(fresh.status).toLowerCase());
+        })
+        .catch((error) => console.error("Could not refresh the session status:", error));
+    };
+    check();
+    const timer = window.setInterval(check, 15000);
+    window.addEventListener("focus", check);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      cancelled = true;
+      window.clearInterval(timer);
+      window.removeEventListener("focus", check);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [appointment.id]);
+
   async function markAttended() {
     if (attend.busy) return;
     setAttend({ busy: true, error: "" });
@@ -40,6 +73,13 @@ export default function SessionWorkspace({ appointment, now = new Date(), viewer
       if (notify) notify("Marked as attended.");
       if (onChanged) onChanged();
     } catch (error) {
+      // Someone else may have recorded it already: show what the database says instead of an error.
+      const latest = await refreshStatus();
+      if (latest && !OPEN_STATUSES.includes(latest)) {
+        setAttend({ busy: false, error: "" });
+        if (onChanged) onChanged();
+        return;
+      }
       setAttend({ busy: false, error: describeAppointmentError(error, "Could not mark as attended.") });
     }
   }
@@ -179,16 +219,20 @@ export default function SessionWorkspace({ appointment, now = new Date(), viewer
         <div className="sw-steps">
           {step(
             1,
-            "Session",
+            "Attendance",
             completed,
             <>
-              {completed && <p className="sw-ok">Attended</p>}
-              {status === "missed" && <p className="subtle-text">Not attended</p>}
-              {status === "cancelled" && <p className="subtle-text">Cancelled</p>}
-              {isOpen && !started && <p className="subtle-text">Starts at {formatClock(appointment.start)}</p>}
+              {completed && (
+                <p className="sw-state is-ok">
+                  <Icon name="checkCircle" /> Attended
+                </p>
+              )}
+              {status === "missed" && <p className="sw-state is-bad">Did not attend</p>}
+              {status === "cancelled" && <p className="sw-state">Cancelled</p>}
+              {isOpen && !started && <p className="sw-state">Starts at {formatClock(appointment.start)}</p>}
               {isOpen && started && (
-                <button type="button" className="btn btn-sm btn-primary" disabled={attend.busy} onClick={() => void markAttended()}>
-                  {attend.busy ? "Saving…" : "Mark attended"}
+                <button type="button" className="btn btn-primary sw-attend" disabled={attend.busy} onClick={() => void markAttended()}>
+                  <Icon name="check" /> {attend.busy ? "Saving…" : "Mark attended"}
                 </button>
               )}
               {attend.error ? <p className="field-error" role="alert">{attend.error}</p> : null}
@@ -210,9 +254,15 @@ export default function SessionWorkspace({ appointment, now = new Date(), viewer
               />
               {notes.error ? <p className="field-error" role="alert">{notes.error}</p> : null}
               <div className="sw-row">
-                <button type="button" className="btn btn-sm btn-primary" disabled={!notesDirty || notes.saving} onClick={() => void saveNotes()}>
-                  {notes.saving ? "Saving…" : notesDirty ? "Save notes" : "Saved"}
-                </button>
+                {notesDirty || notes.saving ? (
+                  <button type="button" className="btn btn-sm btn-primary" disabled={notes.saving} onClick={() => void saveNotes()}>
+                    {notes.saving ? "Saving…" : "Save notes"}
+                  </button>
+                ) : notes.saved ? (
+                  <span className="sw-saved">
+                    <Icon name="check" /> Saved
+                  </span>
+                ) : null}
               </div>
             </>,
             !session || !started ? "Opens when the session starts." : ""
@@ -223,7 +273,7 @@ export default function SessionWorkspace({ appointment, now = new Date(), viewer
             "Follow-up",
             false,
             session ? <SessionFollowUpDecision sessionId={session.id} notify={notify} onSaved={onChanged} /> : null,
-            completed ? "" : "Opens after Mark attended."
+            completed ? "" : status === "missed" || status === "cancelled" ? "No follow-up for this session." : "Opens after the client is marked attended."
           )}
         </div>
       </div>

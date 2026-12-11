@@ -59,6 +59,7 @@ export default function AppointmentTable({
   empty = "Nothing here yet.",
   clock24 = false, // true only in calendar views
   kindFor = null, // (item) => true for a follow-up session; shows the New / Follow-up tag when given
+  extraFor = null, // (item) => a quick button shown first in the actions cell (for example "Arrived")
 }) {
   if (items.length === 0) return <p className="appt-empty">{empty}</p>;
 
@@ -108,6 +109,7 @@ export default function AppointmentTable({
             </span>
 
             <span role="cell" className="appt-actions">
+              {extraFor && extraFor(item)}
               <AppointmentActionSelect item={item} actions={actions} onAction={onAction} label={`Update appointment for ${name}`} disabled={busyId === item.id} />
               {onOpen && (
                 <button type="button" className="appt-btn" onClick={() => onOpen(item)}>

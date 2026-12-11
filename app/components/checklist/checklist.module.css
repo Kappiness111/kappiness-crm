@@ -82,7 +82,8 @@
 /* Follow-up date and time: two equal 280 x 48 px boxes, 16 px apart, left-aligned (576 px row). The columns are fixed,
    so neither box can grow into the free space or shrink to its content; both tracks are identical, so the boxes stay
    equal even in a narrower panel. Narrow forms (phones, side panels under 480 px): one column, full width. */
-.sessionFollowUpDateTime { display: grid; grid-template-columns: repeat(2, minmax(0, 280px)); column-gap: 16px; row-gap: 10px; justify-content: start; align-items: start; max-width: 576px; }
+.sessionFollowUpDateTime { display: grid; grid-template-columns: minmax(0, 1fr); row-gap: 12px; justify-content: start; align-items: start; max-width: 576px; }
+.sessionFollowUpDateTime input[type="date"] { max-width: 280px; }
 .sessionFollowUpDateTime > * { min-width: 0; width: 100%; }
 .sessionFollowUpDateTime input[type="date"],
 .followUpTimeButton { box-sizing: border-box; width: 100%; height: 48px; min-height: 48px; }
