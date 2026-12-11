@@ -58,7 +58,6 @@ function makeInitialValues(staffName = "") {
   return {
     full_name: "",
     phone: "",
-    email: "",
     source: "",
     contact_method: "",
     service_interest: "Individual counselling",
@@ -78,7 +77,6 @@ const FIELD_ORDER = [
   "full_name",
   "phone",
   "separate_client",
-  "email",
   "source",
   "contact_method",
   "assigned_psychologist_id",
@@ -129,11 +127,6 @@ function validate(values, leads, matches, psychologists, appointment = null) {
 
   // The notice with this checkbox is hidden while the number has an error, so it can't be answered yet.
   if (errors.phone) delete errors.separate_client;
-
-  const email = values.email.trim();
-  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
-    errors.email = "Enter a valid email, like name@example.com.";
-  }
 
   if (values.notes.length > NOTES_LIMIT) {
     errors.notes = `Keep notes under ${NOTES_LIMIT} characters.`;
@@ -299,12 +292,7 @@ export default function AddLeadModal({
 
     if (errorCount > 0) {
       const first = FIELD_ORDER.find((field) => errors[field]);
-      if (errors.email && !showMore) {
-        setShowMore(true);
-        requestAnimationFrame(() => document.getElementById("add-email")?.focus());
-      } else if (first) {
-        document.getElementById(`add-${first}`)?.focus();
-      }
+      if (first) document.getElementById(`add-${first}`)?.focus();
       return;
     }
 
@@ -315,7 +303,6 @@ export default function AddLeadModal({
           ...values,
           full_name: values.full_name.trim(),
           phone: values.phone.trim(),
-          email: values.email.trim(),
           notes: values.notes.trim(),
           assigned_staff: values.assigned_staff.trim(),
         },
@@ -734,16 +721,6 @@ export default function AddLeadModal({
               </button>
               {moreOpen && (
                 <div id="add-more-fields" className="al-more-fields">
-                  <Box id="add-email" label="Email ID" error={visibleError("email")}>
-                    <input
-                      {...props("email")}
-                      type="email"
-                      autoComplete="off"
-                      value={values.email}
-                      onChange={onChange("email")}
-                      onBlur={onBlur("email")}
-                    />
-                  </Box>
                   <Box id="add-assigned_staff" label="Assigned staff">
                     <input
                       {...props("assigned_staff")}
