@@ -3341,3 +3341,21 @@ a.cd-mini svg { width: 14px; height: 14px; }
 .fu-summary.is-no { border-color: var(--border-strong); }
 .fu-summary.is-pending { border-color: color-mix(in srgb, #d98200 45%, transparent); background: color-mix(in srgb, #d98200 8%, var(--surface)); }
 .fu-summary.is-pending strong { color: #a15c00; }
+
+/* Psychologist list: availability chart and numbers */
+.pw-week { display: flex; align-items: flex-end; gap: 10px; }
+.pw-bars { display: flex; align-items: flex-end; gap: 4px; }
+.pw-day { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.pw-day small { font-size: 10.5px; color: var(--text-3); line-height: 1; }
+.pw-day.is-today small { color: var(--brand); font-weight: 700; }
+.pw-bar { position: relative; display: block; width: 10px; height: 34px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+.pw-bar i { position: absolute; left: 0; right: 0; bottom: 0; border-radius: 4px; background: color-mix(in srgb, var(--brand) 70%, transparent); }
+.pw-day.is-today .pw-bar i { background: var(--brand); }
+.pw-bar i.is-off { height: 0 !important; }
+.pw-total { font-size: 12px; color: var(--text-2); white-space: nowrap; padding-bottom: 12px; }
+.pw-stats { display: flex; gap: 6px; flex-wrap: wrap; }
+.pw-stat { display: inline-flex; flex-direction: column; align-items: flex-start; min-width: 58px; padding: 4px 8px; border-radius: 8px; background: var(--surface-2); line-height: 1.15; }
+.pw-stat b { font-size: 15px; color: var(--text); }
+.pw-stat small { font-size: 10.5px; color: var(--text-3); white-space: nowrap; }
+.pw-stat.is-ok b { color: var(--ok, #1a8a4a); }
+.pw-stat.is-bad b { color: var(--danger, #c0392b); }

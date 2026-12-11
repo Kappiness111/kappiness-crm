@@ -2392,17 +2392,6 @@ const filteredLeads = useMemo(() => {
 
   const VIEW_TITLES = { "Follow Ups": "Follow-up calls", Confirmed: "Appointment list" };
   const pageTitle = VIEW_TITLES[activePage] || (CRM_NAV.find((item) => item.id === activePage) || {}).label || activePage;
-  const leadTabs = (
-    <PageTabs
-      label="Leads"
-      activeId={activePage}
-      onSelect={openPage}
-      items={[
-        { id: "Leads", label: "All leads", count: totalLeads },
-        { id: "Follow Ups", label: "Follow-up calls", count: attentionCount || undefined },
-      ]}
-    />
-  );
   const appointmentTabs = (
     <PageTabs
       label="Appointments"
@@ -2456,7 +2445,6 @@ const filteredLeads = useMemo(() => {
 
       {activePage === "Leads" && (
         <>
-          {leadTabs}
           <header className="page-head">
             <div>
               <h1>Leads</h1>
@@ -2529,7 +2517,6 @@ const filteredLeads = useMemo(() => {
 
       {activePage === "Follow Ups" && (
         <>
-          {leadTabs}
           <header className="page-head">
             <div>
               <h1>Follow-up calls</h1>

@@ -1,30 +1,92 @@
 "use client";
 
 import Icon from "../Icon";
-import { summarizeAvailability } from "../../lib/psychologists";
+import { DAYS } from "../../lib/psychologists";
 
 const SKELETON_ROWS = [0, 1, 2, 3];
 const COLUMNS = 6;
+const TODAY_VALUE = ((new Date().getDay() + 6) % 7) + 1; // Monday = 1 ... Sunday = 7
 
 function initials(name) {
   const parts = String(name || "?").trim().split(/\s+/).filter(Boolean);
   return ((parts[0] || "?")[0] + (parts.length > 1 ? parts[parts.length - 1][0] : "")).toUpperCase();
 }
 
-function WorkloadSummary({ data }) {
-  const d = data || { clients: 0, upcoming: 0, followUps: 0 };
+const minutesOf = (hhmm) => {
+  const [h, m] = String(hhmm || "0:0").split(":").map(Number);
+  return h * 60 + (m || 0);
+};
+const hoursLabel = (minutes) => {
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  return m ? `${h}h ${m}m` : `${h}h`;
+};
+
+/* Weekly availability as a small bar chart: one bar per day, its height the hours available that day. */
+function WeekBars({ periods, todayValue }) {
+  const active = (periods || []).filter((period) => period.is_active);
+  if (!active.length) return <span className="muted-cell">{periods && periods.length ? "All periods off" : "Not set"}</span>;
+  const days = DAYS.map((day) => {
+    const own = active
+      .filter((period) => Number(period.day_of_week) === day.value)
+      .sort((x, y) => minutesOf(x.start_time) - minutesOf(y.start_time));
+    const minutes = own.reduce((sum, period) => sum + Math.max(0, minutesOf(period.end_time) - minutesOf(period.start_time)), 0);
+    return { ...day, minutes, text: own.map((period) => `${period.start_time}–${period.end_time}`).join(", ") };
+  });
+  const most = Math.max(...days.map((day) => day.minutes), 60);
+  const total = days.reduce((sum, day) => sum + day.minutes, 0);
   return (
-    <span className="workload">
-      <span>
-        <strong className="num">{d.clients}</strong> client{d.clients === 1 ? "" : "s"}
-      </span>
-      <span>
-        <strong className="num">{d.upcoming}</strong> upcoming session{d.upcoming === 1 ? "" : "s"}
-      </span>
-      <span>
-        <strong className="num">{d.followUps}</strong> follow-up{d.followUps === 1 ? "" : "s"} assigned
-      </span>
+    <div className="pw-week" aria-label={`Available ${hoursLabel(total)} a week`}>
+      <div className="pw-bars">
+        {days.map((day) => (
+          <span
+            key={day.value}
+            className={`pw-day ${day.value === todayValue ? "is-today" : ""}`}
+            title={day.minutes ? `${day.name}: ${day.text} (${hoursLabel(day.minutes)})` : `${day.name}: not available`}
+          >
+            <span className="pw-bar">
+              <i style={{ height: `${Math.round((day.minutes / most) * 100)}%` }} className={day.minutes ? "" : "is-off"} />
+            </span>
+            <small>{day.short.slice(0, 1)}</small>
+          </span>
+        ))}
+      </div>
+      <span className="pw-total">{hoursLabel(total)} / week</span>
+    </div>
+  );
+}
+
+function Stat({ value, label, tone = "" }) {
+  return (
+    <span className={`pw-stat ${tone}`}>
+      <b className="num">{value}</b>
+      <small>{label}</small>
     </span>
+  );
+}
+
+function MonthStats({ data }) {
+  const d = data || {};
+  if (data && data.monthLoaded === false) return <span className="muted-cell">Could not load</span>;
+  return (
+    <div className="pw-stats">
+      <Stat value={d.completed || 0} label="Completed" tone="is-ok" />
+      <Stat value={d.followUpSessions || 0} label="Follow-ups" />
+      <Stat value={d.newSessions || 0} label="New sessions" />
+      <Stat value={d.newClients || 0} label="New clients" />
+      <Stat value={d.missed || 0} label="Did not attend" tone={d.missed ? "is-bad" : ""} />
+    </div>
+  );
+}
+
+function NowStats({ data }) {
+  const d = data || {};
+  return (
+    <div className="pw-stats">
+      <Stat value={d.clients || 0} label="Active clients" />
+      <Stat value={d.upcoming || 0} label="Upcoming" />
+      <Stat value={d.followUps || 0} label="Open follow-ups" />
+    </div>
   );
 }
 
@@ -53,10 +115,10 @@ export default function PsychologistTable({
         <thead>
           <tr>
             <th scope="col">Psychologist</th>
-            <th scope="col">Phone</th>
             <th scope="col">Status</th>
-            <th scope="col">Weekly availability</th>
-            <th scope="col">Current workload</th>
+            <th scope="col">Availability this week</th>
+            <th scope="col">This month</th>
+            <th scope="col">Now</th>
             <th scope="col" className="right">
               <span className="sr-only">Actions</span>
             </th>
@@ -119,7 +181,6 @@ export default function PsychologistTable({
             !error &&
             rows.map((psychologist) => {
               const busy = busyIds.includes(psychologist.id);
-              const summary = summarizeAvailability(availabilityByPsychologist[psychologist.id]);
 
               return (
                 <tr key={psychologist.id}>
@@ -129,12 +190,13 @@ export default function PsychologistTable({
                         <span className="avatar neutral" aria-hidden="true">
                           {initials(psychologist.name)}
                         </span>
-                        <strong>{psychologist.name || "Unnamed psychologist"}</strong>
+                        <span>
+                          <strong>{psychologist.name || "Unnamed psychologist"}</strong>
+                          {psychologist.phone ? <span className="cell-sub num"> {psychologist.phone}</span> : null}
+                        </span>
                       </span>
                     </button>
                   </td>
-
-                  <td className="num">{psychologist.phone || <span className="muted-cell">—</span>}</td>
 
                   <td>
                     <span className={`badge ${psychologist.active ? "tone-success" : ""}`}>
@@ -147,20 +209,13 @@ export default function PsychologistTable({
                     {availabilityUnavailable ? (
                       <span className="muted-cell">—</span>
                     ) : (
-                      <span>
-                        {summary.label}
-                        {summary.detail ? <span className="cell-sub"> · {summary.detail}</span> : null}
-                      </span>
+                      <WeekBars periods={availabilityByPsychologist[psychologist.id]} todayValue={TODAY_VALUE} />
                     )}
                   </td>
 
-                  <td>
-                    {workload ? (
-                      <WorkloadSummary data={workload[psychologist.id]} />
-                    ) : (
-                      <span className="muted-cell">…</span>
-                    )}
-                  </td>
+                  <td>{workload ? <MonthStats data={workload[psychologist.id]} /> : <span className="muted-cell">…</span>}</td>
+
+                  <td>{workload ? <NowStats data={workload[psychologist.id]} /> : <span className="muted-cell">…</span>}</td>
 
                   <td>
                     <div className="actions">
