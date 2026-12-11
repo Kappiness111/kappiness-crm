@@ -2950,6 +2950,14 @@ h1, h2, h3, h4 { font-family: var(--font); letter-spacing: -0.01em; }
 .incentive-line.total { border-bottom: 0; }
 .incentive-line.total dt, .incentive-line.total dd { color: var(--text); font-weight: 650; }
 .incentive-badges { display: flex; flex-wrap: wrap; gap: 6px; }
+.follow-up-breakdown { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+.follow-up-breakdown-title { font-size: 13px; font-weight: 600; color: var(--text); }
+.follow-up-breakdown .table-wrap { margin-top: 2px; }
+.follow-up-clients { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; font-size: 12.5px; }
+.follow-up-clients li { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 5px 0; border-bottom: 1px solid var(--divider); }
+.follow-up-clients li span { display: flex; flex-direction: column; gap: 1px; color: var(--text-2); min-width: 0; }
+.follow-up-clients li small { color: var(--text-3); font-size: 11.5px; }
+.follow-up-clients li b { color: var(--text); font-weight: 550; white-space: nowrap; }
 .incentive-progress { display: flex; align-items: center; gap: 10px; min-width: 160px; }
 .incentive-progress .meter-track { flex: 1 1 auto; min-width: 80px; }
 .incentive-progress > .num { flex: 0 0 64px; text-align: right; }
@@ -3005,6 +3013,27 @@ h1, h2, h3, h4 { font-family: var(--font); letter-spacing: -0.01em; }
 .incentive-stats dd { margin: 0; font-size: 20px; font-weight: 600; }
 .incentive-note { margin: 0; }
 @media (max-width: 560px) { .incentive-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+/* The full incentive progress card (dashboard, My profile, header dialog, admin view): fills its container, larger
+   ring and figures. The 300 px .incentive-card width stays for the compact goal card in the dashboard hero. */
+.incentive-card.incentive-progress-card { width: auto; gap: 16px; padding: 20px 22px; }
+.incentive-progress-card > header h2 { font-size: 17px; }
+.incentive-progress-card .incentive-body { gap: 28px; align-items: center; }
+.incentive-progress-card .ring-pct { font-size: 34px; }
+.incentive-progress-card .ring-label { font-size: 13px; }
+.incentive-summary { flex: 1 1 300px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.incentive-headline { margin: 0; font-size: 18px; color: var(--text-2); line-height: 1.3; }
+.incentive-headline strong { font-size: 40px; font-weight: 650; letter-spacing: -0.02em; color: var(--text); margin-right: 4px; }
+.incentive-headline span { font-weight: 600; color: var(--text); }
+.incentive-subline { margin: -8px 0 0; font-size: 14px; color: var(--text-3); }
+.incentive-subline strong { color: var(--text); font-weight: 650; }
+.incentive-progress-card .incentive-stats { gap: 12px; }
+.incentive-progress-card .incentive-stats div { padding: 12px 14px; }
+.incentive-progress-card .incentive-stats dt { font-size: 13px; }
+.incentive-progress-card .incentive-stats dd { font-size: 26px; }
+@media (max-width: 560px) {
+  .incentive-progress-card .incentive-body { justify-content: center; }
+  .incentive-headline strong { font-size: 34px; }
+}
 
 .incentive-list { list-style: none; margin: 0; padding: 0; }
 .incentive-list > li { border-top: 1px solid var(--border); }

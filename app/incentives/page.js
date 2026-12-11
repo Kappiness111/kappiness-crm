@@ -1,21 +1,26 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useState } from "react";
+import { Fragment, Suspense, useCallback, useEffect, useState } from "react";
 import ConfirmDialog from "../components/ConfirmDialog";
+import Icon from "../components/Icon";
 import Toast from "../components/Toast";
+import FollowUpBreakdown from "../components/incentives/FollowUpBreakdown";
 import OvertimeDialog from "../components/incentives/OvertimeDialog";
 import PsychologistShell from "../components/psychologists/PsychologistShell";
 import StaffAccessNotice from "../components/scheduling/StaffAccessNotice";
 import useStaffContext from "../components/scheduling/useStaffContext";
-import { describeAppointmentError, isMissingBackend } from "../lib/appointmentsApi";
+import { describeAppointmentError } from "../lib/appointmentsApi";
+import { classifyLoadError } from "../lib/backendErrors";
 import {
   adminMonthRows,
   canCloseMonth,
+  closeMonthButton,
   clinicMonthKey,
   formatHours,
   formatRupees,
   formatSignedRupees,
   goalProgress,
+  INCENTIVE_RULES,
   INCENTIVE_START_MONTH,
   isIncentiveMonth,
   monthFromInput,
@@ -39,6 +44,7 @@ function IncentivesView() {
   const [tick, setTick] = useState(0);
   const [editing, setEditing] = useState(null);
   const [confirmClose, setConfirmClose] = useState(false);
+  const [detailsFor, setDetailsFor] = useState(null); // psychologist whose follow-ups per client are open
   const isAdmin = viewer.isAdmin;
   const key = isAdmin ? `${month}|${tick}` : "";
 
@@ -50,17 +56,16 @@ function IncentivesView() {
         if (!cancelled) setData({ key, rows, overtime, closing, error: "", missing: false });
       })
       .catch((error) => {
-        console.error("Failed to load incentives:", error);
+        // Not set up yet (migration not applied) is expected and not logged; anything else is a real failure.
+        const missing = classifyLoadError(error, "Failed to load incentives:") === "missing";
         if (!cancelled) {
           setData({
             key,
             rows: [],
             overtime: {},
             closing: null,
-            missing: isMissingBackend(error),
-            error: isMissingBackend(error)
-              ? "Incentive tracking isn't set up yet (migration 20261207120000)."
-              : describeAppointmentError(error, "Could not load the incentives."),
+            missing,
+            error: missing ? "" : describeAppointmentError(error, "Could not load the incentives."),
           });
         }
       });
@@ -72,20 +77,22 @@ function IncentivesView() {
   const reload = useCallback(() => setTick((value) => value + 1), []);
   const loading = Boolean(key) && data.key !== key;
   const closed = Boolean(data.closing);
-  const table = loading || data.error ? [] : adminMonthRows(psychologists, data.rows, month);
+  const unavailable = Boolean(data.error) || data.missing; // no data to show or act on
+  const table = loading || unavailable ? [] : adminMonthRows(psychologists, data.rows, month);
   const totals = table.reduce(
     (sum, row) => ({
       sessions: sum.sessions + row.completed_sessions,
       base: sum.base + row.base_amount,
-      f5: sum.f5 + row.f5_amount,
-      f10: sum.f10 + row.f10_amount,
+      followUp: sum.followUp + row.follow_up_amount,
+      overtimeHours: sum.overtimeHours + row.overtime_hours,
       overtime: sum.overtime + row.overtime_amount,
       adjustment: sum.adjustment + row.adjustment_amount,
       total: sum.total + row.total_amount,
     }),
-    { sessions: 0, base: 0, f5: 0, f10: 0, overtime: 0, adjustment: 0, total: 0 }
+    { sessions: 0, base: 0, followUp: 0, overtimeHours: 0, overtime: 0, adjustment: 0, total: 0 }
   );
-  const closable = canCloseMonth(month) && !closed && !loading && !data.error;
+  const closeButton = closeMonthButton({ month, closed, loading, missing: data.missing, failed: Boolean(data.error) });
+  const closable = closeButton === "enabled";
 
   async function saveOvertime(row, values) {
     try {
@@ -100,6 +107,7 @@ function IncentivesView() {
   }
 
   async function closeMonth() {
+    if (!closable) return { ok: false, message: "This month can't be closed right now." }; // e.g. tracking not set up
     try {
       const count = await closeIncentiveMonth(month);
       notify(`${monthLabel(month)} closed: incentives finalised for ${count} ${count === 1 ? "psychologist" : "psychologists"}.`);
@@ -157,20 +165,31 @@ function IncentivesView() {
               <p>
                 {loading
                   ? "Loading…"
-                  : closed
+                  : data.missing
+                    ? "Incentive tracking isn't set up yet, so there is nothing to show or close."
+                    : closed
                     ? `Closed${data.closing.closed_by_name ? ` by ${data.closing.closed_by_name}` : ""} on ${new Date(data.closing.closed_at).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}. These figures are final.`
                     : canCloseMonth(month)
                       ? "Open: figures are live and change with sessions and overtime until the month is closed. Months are closed in order."
                       : "Current month: figures are live. It can be closed after the month ends."}
               </p>
             </div>
-            {!closed && (
+            {closeButton !== "hidden" && (
               <button type="button" className="btn btn-primary" disabled={!closable} onClick={() => setConfirmClose(true)}>
                 Close month
               </button>
             )}
           </div>
 
+          {data.missing && !loading && (
+            <div className="notice" role="status">
+              <Icon name="info" />
+              <div>
+                <strong>Incentive tracking isn&apos;t set up yet</strong>
+                The incentive tables are added by migration 20261211184322, which hasn&apos;t been applied to this database.
+              </div>
+            </div>
+          )}
           {data.error && !loading && (
             <p className="field-error" role="alert">
               {data.error}
@@ -185,10 +204,15 @@ function IncentivesView() {
                     <th scope="col">Psychologist</th>
                     <th scope="col">Goal progress</th>
                     <th scope="col" className="right">Base</th>
-                    <th scope="col" className="right">F5</th>
-                    <th scope="col" className="right">F10</th>
+                    <th
+                      scope="col"
+                      className="right"
+                      title={`Per client: follow-ups ${INCENTIVE_RULES.followUpPaidFrom}-${INCENTIVE_RULES.followUpHigherFrom - 1} ${formatRupees(INCENTIVE_RULES.followUpAmount)} each, ${INCENTIVE_RULES.followUpHigherFrom}+ ${formatRupees(INCENTIVE_RULES.followUpHigherAmount)} each`}
+                    >
+                      Follow-ups
+                    </th>
                     <th scope="col" className="right">Overtime</th>
-                    <th scope="col" className="right" title="F5/F10 corrections to sessions in months already closed">
+                    <th scope="col" className="right" title="Corrections to follow-ups in months already closed">
                       Adjustment
                     </th>
                     <th scope="col" className="right">Total</th>
@@ -200,15 +224,17 @@ function IncentivesView() {
                 <tbody>
                   {table.length === 0 && (
                     <tr>
-                      <td colSpan={9} className="muted">
-                        {loading ? "Loading…" : data.error ? "—" : "No psychologists to show for this month."}
+                      <td colSpan={8} className="muted">
+                        {loading ? "Loading…" : unavailable ? "—" : "No psychologists to show for this month."}
                       </td>
                     </tr>
                   )}
                   {table.map((row) => {
                     const progress = goalProgress(row.completed_sessions, row.goal_sessions);
+                    const open = detailsFor === row.psychologist_id;
                     return (
-                      <tr key={row.psychologist_id}>
+                      <Fragment key={row.psychologist_id}>
+                      <tr>
                         <td>
                           {row.name}
                           {!row.active ? <span className="muted"> (inactive)</span> : null}
@@ -231,18 +257,22 @@ function IncentivesView() {
                           </div>
                         </td>
                         <td className="right num">{formatRupees(row.base_amount)}</td>
-                        <td className="right num" title={`${row.f5_clients} clients reached a 5th session`}>
-                          {formatRupees(row.f5_amount)} <span className="muted">({row.f5_clients})</span>
-                        </td>
-                        <td className="right num" title={`${row.f10_clients} clients reached a 10th session`}>
-                          {formatRupees(row.f10_amount)} <span className="muted">({row.f10_clients})</span>
+                        <td
+                          className="right num"
+                          title={`${row.follow_up_sessions} completed follow-ups: ${row.follow_up_paid_lower} at ${formatRupees(INCENTIVE_RULES.followUpAmount)}, ${row.follow_up_paid_higher} at ${formatRupees(INCENTIVE_RULES.followUpHigherAmount)}`}
+                        >
+                          {formatRupees(row.follow_up_amount)}{" "}
+                          <span className="muted">
+                            ({row.follow_up_paid_lower} × {formatRupees(INCENTIVE_RULES.followUpAmount)}, {row.follow_up_paid_higher} ×{" "}
+                            {formatRupees(INCENTIVE_RULES.followUpHigherAmount)})
+                          </span>
                         </td>
                         <td className="right num">
                           {formatRupees(row.overtime_amount)} <span className="muted">({formatHours(row.overtime_hours)})</span>
                         </td>
                         <td
                           className="right num"
-                          title={`F5 ${row.f5_adjustment}, F10 ${row.f10_adjustment}: corrections to sessions in months already closed`}
+                          title={`${row.adjustment_items} corrections to follow-ups in months already closed`}
                         >
                           {row.adjustment_amount === 0 ? <span className="muted">—</span> : formatSignedRupees(row.adjustment_amount)}
                         </td>
@@ -250,6 +280,15 @@ function IncentivesView() {
                           <b>{formatRupees(row.total_amount)}</b>
                         </td>
                         <td className="right">
+                          <button
+                            type="button"
+                            className="btn btn-sm btn-ghost"
+                            aria-expanded={open}
+                            onClick={() => setDetailsFor(open ? null : row.psychologist_id)}
+                            disabled={loading}
+                          >
+                            Follow-ups
+                          </button>{" "}
                           {!closed && (
                             <button type="button" className="btn btn-sm" onClick={() => setEditing(row)} disabled={loading}>
                               Overtime
@@ -257,6 +296,14 @@ function IncentivesView() {
                           )}
                         </td>
                       </tr>
+                      {open && (
+                        <tr>
+                          <td colSpan={8}>
+                            <FollowUpBreakdown psychologistId={row.psychologist_id} month={month} reloadKey={tick} />
+                          </td>
+                        </tr>
+                      )}
+                      </Fragment>
                     );
                   })}
                 </tbody>
@@ -266,9 +313,10 @@ function IncentivesView() {
                       <th scope="row">All psychologists</th>
                       <td className="num">{totals.sessions} sessions</td>
                       <td className="right num">{formatRupees(totals.base)}</td>
-                      <td className="right num">{formatRupees(totals.f5)}</td>
-                      <td className="right num">{formatRupees(totals.f10)}</td>
-                      <td className="right num">{formatRupees(totals.overtime)}</td>
+                      <td className="right num">{formatRupees(totals.followUp)}</td>
+                      <td className="right num">
+                        {formatRupees(totals.overtime)} <span className="muted">({formatHours(totals.overtimeHours)})</span>
+                      </td>
                       <td className="right num">
                         {/* "—" only when no row has an adjustment: +50 and −50 net to ₹0, which is still an adjustment */}
                         {table.some((row) => row.adjustment_amount !== 0) ? formatSignedRupees(totals.adjustment) : "—"}
@@ -296,12 +344,12 @@ function IncentivesView() {
         />
       )}
 
-      {confirmClose && (
+      {confirmClose && closable && (
         <ConfirmDialog title={`Close ${monthLabel(month)}?`} confirmLabel="Close month" onConfirm={closeMonth} onClose={() => setConfirmClose(false)}>
           <p>
             This saves the incentive breakdown and total of every psychologist for {monthLabel(month)} as final ({formatRupees(totals.total)} in
-            total). Later session changes will not alter it: a later correction to a client&apos;s 5th or 10th session is settled as an
-            adjustment in the next open month. Overtime for this month can no longer be changed. A month can only be closed once, and
+            total). Later session changes will not alter it: a later correction to a follow-up session is settled as an adjustment in the
+            next open month. Overtime for this month can no longer be changed. A month can only be closed once, and
             months are closed in order.
           </p>
           <p>All sessions for this month must have their attendance recorded before the month can be closed. Months with Scheduled sessions cannot be finalized.</p>

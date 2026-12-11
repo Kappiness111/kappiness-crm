@@ -2,7 +2,7 @@
 
 import { formatRupees, formatSignedRupees, incentiveBreakdown, normalizeIncentiveRow } from "../../lib/incentives";
 
-/* One month's incentive, each part on its own line (base, F5, F10, overtime, and any earlier-month adjustment) and the total.
+/* One month's incentive, each part on its own line (base, follow-ups, overtime, and any earlier-month adjustment) and the total.
    Amounts come from the database (live for open months, the frozen snapshot for closed months). */
 export default function IncentiveBreakdown({ row, compact = false }) {
   const total = normalizeIncentiveRow(row).total_amount;

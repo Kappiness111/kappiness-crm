@@ -4,10 +4,11 @@ import { useEffect, useMemo, useState } from "react";
 import Dialog from "../Dialog";
 import Icon from "../Icon";
 import IncentiveProgressCard from "./IncentiveProgressCard";
-import { computeProgress, listCompletedSince, listIncentiveTargets, periodNoun, periodRange } from "../../lib/incentivesApi";
+import { classifyLoadError } from "../../lib/backendErrors";
+import { MONTHLY_GOAL_TARGET, computeProgress, listCompletedSince, periodNoun, periodRange } from "../../lib/incentivesApi";
 
-/* Top-bar chip for a psychologist: "Incentive 12 / 40". Opens the full progress card.
-   Hidden until an admin has set a target (or while the database update is missing). */
+/* Top-bar chip for a psychologist: "Incentive 12/110", Completed sessions this clinic month against the 110-session
+   monthly goal. Opens the full progress card. Hidden until loaded. */
 export default function IncentiveChip({ psychologistId, now }) {
   const [data, setData] = useState({ target: null, completed: [] });
   const [open, setOpen] = useState(false);
@@ -17,12 +18,10 @@ export default function IncentiveChip({ psychologistId, now }) {
     let cancelled = false;
     async function load() {
       try {
-        const targets = await listIncentiveTargets();
-        const target = targets.supported ? targets.rows.find((row) => row.psychologist_id === psychologistId) || null : null;
-        const completed = target ? await listCompletedSince(periodRange(target.period).start, psychologistId) : [];
-        if (!cancelled) setData({ target, completed });
+        const completed = await listCompletedSince(periodRange(MONTHLY_GOAL_TARGET.period).start, psychologistId);
+        if (!cancelled) setData({ target: MONTHLY_GOAL_TARGET, completed });
       } catch (error) {
-        console.error("Failed to load incentive progress:", error);
+        classifyLoadError(error, "Failed to load incentive progress:"); // the chip stays hidden either way
       }
     }
     load();
