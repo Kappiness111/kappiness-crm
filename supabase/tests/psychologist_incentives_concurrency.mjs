@@ -22,6 +22,10 @@
 //   R6 close in progress, then move session in      -> move waits, then is refused as closed
 //   R7 close in progress, then insert Scheduled     -> insert waits, then is refused as closed
 //   R8 opposite cross-month moves                  -> both take month locks chronologically; no deadlock
+//   R9 session write before the scheme start       -> takes no incentive month lock
+//   R10 reschedule_appointment to an earlier month -> requests the earlier month first (via the replacement trigger)
+//   R11 Scheduled insert in progress, then close   -> close waits, then refuses; closes once attendance is recorded
+//   R12 session-type correction in progress, then close -> close waits; the snapshot counts the corrected follow-up
 // With INCENTIVE_RACE_NO_LOCK=1 the month lock is replaced by a no-op first (negative control): R2 must then FAIL,
 // showing the test detects the race the lock prevents.
 
@@ -94,6 +98,22 @@ async function waitUntilBlocked(monitor, pid, month, label, lock = [MONTH_LOCK_C
   }
   check(false, `${label}: session B waits for advisory lock ${lock.join("/")} (${month})`, "(it never waited)");
   return false;
+}
+
+// Whether session `pid` already HOLDS the month lock of `month` (or any incentive month lock).
+async function holdsMonthLock(monitor, pid, month) {
+  const { rows } = await monitor.query(
+    `SELECT 1 FROM pg_locks WHERE pid = $1 AND granted AND locktype = 'advisory' AND classid = $2 AND objid = $3`,
+    [pid, MONTH_LOCK_CLASS, monthKey(month)],
+  );
+  return rows.length > 0;
+}
+async function holdsAnyMonthLock(monitor, pid) {
+  const { rows } = await monitor.query(
+    `SELECT 1 FROM pg_locks WHERE pid = $1 AND granted AND locktype = 'advisory' AND classid = $2`,
+    [pid, MONTH_LOCK_CLASS],
+  );
+  return rows.length > 0;
 }
 
 const settle = (promise) => promise.then((v) => ({ ok: true, v }), (e) => ({ ok: false, e }));
@@ -330,6 +350,139 @@ try {
     await b.query("COMMIT");
     const moved = await setup.query("SELECT starts_at FROM public.sessions WHERE id = ANY($1::uuid[]) ORDER BY id", [SESSIONS.slice(2)]);
     check(moved.rows.length === 2, "R8 both cross-month session rows remain present", String(moved.rows.length));
+  }
+
+  const aPid = (await a.query("SELECT pg_backend_pid() AS pid")).rows[0].pid;
+
+  // R9: a session write that stays before the scheme start takes no incentive month lock.
+  {
+    await a.query("BEGIN");
+    await a.query("UPDATE public.sessions SET starts_at = $1, ends_at = $1::timestamptz + interval '50 minutes' WHERE id = $2",
+      ["2026-11-21 10:00:00+05:30", SESSIONS[1]]);
+    const locked = await holdsAnyMonthLock(monitor, aPid);
+    await a.query("ROLLBACK");
+    check(!locked, "R9 pre-scheme session move takes no incentive month lock");
+  }
+
+  // R10: the real reschedule_appointment RPC, moving a session to an EARLIER month. The replacement-appointment trigger
+  // must request the earlier month first: with September held elsewhere, the reschedule waits on September and holds no
+  // October lock meanwhile (taking October first is the order that could deadlock against an opposite move).
+  {
+    const appointmentId = "00000000-0000-4000-d000-000000000106";
+    const sessionId = "00000000-0000-4000-d100-000000000106";
+    const sourceAt = "2027-10-12 10:00:00+05:30";
+    const targetAt = "2027-09-14T04:30:00.000Z"; // 10:00 clinic time
+    const [earlier, later] = ["2027-09-01", "2027-10-01"];
+    await setup.query(
+      `INSERT INTO public.psychologist_availability (psychologist_id, day_of_week, start_time, end_time, is_active)
+       SELECT $1, d, time '08:00', time '20:00', true FROM generate_series(1, 7) AS d`,
+      [PSYCH],
+    );
+    await setup.query(
+      `INSERT INTO public.appointments (id, client_id, psychologist_id, service_type, starts_at, ends_at, blocked_until, status)
+       SELECT $1, c.id, $2, 'Race test', $3, $3::timestamptz + interval '50 minutes', $3::timestamptz + interval '50 minutes', 'Scheduled'
+       FROM public.clients AS c WHERE c.lead_id = $4`,
+      [appointmentId, PSYCH, sourceAt, LEADS[4]],
+    );
+    await setup.query(
+      `INSERT INTO public.sessions (id, appointment_id, client_id, psychologist_id, starts_at, ends_at, status, session_type)
+       SELECT $1, a.id, a.client_id, a.psychologist_id, a.starts_at, a.ends_at, 'Scheduled', 'Regular'
+       FROM public.appointments AS a WHERE a.id = $2`,
+      [sessionId, appointmentId],
+    );
+    await asAdmin(a);
+    await setup.query("BEGIN");
+    await setup.query("SELECT public._incentive_month_lock($1)", [earlier]);
+    const rescheduling = settle(a.query("SELECT public.reschedule_appointment($1, $2, NULL, 'Concurrency test')", [appointmentId, targetAt]));
+    const waited = await waitUntilBlocked(monitor, aPid, earlier, "R10");
+    const heldLater = await holdsMonthLock(monitor, aPid, later);
+    await setup.query("COMMIT");
+    const res = await rescheduling;
+    check(waited && !heldLater && res.ok, "R10 reschedule to an earlier month requests the earlier month first",
+      `waited=${waited} heldLaterFirst=${heldLater} result=${res.ok ? "ok" : res.e.message}`);
+    const rows = (await setup.query(
+      `SELECT a.status AS appointment_status, s.status AS session_status, s.starts_at
+       FROM public.appointments AS a JOIN public.sessions AS s ON s.appointment_id = a.id
+       WHERE a.rescheduled_from_id = $1`,
+      [appointmentId],
+    )).rows;
+    const old = (await setup.query("SELECT status FROM public.sessions WHERE id = $1", [sessionId])).rows[0];
+    check(rows.length === 1 && rows[0].appointment_status === "Scheduled" && rows[0].session_status === "Scheduled"
+        && new Date(rows[0].starts_at).toISOString() === targetAt && old.status === "Cancelled",
+      "R10 one Scheduled replacement in September; the October session is Cancelled",
+      JSON.stringify({ rows, old }));
+    await a.query("RESET ROLE");
+  }
+
+  // R11: a Scheduled session insert starts first; closing July waits for it, then refuses; July closes once resolved.
+  {
+    const m = "2027-07-01";
+    const appointmentId = "00000000-0000-4000-d000-000000000107";
+    const sessionId = "00000000-0000-4000-d100-000000000107";
+    await a.query("BEGIN");
+    await a.query(
+      `INSERT INTO public.appointments (id, client_id, psychologist_id, service_type, starts_at, ends_at, blocked_until, status)
+       SELECT $1, c.id, $2, 'Race test', $3, $3::timestamptz + interval '50 minutes', $3::timestamptz + interval '50 minutes', 'Scheduled'
+       FROM public.clients AS c WHERE c.lead_id = $4`,
+      [appointmentId, PSYCH, "2027-07-25 10:00:00+05:30", LEADS[4]],
+    );
+    await a.query(
+      `INSERT INTO public.sessions (id, appointment_id, client_id, psychologist_id, starts_at, ends_at, status, session_type)
+       SELECT $1, a.id, a.client_id, a.psychologist_id, a.starts_at, a.ends_at, 'Scheduled', 'Regular'
+       FROM public.appointments AS a WHERE a.id = $2`,
+      [sessionId, appointmentId],
+    );
+    const closing = settle(b.query("SELECT public.close_incentive_month($1)", [m]));
+    const waited = await waitUntilBlocked(monitor, bPid, m, "R11");
+    await a.query("COMMIT");
+    const res = await closing;
+    check(waited && !res.ok && res.e.code === "P0001" && /attendance must be recorded/.test(res.e.message),
+      "R11 close waits for the Scheduled insert, then refuses", res.ok ? "(it succeeded)" : res.e.message);
+    const closings = (await setup.query("SELECT count(*)::int AS n FROM public.incentive_month_closings WHERE month = $1", [m])).rows[0].n;
+    check(closings === 0, "R11 refused close wrote no closing", String(closings));
+    await setup.query("UPDATE public.sessions SET status = 'Missed' WHERE id = $1", [sessionId]);
+    await setup.query("UPDATE public.appointments SET status = 'Missed' WHERE id = $1", [appointmentId]);
+    const closed = await settle(b.query("SELECT public.close_incentive_month($1) AS n", [m]));
+    check(closed.ok, "R11 July closes once attendance is recorded", closed.ok ? "" : closed.e.message);
+  }
+
+  // R12: a session-type correction (Regular -> Follow-up) changes follow-up pay, so it takes the month lock too:
+  // closing August waits for it, and the snapshot counts the corrected follow-up.
+  {
+    const m = "2027-08-01";
+    const appointmentId = "00000000-0000-4000-d000-000000000108";
+    const sessionId = "00000000-0000-4000-d100-000000000108";
+    await setup.query(`CREATE OR REPLACE FUNCTION public.incentive_clinic_today() RETURNS date LANGUAGE sql STABLE SET search_path = ''
+      AS $$ SELECT date '2027-09-15' $$;`);
+    await setup.query(
+      `INSERT INTO public.appointments (id, client_id, psychologist_id, service_type, starts_at, ends_at, blocked_until, status)
+       SELECT $1, c.id, $2, 'Race test', $3, $3::timestamptz + interval '50 minutes', $3::timestamptz + interval '50 minutes', 'Completed'
+       FROM public.clients AS c WHERE c.lead_id = $4`,
+      [appointmentId, PSYCH, "2027-08-20 10:00:00+05:30", LEADS[4]],
+    );
+    await setup.query(
+      `INSERT INTO public.sessions (id, appointment_id, client_id, psychologist_id, starts_at, ends_at, status, session_type)
+       SELECT $1, a.id, a.client_id, a.psychologist_id, a.starts_at, a.ends_at, 'Completed', 'Regular'
+       FROM public.appointments AS a WHERE a.id = $2`,
+      [sessionId, appointmentId],
+    );
+    // Earlier scenarios may leave August sessions without attendance; record it so only the race decides the close.
+    await setup.query(
+      `UPDATE public.sessions SET status = 'Missed' WHERE status = 'Scheduled'
+       AND starts_at >= timestamptz '2027-08-01 00:00:00+05:30' AND starts_at < timestamptz '2027-09-01 00:00:00+05:30'`,
+    );
+    await setup.query("BEGIN");
+    await setup.query("UPDATE public.sessions SET session_type = 'Follow-up' WHERE id = $1", [sessionId]);
+    const closing = settle(b.query("SELECT public.close_incentive_month($1) AS n", [m]));
+    const waited = await waitUntilBlocked(monitor, bPid, m, "R12");
+    await setup.query("COMMIT");
+    const res = await closing;
+    check(waited && res.ok, "R12 close waits for the session-type correction, then succeeds", res.ok ? "" : res.e.message);
+    const snap = (await setup.query(
+      "SELECT follow_up_sessions FROM public.psychologist_incentive_snapshots WHERE psychologist_id = $1 AND month = $2",
+      [PSYCH, m],
+    )).rows[0];
+    check(snap && snap.follow_up_sessions === 1, "R12 August snapshot counts the corrected follow-up", JSON.stringify(snap));
   }
 } catch (e) {
   failures += 1;

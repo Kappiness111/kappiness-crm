@@ -545,8 +545,6 @@ export default function PsychologistOverview({ psychologistId, name, now, onNavi
         </section>
       </div>
 
-      <IncentiveProgressCard psychologistId={psychologistId} now={now} />
-
       <div className="dash-grid halves">
         <section className="dash-card">
           <header className="dash-card-head">

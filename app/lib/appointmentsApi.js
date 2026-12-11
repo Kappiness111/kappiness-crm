@@ -3,6 +3,9 @@
    permission-checked database function, so the rules hold no matter which screen calls them. */
 
 import { createClient } from "../../utils/supabase/client";
+import { isMissingBackend } from "./backendErrors";
+
+export { isMissingBackend }; // the detection lives in backendErrors.js (no Supabase client, so it can be unit-tested)
 
 export const APPOINTMENT_STATUSES = ["Scheduled", "Confirmed", "Rescheduled", "Cancelled", "Completed", "Missed"];
 // Statuses that still hold a time slot.
@@ -14,15 +17,10 @@ export const PSYCHOLOGIST_CAN_SCHEDULE = false;
 
 const SELECT = "*, client:clients(id, lead_id, full_name, phone, primary_psychologist_id)";
 
-const MISSING_BACKEND = new Set(["PGRST205", "42P01", "PGRST202", "42883"]);
 // Codes raised by the CRM's own database functions, whose messages are written for people.
 const RULE_ERRORS = new Set(["P0001", "23P01", "42501", "22023"]);
 // Raw PostgreSQL wording that must never reach the screen.
 const RAW_DB_TEXT = /violates|constraint|row-level security|relation "|column "|syntax error|permission denied for/i;
-
-export function isMissingBackend(error) {
-  return Boolean(error && MISSING_BACKEND.has(error.code));
-}
 
 // Messages raised by the database functions are written for people, so they are shown as they are.
 export function describeAppointmentError(error, fallback = "Could not save the appointment. Please try again.") {

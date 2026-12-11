@@ -3,10 +3,10 @@
    Overtime and month closing go through admin-only database functions; nothing here writes a table directly. */
 
 import { createClient } from "../../utils/supabase/client";
-import { INCENTIVE_START_MONTH, normalizeIncentiveRow, schemeRows } from "./incentives";
+import { clinicMonthRange, INCENTIVE_RULES, INCENTIVE_START_MONTH, normalizeIncentiveRow, schemeRows } from "./incentives";
 
 const MONTH_COLUMNS =
-  "psychologist_id, month, completed_sessions, goal_sessions, goal_met, base_amount, f5_clients, f5_amount, f10_clients, f10_amount, f5_adjustment, f10_adjustment, adjustment_amount, overtime_hours, overtime_amount, total_amount, is_closed, closed_at, closed_by_name";
+  "psychologist_id, month, completed_sessions, goal_sessions, goal_met, base_amount, follow_up_sessions, follow_up_paid_lower, follow_up_paid_higher, follow_up_amount, adjustment_items, adjustment_amount, overtime_hours, overtime_amount, total_amount, is_closed, closed_at, closed_by_name";
 
 // Every scheme month with activity for one psychologist (newest first), or every psychologist for one month.
 // Months before the scheme start are never read (the database has none either).
@@ -23,6 +23,21 @@ export async function listIncentiveMonths({ psychologistId = null, month = null 
   if (error) throw error;
   if (!Array.isArray(data)) throw new Error("Supabase returned an invalid incentives response.");
   return schemeRows(data).map(normalizeIncentiveRow);
+}
+
+/* Per-session follow-up incentive of one month (psychologist_incentive_follow_up_items): what a closed month paid, or
+   what an open month will pay, with the client's name. Group per client with groupFollowUpItems. */
+export async function listFollowUpItems({ psychologistId, month }) {
+  const supabase = createClient();
+  const { data, error } = await supabase
+    .from("psychologist_incentive_follow_up_items")
+    .select("month, psychologist_id, client_id, client_name, session_id, session_starts_at, follow_up_number, amount, is_adjustment, is_closed")
+    .eq("psychologist_id", psychologistId)
+    .eq("month", month)
+    .order("session_starts_at", { ascending: true });
+  if (error) throw error;
+  if (!Array.isArray(data)) throw new Error("Supabase returned an invalid follow-up incentive response.");
+  return data;
 }
 
 // The closing record of a month, or null while it is open.
@@ -85,6 +100,11 @@ import { sessionKind } from "./checklistApi";
 const TABLE = "incentive_targets";
 const DAY = 86400000;
 
+/* The goal shown on every progress screen (dashboard ring, top-bar chip, Reports > Incentives, psychologist profile):
+   110 Completed sessions per clinic month for every psychologist, the incentive scheme's goal (confirmed 11 Dec 2026).
+   The admin-set targets in incentive_targets are no longer shown; the table and the functions below stay for now. */
+export const MONTHLY_GOAL_TARGET = Object.freeze({ period: "month", sessions_target: INCENTIVE_RULES.goalSessions, notes: null });
+
 export const INCENTIVE_PERIODS = [
   { id: "week", label: "Weekly", noun: "week" },
   { id: "month", label: "Monthly", noun: "month" },
@@ -97,9 +117,11 @@ export function periodNoun(period) {
   return found ? found.noun : "month";
 }
 
-/* The current period containing `now`, in local (clinic) days: { start, end, label, daysLeft, totalDays }.
-   end is exclusive. Week starts Monday; quarters are Jan–Mar, Apr–Jun, Jul–Sep, Oct–Dec. */
+/* The current period containing `now`: { start, end, label, daysLeft, totalDays }. end is exclusive.
+   "month" is the clinic's calendar month (Asia/Kolkata), the same month the incentive scheme counts; weeks (starting
+   Monday) and quarters (Jan–Mar, Apr–Jun, Jul–Sep, Oct–Dec) use the browser's local days. */
 export function periodRange(period, now = new Date()) {
+  if (period !== "week" && period !== "quarter") return clinicMonthRange(now);
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
   let start;
   let end;
@@ -111,16 +133,12 @@ export function periodRange(period, now = new Date()) {
     const last = new Date(end.getFullYear(), end.getMonth(), end.getDate() - 1);
     const fmt = (d) => d.toLocaleDateString("en-GB", { day: "numeric", month: "short" });
     label = `${fmt(start)} – ${fmt(last)}`;
-  } else if (period === "quarter") {
+  } else {
     const q = Math.floor(today.getMonth() / 3);
     start = new Date(today.getFullYear(), q * 3, 1);
     end = new Date(today.getFullYear(), q * 3 + 3, 1);
     const fmt = (d) => d.toLocaleDateString("en-GB", { month: "short" });
     label = `${fmt(start)} – ${fmt(new Date(end.getFullYear(), end.getMonth() - 1, 1))} ${start.getFullYear()}`;
-  } else {
-    start = new Date(today.getFullYear(), today.getMonth(), 1);
-    end = new Date(today.getFullYear(), today.getMonth() + 1, 1);
-    label = start.toLocaleDateString("en-GB", { month: "long", year: "numeric" });
   }
   const totalDays = Math.round((end - start) / DAY);
   const daysLeft = Math.max(0, Math.round((end - today) / DAY)); // today included
