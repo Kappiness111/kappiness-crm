@@ -103,6 +103,53 @@ export function slotsForDay(periods, day, appointments, options = {}) {
   return slots.sort((a, b) => a.start - b.start);
 }
 
+/* Custom time: any start the psychologist can take, not only the fixed slot starts (e.g. 3:45 or 4:15).
+   time: "HH:MM". Same options as slotsForDay. Returns { slot, error }: slot is { start, end, free: true,
+   state: "available", custom: true } when the time fits inside a working period and clashes with nothing;
+   otherwise error says why in plain words. The database checks again when saving. */
+export function checkCustomTime(periods, day, appointments, time, options = {}) {
+  const minute = toMinutes(time);
+  if (minute === null) return { slot: null, error: "Enter a time." };
+  const {
+    psychologistId,
+    ignoreId = null,
+    now = new Date(),
+    durationMinutes = SLOT_MINUTES,
+    bufferMinutes = 0,
+    blocks = [],
+  } = options;
+  const duration = Math.max(5, Number(durationMinutes) || SLOT_MINUTES);
+  const buffer = Math.max(0, Number(bufferMinutes) || 0);
+  const base = startOfDay(day);
+  const start = new Date(base.getFullYear(), base.getMonth(), base.getDate(), 0, minute);
+  const end = new Date(start.getTime() + duration * 60000);
+  const heldUntil = end.getTime() + buffer * 60000;
+
+  if (start.getTime() <= now.getTime()) return { slot: null, error: "That time has already passed." };
+  const weekday = isoWeekday(day);
+  const fits = periods.some(
+    (period) =>
+      Number(period.day_of_week) === weekday &&
+      toMinutes(period.start_time) <= minute &&
+      minute + duration <= toMinutes(period.end_time)
+  );
+  if (!fits) return { slot: null, error: `Outside working hours for a ${duration}-minute session.` };
+  const isBlocked = blocks.some(
+    (item) =>
+      String(item.psychologist_id) === String(psychologistId) &&
+      start.getTime() < new Date(item.ends_at).getTime() &&
+      end.getTime() > new Date(item.starts_at).getTime()
+  );
+  if (isBlocked) return { slot: null, error: "The psychologist is unavailable then." };
+  const clash = appointments.some((item) => {
+    if (!ACTIVE.includes(item.status) || String(item.psychologist_id) !== String(psychologistId) || String(item.id) === String(ignoreId)) return false;
+    const [busyStart, busyEnd] = busyRange(item);
+    return start.getTime() < busyEnd && heldUntil > busyStart;
+  });
+  if (clash) return { slot: null, error: "Clashes with another booking." };
+  return { slot: { start, end, taken: false, blocked: false, past: false, free: true, state: "available", custom: true }, error: "" };
+}
+
 export function dayHasFreeSlot(periods, day, appointments, options) {
   return slotsForDay(periods, day, appointments, options).some((slot) => slot.free);
 }

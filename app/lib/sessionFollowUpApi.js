@@ -1,6 +1,6 @@
 import { createClient } from "../../utils/supabase/client";
 import { listAppointments } from "./appointmentsApi";
-import { periodsFor, slotsForDay } from "./appointmentSlots";
+import { checkCustomTime, periodsFor, slotsForDay } from "./appointmentSlots";
 import { dateKey } from "./calendar";
 import { createFollowUp, describeFollowUpError, listFollowUps, listSlotStatus, proposeFollowUpSlot } from "./followUpsApi";
 import { listAvailability } from "./psychologistsApi";
@@ -136,15 +136,18 @@ export async function listFreeFollowUpSlots(context, date) {
     }));
   const capacity = slotStatus[0];
   const capacityFull = Boolean(capacity && capacity.max_follow_up_slots_per_day !== null && capacity.day_remaining_slots <= 0);
-  const slots = capacityFull
-    ? []
-    : slotsForDay(periodsFor(availability, psychologistId), day, [...appointments, ...held], {
-        psychologistId,
-        durationMinutes: service ? service.duration_minutes : undefined,
-        bufferMinutes: service ? service.buffer_minutes : 0,
-        blocks,
-      }).filter((slot) => slot.free);
-  return { slots, capacityFull };
+  const periods = periodsFor(availability, psychologistId);
+  const busy = [...appointments, ...held];
+  const options = {
+    psychologistId,
+    durationMinutes: service ? service.duration_minutes : undefined,
+    bufferMinutes: service ? service.buffer_minutes : 0,
+    blocks,
+  };
+  const slots = capacityFull ? [] : slotsForDay(periods, day, busy, options).filter((slot) => slot.free);
+  // Custom time ("HH:MM"): any start inside working hours that clashes with nothing.
+  const checkTime = (time) => checkCustomTime(periods, day, busy, time, { ...options, now: new Date() });
+  return { slots, capacityFull, checkTime };
 }
 
 // Purpose stored with "Follow-up required" (the decision function requires one; the form does not ask for it).
