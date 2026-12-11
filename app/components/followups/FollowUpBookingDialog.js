@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Dialog from "../Dialog";
 import { Badge } from "../ui/StatusBadges";
+import CustomTimePicker from "../ui/CustomTimePicker";
 import styles from "./followups.module.css";
 import { confirmAppointment, describeAppointmentError } from "../../lib/appointmentsApi";
 import {
@@ -41,6 +42,7 @@ export default function FollowUpBookingDialog({ followUp, psychologistNames = {}
   const [slots, setSlots] = useState({ key: "", rows: [], error: "" });
   const [day, setDay] = useState(null); // slot_date chosen by the user; default: the held day, else the first open day
   const [picked, setPicked] = useState(null); // slot_start ISO
+  const [custom, setCustom] = useState(null); // { start, end } typed by hand (3:45, 4:15 …)
   const [current, setCurrent] = useState(followUp); // the follow-up as last saved here
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
@@ -101,7 +103,21 @@ export default function FollowUpBookingDialog({ followUp, psychologistNames = {}
 
   const ownSlot = (slot) => slot.held_by_follow_up_id === current.id;
   const selectable = (slot, dayInfo) => ownSlot(slot) || (slot.slot_state === "Available" && dayInfo.remaining > 0);
-  const pickedSlot = picked && activeDay ? activeDay.slots.find((slot) => slot.slot_start === picked) || null : null;
+  const customIso = custom ? custom.start.toISOString() : "";
+  const pickedSlot =
+    picked && activeDay
+      ? activeDay.slots.find((slot) => slot.slot_start === picked) || (customIso === picked ? { slot_start: picked } : null)
+      : null;
+
+  // Custom time on the chosen day. Working hours and clashes are checked by the database when it is held.
+  function checkCustom(time) {
+    const start = new Date(`${activeDay.date}T${time}`);
+    if (!time || Number.isNaN(start.getTime())) return { slot: null, error: "Enter a time." };
+    if (start.getTime() <= Date.now()) return { slot: null, error: "That time has already passed." };
+    if (activeDay.remaining <= 0 && !isHeld) return { slot: null, error: "No follow-up slots left that day." };
+    const minutes = Number(service && service.duration_minutes) || 50;
+    return { slot: { start, end: new Date(start.getTime() + minutes * 60000) }, error: "" };
+  }
 
   async function run(label, action, success) {
     if (busy) return;
@@ -358,6 +374,17 @@ export default function FollowUpBookingDialog({ followUp, psychologistNames = {}
                 );
               })}
             </div>
+            <CustomTimePicker
+              key={activeDay.date}
+              id="fu-book-custom"
+              selected={custom && customIso === picked ? custom : null}
+              check={checkCustom}
+              disabled={Boolean(busy)}
+              onPick={(slot) => {
+                setCustom(slot);
+                setPicked(slot ? slot.start.toISOString() : null);
+              }}
+            />
           </>
         )}
 

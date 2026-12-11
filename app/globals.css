@@ -3359,3 +3359,20 @@ a.cd-mini svg { width: 14px; height: 14px; }
 .pw-stat small { font-size: 10.5px; color: var(--text-3); white-space: nowrap; }
 .pw-stat.is-ok b { color: var(--ok, #1a8a4a); }
 .pw-stat.is-bad b { color: var(--danger, #c0392b); }
+
+/* Custom time (off-grid starts like 3:45) next to the slot buttons */
+.ct-open { margin-top: 10px; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 14px; border-radius: 10px; border: 1px dashed var(--border-strong); background: transparent; color: var(--brand); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
+.ct-open:hover:not(:disabled) { border-style: solid; border-color: var(--brand); background: var(--brand-soft); }
+.ct-open:disabled { opacity: .5; cursor: not-allowed; }
+.ct-box { margin-top: 10px; padding: 10px 12px; border-radius: 12px; border: 1px solid var(--border); background: var(--surface-2); display: grid; gap: 6px; }
+.ct-label { font-size: 12px; font-weight: 600; color: var(--text-2); }
+.ct-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ct-row input[type="time"] { width: 140px; height: 36px; font-size: 15px; font-weight: 600; }
+.ct-use { height: 36px; padding: 0 16px; border-radius: 10px; }
+.ct-box .field-error { margin: 0; }
+.ct-chosen { margin-top: 10px; display: inline-flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 6px 8px 6px 14px; border-radius: 10px; background: var(--brand); color: var(--brand-contrast); }
+.ct-chosen-time { font-size: 13.5px; font-weight: 700; }
+.ct-tag { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; padding: 2px 8px; border-radius: 999px; background: rgba(255, 255, 255, .2); }
+.ct-link { border: 0; background: transparent; color: var(--brand); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; padding: 4px 6px; border-radius: 6px; text-decoration: underline; text-underline-offset: 2px; }
+.ct-chosen .ct-link { color: var(--brand-contrast); }
+.ct-link:hover:not(:disabled) { background: rgba(127, 127, 127, .12); }

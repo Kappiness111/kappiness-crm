@@ -6,9 +6,10 @@ import Icon from "./Icon";
 import ModalShell from "./ModalShell";
 import MonthGrid from "./MonthGrid";
 import SlotPicker from "./ui/SlotPicker";
+import CustomTimePicker from "./ui/CustomTimePicker";
 import ClientCombobox from "./ui/ClientCombobox";
 import { NOTES_LIMIT, formatDateTime } from "../lib/leads";
-import { dayHasFreeSlot, periodsFor, slotsForDay } from "../lib/appointmentSlots";
+import { checkCustomTime, dayHasFreeSlot, periodsFor, slotsForDay } from "../lib/appointmentSlots";
 import { formatClock, isoWeekday, startOfDay } from "../lib/calendar";
 import { clientIdLabel } from "../lib/clientsApi";
 
@@ -93,6 +94,7 @@ export function BookingForm({
   const [pickedDay, setDay] = useState(() => (preset && preset.day ? startOfDay(preset.day) : null));
   const [showNotes, setShowNotes] = useState(false);
   const [slotStart, setSlotStart] = useState(() => (preset && preset.slotStart ? new Date(preset.slotStart).toISOString() : null)); // ISO string
+  const [customSlot, setCustomSlot] = useState(null); // a checked off-grid time (e.g. 3:45), see CustomTimePicker
   const [notes, setNotes] = useState(reschedule ? appointment.notes || "" : "");
   const [reason, setReason] = useState("");
   // Day 24: "" = not chosen yet, a client id = book for that existing client, "new" = separate client profile.
@@ -130,6 +132,13 @@ export function BookingForm({
   }
   const day = pickedDay || autoDay;
   const slots = day && ready ? slotsForDay(periods, day, appointments, slotOptions) : [];
+  const findSlot = (iso) =>
+    slots.find((slot) => slot.start.toISOString() === iso) || (customSlot && customSlot.start.toISOString() === iso ? customSlot : null);
+
+  function pickSlot(iso) {
+    setSlotStart(iso);
+    setCustomSlot(null);
+  }
 
   const errors = {};
   if (!clientId && !convert) errors.client = "Choose a client.";
@@ -162,7 +171,7 @@ export function BookingForm({
 
   function resetSlot() {
     setDay(null);
-    setSlotStart(null);
+    pickSlot(null);
   }
 
   async function submit(event) {
@@ -171,7 +180,7 @@ export function BookingForm({
     setSubmitted(true);
     if (Object.keys(errors).length > 0) return;
 
-    const chosen = slots.find((slot) => slot.start.toISOString() === slotStart);
+    const chosen = findSlot(slotStart);
     if (!chosen || !chosen.free) {
       setError("That slot is no longer available. Please pick another one.");
       return;
@@ -201,7 +210,7 @@ export function BookingForm({
   }
 
   // Review of what will be saved, shown once a time is picked.
-  const chosenSlot = slotStart ? slots.find((slot) => slot.start.toISOString() === slotStart) : null;
+  const chosenSlot = slotStart ? findSlot(slotStart) : null;
   const psychologistName = (psychologists.find((item) => String(item.id) === psychologistId) || {}).name || "";
   const clientName = convert ? lead.full_name : client ? client.full_name : appointment ? appointment.client_name : "";
   const existingClient = convert
@@ -358,7 +367,7 @@ export function BookingForm({
                   value={serviceId}
                   onChange={(event) => {
                     setServiceId(event.target.value);
-                    setSlotStart(null); // keep the chosen date; times depend on the service length
+                    pickSlot(null); // keep the chosen date; times depend on the service length
                   }}
                 >
                   <option value="">{services.length ? "Select a service" : "No active services configured"}</option>
@@ -388,7 +397,7 @@ export function BookingForm({
               getMeta={getMeta}
               onSelect={(date) => {
                 setDay(date);
-                setSlotStart(null);
+                pickSlot(null);
               }}
             />
   );
@@ -399,13 +408,26 @@ export function BookingForm({
 
               {!ready && <p className="subtle-text">Choose a psychologist{reschedule ? "" : " and a service"} to see available dates.</p>}
               {ready && !day && <p className="subtle-text">Pick a highlighted date to see its time slots.</p>}
-              {day && !slots.some((slot) => slot.free) && (
+              {day && !slots.some((slot) => slot.free) && !customSlot && (
                 <p className="subtle-text" role="status">
                   {noSlotReason()}
                 </p>
               )}
 
-              <SlotPicker slots={slots} value={slotStart} onChange={setSlotStart} />
+              <SlotPicker slots={slots} value={slotStart} onChange={pickSlot} />
+              {day && ready && (
+                <CustomTimePicker
+                  key={`${psychologistId}|${serviceId}|${day.toDateString()}`}
+                  id="booking-custom-time"
+                  selected={customSlot}
+                  check={(time) => checkCustomTime(periods, day, appointments, time, slotOptions)}
+                  onPick={(slot) => {
+                    setCustomSlot(slot);
+                    setSlotStart(slot ? slot.start.toISOString() : null);
+                  }}
+                  disabled={saving}
+                />
+              )}
 
               {visible("slot") && (
                 <p className="field-error" role="alert">
