@@ -7,6 +7,8 @@ import { displayOf } from "./notificationDisplay";
 import styles from "./NotificationToast.module.css";
 import useNewNotificationQueue from "./useNewNotificationQueue";
 
+const AUTO_CLOSE_MS = 60000;
+
 // A short, soft two-note "ding" (about 0.4 s), made with the Web Audio API. Any failure is silent.
 function playDing() {
   try {
@@ -42,17 +44,25 @@ function playDing() {
      Mark as read            marks only this notification as read (onAcknowledge([id])); the bell count drops
      View all notifications  opens the full list in the notification box (onView); marks nothing as read
      ×                       dismisses the toast only: the notification stays unread in the box
-   A short ding plays once per toast. hidden: true while the notification box is open.
+   A short ding plays when something new arrives (never when a pop-up closes). Each pop-up closes after a minute. hidden: true while the notification box is open.
    items / ready / read: the bell's list, load state and read ids. parts: display details (useNotificationParts). */
 export default function NotificationToast({ items, ready, read, sourceStatus = {}, hidden = false, parts = {}, onAcknowledge, onView }) {
-  const { current, waiting, done } = useNewNotificationQueue({ items, ready, read, sourceStatus });
+  const { current, waiting, done, dismiss, arrivals } = useNewNotificationQueue({ items, ready, read, sourceStatus });
   const currentId = current ? current.id : "";
   const visible = Boolean(current) && !hidden;
   const [now, setNow] = useState(null); // set after mount, so server and browser render the same HTML
 
+  // Sound only when something new arrives: never when a pop-up closes, the next one shows, or the box closes.
   useEffect(() => {
-    if (currentId && !hidden) playDing();
-  }, [currentId, hidden]);
+    if (arrivals > 0) playDing();
+  }, [arrivals]);
+
+  // Each pop-up closes by itself after a minute (it stays unread in the bell).
+  useEffect(() => {
+    if (!currentId) return undefined;
+    const timer = setTimeout(() => dismiss(currentId), AUTO_CLOSE_MS);
+    return () => clearTimeout(timer);
+  }, [currentId, dismiss]);
 
   // Keep "5 minutes ago" current while a toast is on screen.
   useEffect(() => {
