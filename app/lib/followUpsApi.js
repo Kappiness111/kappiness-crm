@@ -13,6 +13,8 @@
 
 import { createClient } from "../../utils/supabase/client";
 import { describeAppointmentError, isMissingBackend } from "./appointmentsApi";
+// Row checks for booking from a list (pure, unit-tested in tests/follow-up-history.test.mjs).
+export { isHeldFollowUp, needsBooking } from "./followUpHistory";
 import { CLOSED_FOLLOW_UP_STATUSES } from "./followUpStatuses";
 
 export { CLOSED_FOLLOW_UP_STATUSES } from "./followUpStatuses";
@@ -294,6 +296,55 @@ export function knownStaffNames(rows = [], contacts = []) {
   });
   contacts.forEach((row) => add(row.contacted_by, row.contacted_by_name));
   return names;
+}
+
+/* ----- client follow-up history (read-only; merged by app/lib/followUpHistory.js) ----- */
+
+// Recommendations with their effective state (view from 20261205120000). Where that view does not exist yet,
+// the plain table is read instead; buildFollowUpHistory works out the state from the appointment either way.
+export async function listClientRecommendationsWithState(clientId) {
+  const supabase = createClient();
+  const { data, error } = await supabase
+    .from("follow_up_recommendations_with_state")
+    .select("*")
+    .eq("client_id", clientId)
+    .order("created_at", { ascending: true });
+  if (!error) return data || [];
+  if (!isMissingBackend(error)) throw error;
+  const fallback = await supabase.from("follow_up_recommendations").select("*").eq("client_id", clientId).order("created_at", { ascending: true });
+  if (fallback.error) throw fallback.error;
+  return fallback.data || [];
+}
+
+// Follow-up lifecycle entries of a client (activity_log, entity_type 'follow_up'): they keep the appointment a
+// requirement was moved away from or reopened after. RLS: staff, or the follow-up's psychologist. History is
+// still shown without them, so a failure here is logged and returns [].
+export async function listClientFollowUpEvents(clientId) {
+  const supabase = createClient();
+  const { data, error } = await supabase
+    .from("activity_log")
+    .select("id, entity_type, entity_id, action, details, actor_name, created_at")
+    .eq("entity_type", "follow_up")
+    .eq("client_id", clientId)
+    .order("created_at", { ascending: true })
+    .limit(2000);
+  if (error) {
+    if (!isMissingBackend(error)) console.error("Could not read follow-up history entries:", error);
+    return [];
+  }
+  return data || [];
+}
+
+/* The follow-up sources the client profile has not loaded already: { followUps, recommendations, events }.
+   The history is derived from these plus the profile's own appointment and session lists
+   (deriveFollowUpHistory), so a change to those lists never needs these fetched again. */
+export async function loadClientFollowUpSources(clientId) {
+  const [followUps, recommendations, events] = await Promise.all([
+    listFollowUps({ clientId }),
+    listClientRecommendationsWithState(clientId),
+    listClientFollowUpEvents(clientId),
+  ]);
+  return { followUps, recommendations, events };
 }
 
 /* ----- writes (database functions only) ----- */

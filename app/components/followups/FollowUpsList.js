@@ -2,13 +2,14 @@
 
 import { useMemo, useState } from "react";
 import Icon from "../Icon";
+import FollowUpBookingDialog from "./FollowUpBookingDialog";
 import FollowUpFilters, { EMPTY_FOLLOW_UP_FILTERS } from "./FollowUpFilters";
 import NewFollowUpDialog from "./NewFollowUpDialog";
 import { CommunicationBadge, DueDate, FollowUpStatusCell, FollowUpTypeBadge } from "./FollowUpBadges";
 import useFollowUpRecords from "./useFollowUpRecords";
 import styles from "./followups.module.css";
 import { getLocalFollowUpDueState, filterFollowUpsByDateView } from "../../lib/followUpRecordViews";
-import { DUE_STATUSES, isAwaitingConfirmation, isClosedFollowUp, sortFollowUps, wantsReschedule } from "../../lib/followUpsApi";
+import { DUE_STATUSES, isAwaitingConfirmation, isClosedFollowUp, isHeldFollowUp, needsBooking, sortFollowUps, wantsReschedule } from "../../lib/followUpsApi";
 import { formatDate, formatTime } from "../../lib/leads";
 import { dateKey } from "../../lib/calendar";
 
@@ -38,6 +39,8 @@ function passesQuickFilter(item, row, today) {
    The psychologist's date views and due-state badges use the proposed time's local date, or due_on when no time is set.
    Overdue and "wants to reschedule" rows stand out.
    viewer: { isStaff }. psychologistId fixes the list to one psychologist (psychologist workspace, read-only).
+   Staff (active membership) can book an unbooked next-session follow-up straight from its row; it opens the same
+   FollowUpBookingDialog as the drawer (hold -> client confirmation -> booking), and the database checks again.
    initialFocusId opens a follow-up (its id, or the id of the recommendation it came from). */
 export default function FollowUpsList({
   viewer,
@@ -54,9 +57,11 @@ export default function FollowUpsList({
   const [filters, setFilters] = useState({ ...EMPTY_FOLLOW_UP_FILTERS });
   const [search, setSearch] = useState("");
   const [quick, setQuick] = useState("");
+  const [booking, setBooking] = useState(null); // follow-up row being booked from the list
   const [creating, setCreating] = useState(false);
   const canCreate = Boolean(viewer && viewer.isStaff) && !psychologistId;
   const todayKey = localToday || dateKey(new Date());
+  const recordViews = viewer && viewer.isStaff ? [{ id: "all", label: "All" }, ...RECORD_VIEWS] : RECORD_VIEWS;
   const dueStateReference = recordView === "date" && selectedDate ? selectedDate : todayKey;
   const serverFilters = useMemo(
     () => ({
@@ -72,6 +77,7 @@ export default function FollowUpsList({
   const records = useFollowUpRecords({ filters: serverFilters, viewer, psychologistNames, notify, onOpenClient });
   const { state, loading, open } = records;
   const showPsychologist = !psychologistId;
+  const canBook = Boolean(viewer && viewer.isStaff);
 
   const sorted = useMemo(() => sortFollowUps(records.rows), [records.rows]);
   const viewed = useMemo(() => {
@@ -129,7 +135,7 @@ export default function FollowUpsList({
         </div>
       )}
       <div className={styles.recordViewRow} role="group" aria-label="Filter follow-up records by due date">
-        {RECORD_VIEWS.map((item) => (
+        {recordViews.map((item) => (
           <button
             key={item.id}
             type="button"
@@ -156,7 +162,7 @@ export default function FollowUpsList({
         value={filters}
         onChange={setFilters}
         psychologistNames={psychologistNames}
-        show={{ psychologist: showPsychologist, date: false }}
+        show={{ psychologist: showPsychologist, date: Boolean(viewer && viewer.isStaff) }}
         count={loading ? "" : `${rows.length} of ${viewed.length}`}
         idPrefix="fu-list"
         search={
@@ -230,6 +236,11 @@ export default function FollowUpsList({
                 <th scope="col">Due date</th>
                 <th scope="col">Status</th>
                 <th scope="col">Communication</th>
+                {canBook && (
+                  <th scope="col">
+                    <span className="sr-only">Booking</span>
+                  </th>
+                )}
               </tr>
             </thead>
             <tbody>
@@ -277,6 +288,24 @@ export default function FollowUpsList({
                     <td>
                       <CommunicationBadge status={row.communication_status} />
                     </td>
+                    {canBook && (
+                      <td>
+                        {needsBooking(row) && (
+                          <button
+                            type="button"
+                            className="btn btn-sm"
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              setBooking(row);
+                            }}
+                            onKeyDown={(event) => event.stopPropagation()}
+                            aria-label={`${isHeldFollowUp(row) ? "Record the client's answer for" : "Book follow-up for"} ${row.client_name || "client"}`}
+                          >
+                            <Icon name="calendar" /> {isHeldFollowUp(row) ? "Client answer" : "Book"}
+                          </button>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 );
               })}
@@ -286,6 +315,16 @@ export default function FollowUpsList({
       )}
 
       {records.drawer}
+
+      {booking && (
+        <FollowUpBookingDialog
+          followUp={booking}
+          psychologistNames={psychologistNames}
+          notify={notify}
+          onClose={() => setBooking(null)}
+          onChanged={(saved) => records.handleChanged(saved)}
+        />
+      )}
       {creating && (
         <NewFollowUpDialog
           staffNames={records.staffNames}

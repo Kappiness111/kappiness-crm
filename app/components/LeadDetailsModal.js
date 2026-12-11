@@ -886,9 +886,15 @@ export default function LeadDetailsModal({
           <a className="mini-button" href={`tel:${lead.phone.replace(/\s/g, "")}`}>
             <Icon name="phone" /> <span className="btn-label">Call</span>
           </a>
-          <a className="mini-button" href={whatsappLink(lead.phone)} target="_blank" rel="noreferrer">
-            <Icon name="chat" /> <span className="btn-label">WhatsApp</span>
-          </a>
+          {whatsappLink(lead.phone) ? (
+            <a className="mini-button" href={whatsappLink(lead.phone)} target="_blank" rel="noreferrer">
+              <Icon name="chat" /> <span className="btn-label">WhatsApp</span>
+            </a>
+          ) : (
+            <button type="button" className="mini-button" disabled title="WhatsApp needs this number with + and its country code.">
+              <Icon name="chat" /> <span className="btn-label">WhatsApp</span>
+            </button>
+          )}
           {lead.email && (
             <a className="mini-button" href={`mailto:${lead.email}`}>
               <Icon name="mail" /> <span className="btn-label">Email</span>

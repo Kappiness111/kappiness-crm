@@ -9,7 +9,7 @@ import { listDueReminders } from "../../lib/remindersApi";
 import { whatsappMessageLink } from "../../lib/followUpMessages";
 import { listRecommendations } from "../../lib/sessionsApi";
 import { APPOINTMENT_STATUS_LABEL } from "../../lib/statusLabels";
-import { CLOSED_STATUSES, CONFIRMED_STATUS } from "../../lib/leads";
+import { CLOSED_STATUSES, CONFIRMED_STATUS, whatsappLink } from "../../lib/leads";
 import { CountUp, Ring, SlotBar } from "../ui/MiniCharts";
 
 /* Staff dashboard: what needs attention today.
@@ -27,12 +27,6 @@ function reminderText(row) {
     ? `Hi ${name}, this is a reminder of your session at Kappiness tomorrow, ${day} at ${time}. Reply to confirm, or let us know if you need to change it.`
     : `Hi ${name}, your session at Kappiness starts at ${time} today. See you soon!`;
 }
-
-const whatsapp = (phone) => {
-  let digits = String(phone || "").replace(/\D/g, "");
-  if (digits.length === 10) digits = `91${digits}`;
-  return `https://wa.me/${digits}`;
-};
 const clock = (value) => new Date(value).toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit", hour12: true });
 const shortDay = (value) => new Date(value).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 const initials = (name) =>
@@ -184,30 +178,46 @@ function ContactPicker({ mode, people, onClose }) {
           <p className="cd-muted">{term ? "Nobody with a phone number matches." : "No leads or clients have a phone number yet."}</p>
         ) : null}
         <ul className="cd-picker-list">
-          {matches.map((p) => (
-            <li key={`${p.kind}-${p.id}`}>
-              <a
-                href={isCall ? tel(p.phone) : whatsapp(p.phone)}
-                target={isCall ? undefined : "_blank"}
-                rel={isCall ? undefined : "noopener noreferrer"}
-                onClick={() => setTimeout(onClose, 0)}
-              >
-                <span className="cd-avatar" aria-hidden="true">
-                  {initials(p.name)}
-                </span>
-                <span className="cd-result-text">
-                  <strong>{p.name}</strong>
-                  <small>
-                    {p.phone} · {p.kind}
-                  </small>
-                </span>
-                <span className="cd-picker-go">
-                  <Icon name={isCall ? "phone" : "chat"} />
-                  {isCall ? "Call" : "WhatsApp"}
-                </span>
-              </a>
-            </li>
-          ))}
+          {matches.map((p) => {
+            // Day 25: whatsappLink is null when the number has no recognisable country code. That person stays
+            // visible, but the row has no WhatsApp link and clicking it leaves the dialog open.
+            const href = isCall ? tel(p.phone) : whatsappLink(p.phone);
+            const disabled = !href;
+            return (
+              <li key={`${p.kind}-${p.id}`}>
+                <a
+                  href={href || undefined}
+                  target={isCall || disabled ? undefined : "_blank"}
+                  rel={isCall || disabled ? undefined : "noopener noreferrer"}
+                  aria-disabled={disabled ? "true" : undefined}
+                  title={disabled ? "No country code for WhatsApp: save the number with + and its country code." : undefined}
+                  style={disabled ? { opacity: 0.55, cursor: "not-allowed" } : undefined}
+                  onClick={(event) => {
+                    if (disabled) {
+                      event.preventDefault();
+                      return;
+                    }
+                    setTimeout(onClose, 0);
+                  }}
+                >
+                  <span className="cd-avatar" aria-hidden="true">
+                    {initials(p.name)}
+                  </span>
+                  <span className="cd-result-text">
+                    <strong>{p.name}</strong>
+                    <small>
+                      {p.phone} · {p.kind}
+                      {disabled ? " · no country code for WhatsApp" : ""}
+                    </small>
+                  </span>
+                  <span className="cd-picker-go">
+                    <Icon name={isCall ? "phone" : "chat"} />
+                    {isCall ? "Call" : "WhatsApp"}
+                  </span>
+                </a>
+              </li>
+            );
+          })}
         </ul>
       </div>
     </Dialog>

@@ -34,6 +34,18 @@ export function normalizePhone(phone) {
   return null;
 }
 
+/* Form check for a phone number (Add Lead). It accepts exactly what normalizePhone can turn into one number:
+     - a number with a known country (the Indian formats above, or + / 00 and the country code, 8 to 15 digits);
+     - a number without a recognisable country code only when it has 10 to 13 digits, as before Day 25. It is saved,
+       but it only matches the very same digits and gets no WhatsApp link.
+   Returns "" when the number is usable, otherwise a message for staff. */
+export function phoneInputError(phone) {
+  if (!String(phone ?? "").replace(/\D/g, "")) return "Enter a phone number.";
+  const normalized = normalizePhone(phone);
+  if (normalized && (normalized.startsWith("+") || (normalized.length >= 10 && normalized.length <= 13))) return "";
+  return "Enter a valid number: 10 digits, or + and the country code.";
+}
+
 // Same number, whatever the formatting. Unrecognisable numbers never match.
 export function samePhone(a, b) {
   const left = normalizePhone(a);

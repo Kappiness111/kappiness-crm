@@ -37,7 +37,9 @@ import {
   recordAttendance,
   rescheduleAppointment,
 } from "./lib/appointmentsApi";
-import { clientIdLabel, findPhoneMatches, linkLeadToClient, listClients, listLeadClientLinks, unlinkLeadFromClient } from "./lib/clientsApi";
+import { clientIdLabel, findPhoneMatches, linkLeadToClient, listClients, listLeadClientLinks, mapClient, unlinkLeadFromClient } from "./lib/clientsApi";
+import { matchKey } from "./lib/newLead";
+import { createEntryStore, createLeadSaver } from "./lib/leadSaver";
 import { listBlocks, listServices } from "./lib/schedulingApi";
 import ReasonDialog from "./components/ReasonDialog";
 import { useRouter } from "next/navigation";
@@ -151,6 +153,10 @@ function newId() {
   });
 }
 
+// Saves new leads (app/lib/leadSaver.js). Outside the component, so leaving this page doesn't interrupt a save;
+// storage is only read when staff open or save the form.
+const leadSaver = createLeadSaver({ store: createEntryStore(() => window.localStorage), newId });
+
 // Converts a value from the UI into what the leads table stores.
 function toDbValue(key, value) {
   if (key === "next_follow_up_at") return value ? parseDate(value)?.toISOString() || null : null;
@@ -197,12 +203,14 @@ export default function DashboardPage() {
   const [selectedLeadTab, setSelectedLeadTab] = useState("overview");
   const [followUpBusyIds, setFollowUpBusyIds] = useState([]);
   const followUpBusyRef = useRef(new Set());
-  const [createLeadError, setCreateLeadError] = useState("");
+  // What the Add Lead form shows: "checking" while it opens, then a state from app/lib/leadSaver.js.
+  const [createLeadState, setCreateLeadState] = useState({ stage: "form" });
+  // Clients the database found for the number in the Add Lead form: { normalized, clients }. Only that form uses it.
+  const [createLeadMatches, setCreateLeadMatches] = useState(null);
   // Column names seen on the leads table, so we only write columns that really exist.
   const leadColumnsRef = useRef(null);
   // Columns seen on a real leads row; null until known. Used to tell whether psychologist assignment is available.
   const [leadColumns, setLeadColumns] = useState(null);
-  const createLeadBusyRef = useRef(false);
   // Lead ids with an update in flight, to block double clicks.
   const busyLeadIdsRef = useRef(new Set());
   const leadDetailRequestRef = useRef(0);
@@ -896,7 +904,9 @@ const filteredLeads = useMemo(() => {
   }
 
   // Writes history events ({ type, text }) to lead_activities in one insert. Resolves to true only if Supabase confirmed it.
-  async function saveLeadEvents(leadId, entries) {
+  // An entry can bring its own row id and time (a new lead's history). If those ids are already in lead_activities, the
+  // entries were recorded by an earlier attempt: all of them, because they are inserted in one statement.
+  async function saveLeadEvents(leadId, entries, staffName = currentStaff.name) {
     if (!entries || entries.length === 0) return true;
 
     try {
@@ -906,11 +916,11 @@ const filteredLeads = useMemo(() => {
         // One millisecond apart so events from the same save keep a stable order.
         const stamp = new Date(base + index).toISOString();
         return {
-          id: newId(),
+          id: entry.id || newId(),
           lead_id: leadId,
           activity_type: SYSTEM_EVENT_TYPES[entry.type] || SYSTEM_EVENT_TYPES.update,
-          staff_member: currentStaff.name || null,
-          occurred_at: stamp,
+          staff_member: staffName || null,
+          occurred_at: entry.at || stamp,
           notes: entry.text || null,
           outcome: null,
           created_at: stamp,
@@ -918,9 +928,11 @@ const filteredLeads = useMemo(() => {
       });
 
       const { error } = await supabase.from("lead_activities").insert(rows);
-      if (error) throw error;
+      const recordedEarlier =
+        error?.code === "23505" && /lead_activities_pkey/.test(error.message || "") && entries.every((entry) => entry.id);
+      if (error && !recordedEarlier) throw error;
 
-      if (currentStaff.name) {
+      if (staffName && !recordedEarlier) {
         setActivityLog((current) => [
           ...rows.map((row) => ({ lead_id: row.lead_id, staff_member: row.staff_member, occurred_at: row.occurred_at })),
           ...current,
@@ -1031,8 +1043,10 @@ const filteredLeads = useMemo(() => {
 
   function openAddForm() {
     closeLeadDetails();
-    setCreateLeadError("");
+    setCreateLeadMatches(null);
+    setCreateLeadState({ stage: "checking" });
     setShowForm(true);
+    void runLeadSaver(leadSaver.begin);
   }
 
   function openLead(lead, tab = "overview") {
@@ -1087,97 +1101,118 @@ const filteredLeads = useMemo(() => {
   }
 
 
-  async function handleCreateLead(values, { addAnother = false, appointment = null } = {}) {
-    // A second click while the first insert is in flight must not create a duplicate lead.
-    if (createLeadBusyRef.current) return false;
-    createLeadBusyRef.current = true;
-    setCreateLeadError("");
-
+  // A lead saved as Confirmed gets its own client at once and can't be linked to another one later, so the database is
+  // asked first which clients share the number (the loaded list may be out of date). Resolves to "" when there are none
+  // or staff already said this is a different person; otherwise the form shows the matches and gets this message.
+  async function checkConfirmedMatches(values, leadId) {
+    let found;
     try {
-      // Confirmed is reached by booking (below), so the lead is first saved in the starting status.
-      const chosenStatus = values.status || DEFAULT_STATUS;
-      const insertStatus = chosenStatus === CONFIRMED_STATUS ? DEFAULT_STATUS : chosenStatus;
-      const supabase = createClient();
-      const { data, error } = await supabase
-        .from("leads")
-        .insert({
-          full_name: values.full_name,
-          phone: values.phone,
-          email: values.email || null,
-          source: values.source,
-          contact_method: values.contact_method,
-          service_interest: values.service_interest,
-          notes: values.notes || null,
-          assigned_staff: values.assigned_staff || null,
-          next_follow_up_at: values.next_follow_up_at
-            ? parseDate(values.next_follow_up_at)?.toISOString() || null
-            : null,
-          status: insertStatus,
-          ...(isReasonRequired(insertStatus) ? { not_converted_reason: buildLostReason(values.lost_reason, values.lost_detail) } : {}),
-        })
-        .select("*")
-        .single();
-
-      if (error) throw error;
-      if (!data) throw new Error("Supabase returned no saved lead.");
-
-      const lead = mapLeadRecord(data);
-      if (!leadColumnsRef.current) {
-        leadColumnsRef.current = new Set(Object.keys(data));
-        setLeadColumns(leadColumnsRef.current);
-      }
-      setLeads((current) => [lead, ...current]);
-
-      // The lead itself is saved. Record its starting history in lead_activities.
-      const events = [{ type: "created", text: `Lead created from ${values.source}` }];
-      if (insertStatus !== DEFAULT_STATUS) {
-        events.push({
-          type: "status",
-          text: `Status set to ${insertStatus}${isReasonRequired(insertStatus) ? ` (${buildLostReason(values.lost_reason, values.lost_detail)})` : ""}`,
-        });
-      }
-      if (values.next_follow_up_at) {
-        events.push({
-          type: "followup",
-          text: `Follow up scheduled for ${formatDateTime(values.next_follow_up_at)}`,
-        });
-      }
-      const eventsSaved = await saveLeadEvents(lead.id, events);
-
-      // A time chosen in the form: confirm the new lead and book it in one step (same path as the lead drawer).
-      if (appointment) {
-        const chosenClient = appointment.existing_client_id
-          ? clients.find((item) => String(item.id) === String(appointment.existing_client_id)) || null
-          : null;
-        const booked = await submitBooking(
-          { ...appointment, existing_client_id: chosenClient ? chosenClient.id : null },
-          { mode: "convert", lead, linkedClient: null, phoneMatches: chosenClient ? [chosenClient] : [] }
-        );
-        if (!booked.ok) {
-          // The lead is saved; open it so the appointment can be booked from its drawer.
-          flash(`${lead.full_name} was saved, but the appointment was not booked: ${booked.message}`, "error");
-          openLead(lead);
-          return true;
-        }
-      } else if (eventsSaved) flash(`${lead.full_name} added as ${lead.lead_code}`);
-      else flash(`${lead.full_name} was saved, but its history entry could not be recorded.`, "error");
-
-      if (!addAnother) {
-        setShowForm(false);
-        setStatusFilter("All");
-        setSearch("");
-        navigateTo("Leads");
-      }
-      return true;
+      found = await findPhoneMatches(values.phone, leadId);
     } catch (error) {
-      console.error("Failed to create lead in Supabase:", error);
-      // Supabase errors are plain objects (code, message, details), not Error instances.
-      // Raw database text is logged above, never shown.
-      setCreateLeadError(describeLeadError(error, "We couldn't save this lead. Your details are still in the form, so please try again."));
-      return false;
-    } finally {
-      createLeadBusyRef.current = false;
+      console.error("Phone lookup failed:", error);
+      return "We couldn't check for existing clients with this number. Please try again.";
     }
+    const matches = found.clients
+      .filter((item) => item.lead_id !== leadId) // this lead's own client, when an earlier attempt was saved
+      .map(mapClient);
+    if (matches.length === 0 || values.separate_client_key === matchKey(matches)) return "";
+    // Kept apart from `clients`, which booking and the rest of the page use.
+    setCreateLeadMatches({ normalized: found.normalized, clients: matches });
+    return "Existing clients use this number. Check the notice under the mobile number, then save again.";
+  }
+
+  // What app/lib/leadSaver.js needs from this page. `values` is only needed to save.
+  function leadSaverApi(values = null) {
+    return {
+      // The account this browser sends requests as, which can differ from currentStaff (still loading, or another tab
+      // signed in as someone else). History must never be recorded under the wrong name.
+      getUser: async () => {
+        const { data } = await createClient().auth.getSession();
+        const user = data?.session?.user;
+        return user ? { id: user.id, name: user.id === currentStaff.id ? currentStaff.name : getStaffName(user) } : null;
+      },
+      insertLead: (payload) => createClient().from("leads").insert(payload).select("*").single(),
+      findLead: (id) => createClient().from("leads").select("*").eq("id", id).maybeSingle(),
+      checkBeforeInsert: async (payload) => {
+        if (payload.status !== CONFIRMED_STATUS) return "";
+        if (!canEditStatuses) return "You do not have permission to change lead statuses.";
+        return checkConfirmedMatches(values, payload.id);
+      },
+      psychologistName: (id) => psychologistNames[id],
+      saveHistory: saveLeadEvents,
+      // Supabase errors are plain objects (code, message, details). Raw database text is logged, never shown.
+      describeError: (error) =>
+        describeLeadError(error, "We couldn't save this lead. Your details are still in the form, so please try again."),
+      onSaved: (row) => {
+        const lead = mapLeadRecord(row);
+        if (!leadColumnsRef.current) {
+          leadColumnsRef.current = new Set(Object.keys(row));
+          setLeadColumns(leadColumnsRef.current);
+        }
+        setLeads((current) =>
+          current.some((item) => item.id === lead.id)
+            ? current.map((item) => (item.id === lead.id ? lead : item))
+            : [lead, ...current]
+        );
+      },
+    };
+  }
+
+  // Runs a leadSaver action and shows its result in the form. Resolves to null when another action is still running.
+  async function runLeadSaver(action) {
+    const result = await action(leadSaverApi());
+    if (result) setCreateLeadState(result);
+    return result;
+  }
+
+  async function handleCreateLead(values, { addAnother = false, appointment = null } = {}) {
+    // With a time chosen in the form, the lead is saved as New Lead first, then confirmed and booked in one step
+    // (the same path as the lead drawer).
+    const toSave = appointment ? { ...values, status: DEFAULT_STATUS, separate_client_key: "" } : values;
+    const result = await leadSaver.save(toSave, leadSaverApi(toSave));
+    // null: a second click while the first save is still running must not create a duplicate lead.
+    if (!result) return false;
+    if (result.stage !== "done") {
+      setCreateLeadState(result);
+      return false;
+    }
+
+    const lead = mapLeadRecord(result.lead);
+    setCreateLeadState({ stage: "form" });
+    setCreateLeadMatches(null);
+    if (appointment) {
+      const chosenClient = appointment.existing_client_id
+        ? [...clients, ...(createLeadMatches?.clients || [])].find((item) => String(item.id) === String(appointment.existing_client_id)) || null
+        : null;
+      const booked = await submitBooking(
+        { ...appointment, existing_client_id: chosenClient ? chosenClient.id : null },
+        { mode: "convert", lead, linkedClient: null, phoneMatches: chosenClient ? [chosenClient] : [] }
+      );
+      if (!booked.ok) {
+        // The lead is saved; open it so the appointment can be booked from its drawer.
+        setShowForm(false);
+        flash(`${lead.full_name} was saved, but the appointment was not booked: ${booked.message}`, "error");
+        openLead(lead);
+        return true;
+      }
+    } else flash(
+      lead.status === CONFIRMED_STATUS
+        ? `${lead.full_name} added as ${lead.lead_code} (Confirmed). No appointment has been booked yet.`
+        : `${lead.full_name} added as ${lead.lead_code}`
+    );
+    if (!addAnother) {
+      setShowForm(false);
+      setStatusFilter("All");
+      setSearch("");
+      navigateTo("Leads");
+    }
+    return true;
+  }
+
+  // The saved lead shown by the form: open it. Any other unconfirmed lead is shown the next time the form opens.
+  async function handleOpenSavedLead() {
+    const lead = mapLeadRecord(createLeadState.lead);
+    if (await runLeadSaver(leadSaver.acknowledge)) openLead(lead);
   }
 
   // Called by the lead drawer. Resolves to { ok, message } so the drawer can keep the form open on failure.
@@ -3037,7 +3072,17 @@ const filteredLeads = useMemo(() => {
           currentStaffName={currentStaff.name}
           onClose={() => setShowForm(false)}
           onCreate={handleCreateLead}
-          createError={createLeadError}
+          saveState={createLeadState}
+          phoneMatches={createLeadMatches}
+          onCheckSave={() => runLeadSaver(leadSaver.check)}
+          onDiscardSave={() => runLeadSaver(leadSaver.discard)}
+          onStartNew={() => runLeadSaver(leadSaver.acknowledge)}
+          onOpenSaved={handleOpenSavedLead}
+          canConfirm={canEditStatuses}
+          psychologists={psychologists}
+          availability={availability}
+          psychologistsState={psychologistsState}
+          onRetryPsychologists={() => setPsychologistsReload((value) => value + 1)}
           booking={
             canScheduleAppointments && canEditStatuses
               ? {

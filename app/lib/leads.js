@@ -1,5 +1,7 @@
 /* Shared constants and helpers for the Kappiness CRM lead screens. */
 
+import { normalizePhone } from "./phone.js";
+
 // These values must match the leads_status_check constraint and the update_lead_with_history RPC
 // (supabase/migrations/20261123150448_lead_status_workflow_eight_statuses.sql).
 export const STATUSES = [
@@ -189,6 +191,9 @@ export function describeLeadError(error, fallback = "Could not save your changes
     console.error("leads_status_check rejected the status; migration 202611030002 may be missing:", error);
     return "This status can't be saved yet because the database needs an update. Please let your administrator know.";
   }
+  if (code === "23514" && /assigned psychologist is not active/i.test(text)) {
+    return "The selected psychologist is no longer active. Choose an active psychologist.";
+  }
   if (code === "23514") return "One of these values isn't allowed. Please check the form and try again.";
   if (code === "23503") return "The selected psychologist no longer exists. Refresh the page and choose again.";
   if (code === "23502") return "A required field is missing. Please fill in every required field.";
@@ -337,13 +342,13 @@ export function getGreeting(now) {
 
 /* ----- contact ----- */
 
-export function phoneDigits(phone) {
-  return (phone || "").replace(/\D/g, "");
-}
-
+// wa.me needs the full international number without "+". Built on normalizePhone, so every Indian format the CRM
+// accepts (10 digits, 0 + 10 digits, 91 + 10 digits, +91, 0091) and any number entered with + or 00 and its country
+// code links to the right chat; an extension is dropped. A number without a recognisable country code returns null
+// (no link): guessing its country could open a chat with someone else.
 export function whatsappLink(phone) {
-  const digits = phoneDigits(phone);
-  return `https://wa.me/${digits.length === 10 ? `91${digits}` : digits}`;
+  const normalized = normalizePhone(phone);
+  return normalized && normalized.startsWith("+") ? `https://wa.me/${normalized.slice(1)}` : null;
 }
 
 /* ----- records ----- */

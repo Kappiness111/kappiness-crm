@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Icon from "../Icon";
 import { BarList, Legend, LineChart, RingGauge } from "../dashboard/Charts";
 import { StatusPill } from "../AppointmentTable";
+import IncentiveGoalCard from "../incentives/IncentiveGoalCard";
 import IncentiveProgressCard from "../incentives/IncentiveProgressCard";
 import DailySessionCounts from "../sessions/DailySessionCounts";
 import { Badge, FollowUpStateBadge, SessionKindTag } from "../ui/StatusBadges";
@@ -359,7 +360,7 @@ export default function PsychologistOverview({ psychologistId, name, now, onNavi
             title={selectedDayIsToday ? "Your sessions today" : `Your sessions on ${selectedDayLabel}`}
             day={selectedDay}
             compact
-            onOpenSessions={(kind, day) => onNavigate("sessions", { sessionsKind: kind, day })}
+            onOpenSessions={(_kind, day) => onNavigate("calendar", { day })}
           />
           <div className="dash-hero-side dash-attendance-card">
           <RingGauge
@@ -374,8 +375,13 @@ export default function PsychologistOverview({ psychologistId, name, now, onNavi
                 : "No completed or missed sessions yet"
             }
           />
+          <IncentiveGoalCard psychologistId={psychologistId} now={now} />
           </div>
         </div>
+      </section>
+
+      <section className="section" aria-label="Incentive target progress">
+        <IncentiveProgressCard psychologistId={psychologistId} now={now} />
       </section>
 
       {state.status === "error" && (

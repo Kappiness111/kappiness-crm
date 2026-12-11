@@ -2,7 +2,7 @@
    nothing is sent from the CRM. Opening WhatsApp records nothing; staff set the communication status afterwards.
    Messages never mention the reason for therapy or anything from the session. */
 
-import { formatDate, formatTime, phoneDigits } from "./leads";
+import { formatDate, formatTime, whatsappLink } from "./leads.js";
 
 function firstName(name) {
   return String(name || "").trim().split(/\s+/)[0] || "there";
@@ -44,9 +44,10 @@ export const MESSAGE_TEMPLATES = [
   },
 ];
 
-// wa.me link with the (edited) message. Same number rule as whatsappLink in leads.js.
+// wa.me link with the (edited) message, built on whatsappLink (leads.js). null when the number has no recognisable
+// country code: no link is better than a chat with the wrong number.
 export function whatsappMessageLink(phone, text) {
-  const digits = phoneDigits(phone);
-  const number = digits.length === 10 ? `91${digits}` : digits;
-  return `https://wa.me/${number}${text ? `?text=${encodeURIComponent(text)}` : ""}`;
+  const link = whatsappLink(phone);
+  if (!link) return null;
+  return `${link}${text ? `?text=${encodeURIComponent(text)}` : ""}`;
 }

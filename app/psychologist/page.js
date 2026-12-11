@@ -22,6 +22,7 @@ import FollowUpSessionsPanel from "../components/followups/FollowUpSessionsPanel
 import FollowUpsList from "../components/followups/FollowUpsList";
 import SessionDecisionQueue from "../components/followups/SessionDecisionQueue";
 import SessionsPanel from "../components/sessions/SessionsPanel";
+import MyIncentives from "../components/incentives/MyIncentives";
 import SessionsToolbar, { DEFAULT_SESSION_FILTERS } from "../components/sessions/SessionsToolbar";
 import { PSYCHOLOGIST_NAV } from "../lib/navigation";
 import { addDays, addMonthsClamped, dateKey, followUpHoldItem, getVisibleRange, startOfDay } from "../lib/calendar";
@@ -120,6 +121,11 @@ function PsychologistDashboard() {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (fromUrl && SECTIONS.includes(fromUrl)) setSection(fromUrl);
     if (params.get("client")) setClientId(params.get("client"));
+    const requestedDay = params.get("day");
+    if (fromUrl === "calendar" && /^\d{4}-\d{2}-\d{2}$/.test(requestedDay || "")) {
+      const requestedDate = startOfDay(new Date(`${requestedDay}T00:00:00`));
+      if (!Number.isNaN(requestedDate.getTime())) { setAnchor(requestedDate); setSelected(requestedDate); }
+    }
   }, []);
 
   // Identify the psychologist from the signed-in user (existing auth_user_id mapping).
@@ -323,6 +329,7 @@ function PsychologistDashboard() {
     const params = new URLSearchParams();
     if (id !== "dashboard") params.set("section", id);
     if (options.clientId) params.set("client", options.clientId);
+    if (id === "calendar" && options.day) params.set("day", options.day);
     const query = params.toString();
     window.history.replaceState(null, "", query ? `/psychologist?${query}` : "/psychologist");
     window.scrollTo({ top: 0 });
@@ -679,6 +686,7 @@ function PsychologistDashboard() {
                 <dd>{auth.user.email || "—"}</dd>
               </dl>
             </section>
+            {hasProfile && <MyIncentives psychologistId={psychologistId} />}
             {hasProfile && (
               <div className="section">
                 <IncentiveProgressCard psychologistId={psychologistId} now={now} />
