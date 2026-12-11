@@ -4,8 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Dialog from "../Dialog";
 import Icon from "../Icon";
 import StatusBadge from "../StatusBadge";
-import ReminderUpdateDialog from "../followups/ReminderUpdateDialog";
-import { listDueReminders } from "../../lib/remindersApi";
+import { listDueReminders, recordReminderDelivery } from "../../lib/remindersApi";
 import { whatsappMessageLink } from "../../lib/followUpMessages";
 import { listRecommendations } from "../../lib/sessionsApi";
 import { APPOINTMENT_STATUS_LABEL } from "../../lib/statusLabels";
@@ -356,12 +355,12 @@ export default function ClinicDashboard({
   onSeeAppointments,
   onSeeSchedule,
   onSeeFollowUps,
+  onSeeReminders,
   notify,
 }) {
   const [reminders, setReminders] = useState({ status: "loading", rows: [], allowed: true });
   const [recs, setRecs] = useState({ status: "loading", rows: [] });
   const [reload, setReload] = useState(0);
-  const [recording, setRecording] = useState(null);
   const [picker, setPicker] = useState(null); // "call" | "message"
 
   useEffect(() => {
@@ -414,6 +413,18 @@ export default function ClinicDashboard({
   const rate = upcoming.length ? Math.round((confirmedUpcoming / upcoming.length) * 100) : null;
 
   const availableToday = todayDays.filter((d) => d.working && !d.onLeave);
+  // Opening the WhatsApp message counts as sending the reminder.
+  async function markSent(row) {
+    setReminders((current) => ({ ...current, rows: current.rows.filter((item) => item.id !== row.id) }));
+    try {
+      await recordReminderDelivery(row.id, { status: "Sent" });
+      notify(`Reminder to ${row.appointment.client?.full_name || "the client"} marked sent.`);
+    } catch (error) {
+      console.error("Failed to record the reminder:", error);
+      notify("The reminder could not be marked as sent. Please try again.", "error");
+      setReload((n) => n + 1);
+    }
+  }
   const dueReminders = reminders.rows.map((r) => ({ row: r, at: new Date(r.due_at), late: now && new Date(r.due_at) < now }));
 
   // Recent activity: lead notes and calls, new leads, bookings
@@ -457,10 +468,10 @@ export default function ClinicDashboard({
       tint: "green",
       icon: "bell",
       value: reminders.status === "loading" ? null : reminders.rows.length,
-      label: "Follow-up reminders due",
+      label: "Appointment reminders due",
       tag: null,
       action: "View all",
-      onClick: () => onSeeFollowUps("action"),
+      onClick: onSeeReminders,
     },
     {
       key: "psy",
@@ -670,7 +681,7 @@ export default function ClinicDashboard({
       </div>
 
       <div className="cd-row cd-row-b">
-        <Card icon="bell" title="Appointment reminders" action="View all" onAction={() => onSeeFollowUps("action")}>
+        <Card icon="bell" title="Appointment reminders" action="View all" onAction={onSeeReminders}>
           {reminders.status === "loading" ? <p className="cd-muted">Loading…</p> : null}
           {reminders.status === "error" ? (
             <p className="cd-muted">
@@ -707,14 +718,12 @@ export default function ClinicDashboard({
                     href={whatsappMessageLink(row.appointment.client.phone, reminderText(row))}
                     target="_blank"
                     rel="noreferrer"
+                    onClick={() => void markSent(row)}
                     aria-label={`Send the reminder to ${row.appointment.client.full_name} on WhatsApp`}
                   >
                     <Icon name="chat" /> WhatsApp
                   </a>
                 ) : null}
-                <button type="button" className="cd-mini" onClick={() => setRecording(row)}>
-                  Mark sent
-                </button>
               </li>
             ))}
           </ul>
@@ -761,19 +770,6 @@ export default function ClinicDashboard({
         </Card>
       </div>
 
-      {recording && (
-        <ReminderUpdateDialog
-          reminder={recording}
-          mode="delivery"
-          clientName={recording.appointment.client?.full_name || "Client"}
-          onClose={() => setRecording(null)}
-          onSaved={(_saved, value) => {
-            notify(`Reminder ${recording.reminder_number} marked ${String(value).toLowerCase()}.`);
-            setRecording(null);
-            setReload((n) => n + 1);
-          }}
-        />
-      )}
     </div>
   );
 }

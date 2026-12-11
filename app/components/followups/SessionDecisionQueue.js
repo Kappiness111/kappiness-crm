@@ -138,8 +138,8 @@ export default function SessionDecisionQueue({
                       <SessionKindTag followUp={isFollowUpSession(row)} />{" "}
                       {flag
                         ? flag.required
-                          ? `Follow-up required${flag.date ? ` · ${formatDate(flag.date)}` : ""}`
-                          : `No follow-up required${flag.reason ? ` · ${flag.reason}` : ""}`
+                          ? `Follow-up recommended${flag.date ? ` · ${formatDate(flag.date)}` : ""}`
+                          : `No follow-up needed${flag.reason ? ` · ${flag.reason}` : ""}`
                         : "Follow-up decision not recorded yet"}
                     </span>
                   </span>

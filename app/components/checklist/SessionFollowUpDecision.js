@@ -9,6 +9,8 @@ import { displayStatus, listFollowUps, todayInputValue } from "../../lib/followU
 import {
   getSessionContext,
   getSessionFollowUpDecision,
+  isDecisionPending,
+  recordDecisionPending,
   recordFollowUpDecision,
 } from "../../lib/sessionFollowUpApi";
 import { NO_FOLLOW_UP_REASONS } from "../../lib/followUpReasons";
@@ -27,7 +29,8 @@ function splitReason(text) {
    "No follow-up required" records the choice only. Each step's result is shown, success or error.
    canEdit=false shows the saved decision read-only. */
 export default function SessionFollowUpDecision({ sessionId, notify, onSaved, canEdit = true }) {
-  const [state, setState] = useState({ status: "loading", error: "", saved: null, context: null, followUp: null });
+  const [state, setState] = useState({ status: "loading", error: "", saved: null, context: null, followUp: null, pending: null });
+  const [pendingNote, setPendingNote] = useState("");
   const [required, setRequired] = useState("");
   const [date, setDate] = useState("");
   const [slotStart, setSlotStart] = useState("");
@@ -38,14 +41,22 @@ export default function SessionFollowUpDecision({ sessionId, notify, onSaved, ca
   const [steps, setSteps] = useState([]);
   const [busy, setBusy] = useState(false);
   const [slotTick, setSlotTick] = useState(0);
+  const [editing, setEditing] = useState(false); // false: show the saved decision; true: show the form
 
   useEffect(() => {
     let cancelled = false;
     async function load() {
       try {
         const [saved, context] = await Promise.all([getSessionFollowUpDecision(sessionId), getSessionContext(sessionId)]);
-        const open = context ? await listFollowUps({ clientId: context.client_id, type: "Type A", openOnly: true }) : [];
+        const [open, contacts] = context
+          ? await Promise.all([
+              listFollowUps({ clientId: context.client_id, type: "Type A", openOnly: true }),
+              listFollowUps({ clientId: context.client_id, type: "Type B", openOnly: true }),
+            ])
+          : [[], []];
         if (cancelled) return;
+        const pending = contacts.find(isDecisionPending) || null;
+        if (!saved && pending) setRequired("pending");
         if (saved) {
           setRequired(saved.follow_up_required ? "yes" : "no");
           setDate(saved.follow_up_date || "");
@@ -58,7 +69,8 @@ export default function SessionFollowUpDecision({ sessionId, notify, onSaved, ca
           const heldTime = open[0] && open[0].proposed_starts_at;
           if (heldTime && dateKey(new Date(heldTime)) === saved.follow_up_date) setSlotStart(heldTime);
         }
-        setState({ status: "ready", error: "", saved, context, followUp: open[0] || null });
+        setEditing(!saved && !pending);
+        setState({ status: "ready", error: "", saved, context, followUp: open[0] || null, pending });
       } catch (error) {
         if (!cancelled) {
           setState({
@@ -67,6 +79,7 @@ export default function SessionFollowUpDecision({ sessionId, notify, onSaved, ca
             saved: null,
             context: null,
             followUp: null,
+            pending: null,
           });
         }
       }
@@ -93,9 +106,41 @@ export default function SessionFollowUpDecision({ sessionId, notify, onSaved, ca
   }
   const show = (field) => (submitted ? errors[field] : undefined);
 
+  async function savePending() {
+    setBusy(true);
+    setSteps([]);
+    setState((current) => ({ ...current, error: "" }));
+    try {
+      const result = await recordDecisionPending(context, pendingNote);
+      setState((current) => ({ ...current, pending: result.followUp }));
+      setSteps([
+        {
+          ok: true,
+          text: result.existing
+            ? "The clinic team already has this client on their list to contact."
+            : "Saved. The clinic team will call the client and book the next session when they decide.",
+        },
+      ]);
+      setEditing(false);
+      if (notify) notify("Decision pending: the clinic team will follow up with the client.", "success");
+    } catch (error) {
+      setState((current) => ({ ...current, error: describeAppointmentError(error, "Could not save. Please try again.") }));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function save(event) {
     event.preventDefault();
-    if (!canEdit || busy || (required !== "yes" && required !== "no")) return;
+    if (!canEdit || busy || !["yes", "no", "pending"].includes(required)) return;
+    if (required === "pending") {
+      if (!context) {
+        setState((current) => ({ ...current, error: "The session record could not be found." }));
+        return;
+      }
+      await savePending();
+      return;
+    }
     setSubmitted(true);
     if (Object.keys(errors).length > 0) return;
     if (!context) {
@@ -125,6 +170,7 @@ export default function SessionFollowUpDecision({ sessionId, notify, onSaved, ca
       }
       if (onSaved) onSaved(result.decision);
       const failed = result.steps.find((step) => !step.ok);
+      if (!failed) setEditing(false);
       if (notify) {
         notify(failed ? "Saved, but one step needs your attention. Please see the details." : "Follow-up decision saved.", failed ? "error" : "success");
       }
@@ -141,6 +187,59 @@ export default function SessionFollowUpDecision({ sessionId, notify, onSaved, ca
   const followUp = state.followUp;
   const saved = state.saved;
 
+  if (!editing && (saved || state.pending)) {
+    const heldAt = followUp && followUp.proposed_starts_at ? new Date(followUp.proposed_starts_at) : null;
+    const summary = saved
+      ? saved.follow_up_required
+        ? {
+            tone: "is-yes",
+            title: "Follow-up recommended",
+            lines: [
+              heldAt
+                ? `${heldAt.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })}, ${formatTime(heldAt)}`
+                : saved.follow_up_date
+                  ? `${formatDate(saved.follow_up_date)}, time to be set by the clinic team`
+                  : "",
+              followUp ? `Status: ${displayStatus(followUp)}` : "",
+              saved.follow_up_details ? `Note: ${saved.follow_up_details}` : "",
+            ],
+          }
+        : { tone: "is-no", title: "No follow-up needed", lines: [saved.no_follow_up_reason || ""] }
+      : {
+          tone: "is-pending",
+          title: "Decision pending",
+          lines: ["The clinic team will call the client and book when they decide."],
+        };
+    return (
+      <div className={`fu-summary ${summary.tone}`} role="status">
+        <div className="fu-summary-text">
+          <strong>{summary.title}</strong>
+          {summary.lines.filter(Boolean).map((line) => (
+            <span key={line}>{line}</span>
+          ))}
+          {steps.filter((step) => !step.ok).map((step, index) => (
+            <span key={index} className="field-error">
+              {step.text}
+            </span>
+          ))}
+        </div>
+        {canEdit && (
+          <button
+            type="button"
+            className="btn btn-sm"
+            onClick={() => {
+              setSteps([]);
+              setSubmitted(false);
+              setEditing(true);
+            }}
+          >
+            Change
+          </button>
+        )}
+      </div>
+    );
+  }
+
   return (
     <form className={styles.sessionFollowUpForm} onSubmit={save} noValidate>
       <fieldset disabled={!canEdit || busy}>
@@ -148,13 +247,32 @@ export default function SessionFollowUpDecision({ sessionId, notify, onSaved, ca
         <div className={styles.sessionFollowUpChoices} role="radiogroup" aria-label="Follow-up decision">
           <label>
             <input type="radio" name={`follow-up-${sessionId}`} value="yes" checked={required === "yes"} onChange={() => setRequired("yes")} />
-            Follow-up required
+            Follow-up recommended
           </label>
           <label>
             <input type="radio" name={`follow-up-${sessionId}`} value="no" checked={required === "no"} onChange={() => setRequired("no")} />
-            No follow-up required
+            No follow-up needed
+          </label>
+          <label>
+            <input type="radio" name={`follow-up-${sessionId}`} value="pending" checked={required === "pending"} onChange={() => setRequired("pending")} />
+            Decision pending
           </label>
         </div>
+        {required === "pending" && (
+          <div className={styles.sessionFollowUpFields}>
+            <div className="field">
+              <label htmlFor={`pending-note-${sessionId}`}>Note for the clinic team (optional)</label>
+              <textarea
+                id={`pending-note-${sessionId}`}
+                rows={2}
+                maxLength={300}
+                value={pendingNote}
+                placeholder="For example: will decide after talking to family"
+                onChange={(event) => setPendingNote(event.target.value)}
+              />
+            </div>
+          </div>
+        )}
         {required === "no" && (
           <div className={styles.sessionFollowUpFields}>
             <div className="field">
@@ -225,15 +343,20 @@ export default function SessionFollowUpDecision({ sessionId, notify, onSaved, ca
           </div>
         )}
       </fieldset>
+      {!saved && state.pending && steps.length === 0 && (
+        <p className="subtle-text" role="status">
+          Decision pending. The clinic team will contact the client.
+        </p>
+      )}
       {saved && steps.length === 0 && (
         <p className="subtle-text" role="status">
           {saved.follow_up_required
-            ? `Saved: follow-up required on ${formatDate(saved.follow_up_date)}.${
+            ? `Saved: follow-up recommended on ${formatDate(saved.follow_up_date)}.${
                 followUp
                   ? ` Follow-up: ${displayStatus(followUp)}${followUp.proposed_starts_at ? ` at ${formatTime(followUp.proposed_starts_at)}` : ", time to be booked by the clinic team"}.`
                   : ""
               }`
-            : `Saved: no follow-up required.${saved.no_follow_up_reason ? ` Reason: ${saved.no_follow_up_reason}` : ""}`}
+            : `Saved: no follow-up needed.${saved.no_follow_up_reason ? ` Reason: ${saved.no_follow_up_reason}` : ""}`}
         </p>
       )}
       {steps.length > 0 && (
@@ -248,7 +371,7 @@ export default function SessionFollowUpDecision({ sessionId, notify, onSaved, ca
       )}
       {state.error && <p className="field-error" role="alert">{state.error}</p>}
       {canEdit && (
-        <button type="submit" className="btn btn-primary btn-sm" disabled={busy || (required !== "yes" && required !== "no")}>
+        <button type="submit" className="btn btn-primary btn-sm" disabled={busy || !["yes", "no", "pending"].includes(required)}>
           {busy ? "Saving…" : "Save follow-up decision"}
         </button>
       )}

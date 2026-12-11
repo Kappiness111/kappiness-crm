@@ -12,6 +12,7 @@ import { getLocalFollowUpDueState, filterFollowUpsByDateView } from "../../lib/f
 import { DUE_STATUSES, isAwaitingConfirmation, isClosedFollowUp, isHeldFollowUp, needsBooking, sortFollowUps, wantsReschedule } from "../../lib/followUpsApi";
 import { formatDate, formatTime } from "../../lib/leads";
 import { dateKey } from "../../lib/calendar";
+import { isDecisionPending } from "../../lib/sessionFollowUpApi";
 
 // Quick filters behind the counts line. Each one is a plain question about the row.
 const QUICK = [
@@ -268,6 +269,7 @@ export default function FollowUpsList({
                     </td>
                     <td>
                       <FollowUpTypeBadge type={row.follow_up_type} />
+                      {isDecisionPending(row) ? <small className="fu-pending">Decision pending</small> : null}
                     </td>
                     {showPsychologist && <td>{psychologistNames[row.psychologist_id] || "—"}</td>}
                     <td>

@@ -5,6 +5,7 @@ import Icon from "../Icon";
 import { BarList, Legend, LineChart, RingGauge } from "../dashboard/Charts";
 import { StatusPill } from "../AppointmentTable";
 import IncentiveGoalCard from "../incentives/IncentiveGoalCard";
+import NextClientCard from "./NextClientCard";
 import IncentiveProgressCard from "../incentives/IncentiveProgressCard";
 import DailySessionCounts from "../sessions/DailySessionCounts";
 import { Badge, FollowUpStateBadge, SessionKindTag } from "../ui/StatusBadges";
@@ -354,6 +355,7 @@ export default function PsychologistOverview({ psychologistId, name, now, onNavi
           </p>
           {dayState.error && <p className="field-error" role="alert">{dayState.error}</p>}
         </div>
+        <NextClientCard psychologistId={psychologistId} onOpenClient={onOpenClient} onOpenAppointment={onOpenAppointment} />
         <div className="dash-hero-daily">
           <DailySessionCounts
             psychologistId={psychologistId}
