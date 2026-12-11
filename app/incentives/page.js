@@ -186,7 +186,7 @@ function IncentivesView() {
               <Icon name="info" />
               <div>
                 <strong>Incentive tracking isn&apos;t set up yet</strong>
-                The incentive tables are added by migration 20261207120000, which hasn&apos;t been applied to this database.
+                The incentive tables are added by migration 20261211184322, which hasn&apos;t been applied to this database.
               </div>
             </div>
           )}

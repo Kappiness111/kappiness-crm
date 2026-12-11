@@ -1,10 +1,10 @@
--- Kappiness CRM: tests for psychologist incentives (migration 20261207120000_psychologist_incentives.sql).
+-- Kappiness CRM: tests for psychologist incentives (migration 20261211184322_psychologist_incentives.sql).
 -- Owner: Aswathy.
 --
 -- RUN ONLY ON A DISPOSABLE DATABASE (fresh local stack, Supabase branch or in-memory PGlite). NEVER ON THE LIVE PROJECT.
 -- Refuses to start unless  SET kappiness.test_env = 'disposable';  was run AND crm_staff_members is empty.
 --
--- PRECONDITIONS: the production path from supabase/test-bootstrap/README.md, 202611210001, then 20261207120000.
+-- PRECONDITIONS: the production path from supabase/test-bootstrap/README.md, 202611210001, then 20261211184322.
 -- Fixture sessions are inserted by the database owner with session_replication_role = replica (no booking
 -- triggers), so only the incentive logic is under test. Later "corrections" are plain owner UPDATEs of sessions.status
 -- or sessions.session_type.
@@ -56,7 +56,7 @@ BEGIN
   END IF;
   IF to_regprocedure('public.close_incentive_month(date)') IS NULL
      OR to_regclass('public.psychologist_incentive_follow_up_ledger') IS NULL THEN
-    RAISE EXCEPTION 'Apply 20261207120000 first.';
+    RAISE EXCEPTION 'Apply 20261211184322 first.';
   END IF;
 END
 $$;
@@ -517,11 +517,9 @@ BEGIN
     ((now() AT TIME ZONE public.clinic_timezone())::date + 3650)::timestamp + time '11:00'
   ) AT TIME ZONE public.clinic_timezone();
 
-  PERFORM set_config('request.jwt.claims',
-    jsonb_build_object('sub', pg_temp.uid('b3'), 'role', 'authenticated')::text, true);
-  PERFORM pg_temp.expect_error(format('SELECT public.book_appointment(%L, %L, %L, %L)',
-    v_client, v_psych, v_service, v_start), '42501', 'I5 psychologist cannot book own appointment');
-
+  -- The incentive migration does not change who may book: book_appointment's own rules apply. (An earlier draft added
+  -- a staff-only appointment trigger, removed because it also stopped psychologists marking their own sessions
+  -- attended; see supabase/tests/psychologist_attendance_permissions_test.sql.)
   PERFORM set_config('request.jwt.claims',
     jsonb_build_object('sub', pg_temp.uid('b2'), 'role', 'authenticated')::text, true);
   PERFORM public.book_appointment(v_client, v_psych, v_service, v_start);

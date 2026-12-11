@@ -1,7 +1,7 @@
 /* Psychologist incentives and the monthly goal: pure helpers (no Supabase), shared by the psychologist dashboard card,
    My profile and the admin Incentives page. Unit-tested in tests/incentives.test.mjs.
 
-   The amounts are calculated in the database (migration 20261207120000, public.incentive_rates() and
+   The amounts are calculated in the database (migration 20261211184322, public.incentive_rates() and
    public.psychologist_incentive_months): closed months come from the frozen snapshot, open months live. These helpers
    only shape, add up and label those rows; they never recalculate an amount. INCENTIVE_RULES mirrors the database
    rates for labels and for months without a row (no activity = nothing earned).
@@ -379,7 +379,7 @@ export function canCloseMonth(month, now = new Date()) {
 }
 
 /* The admin page's Close month button: "hidden" when the month is already closed or incentive tracking is not set up
-   (migration 20261207120000 not applied); "disabled" while loading, after a failed load, or before the month has ended
+   (migration 20261211184322 not applied); "disabled" while loading, after a failed load, or before the month has ended
    (clinic time); otherwise "enabled". The database still refuses an invalid close on its own. */
 export function closeMonthButton({ month, closed = false, loading = false, missing = false, failed = false, now = new Date() }) {
   if (closed || missing) return "hidden";

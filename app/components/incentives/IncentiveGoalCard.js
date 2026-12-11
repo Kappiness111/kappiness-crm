@@ -38,7 +38,7 @@ export default function IncentiveGoalCard({ psychologistId, now }) {
     };
   }, [psychologistId]);
 
-  if (state.status === "missing") return null; // migration 20261207120000 not applied yet: the rest of the dashboard works
+  if (state.status === "missing") return null; // migration 20261211184322 not applied yet: the rest of the dashboard works
 
   const row = monthRow(state.rows, psychologistId, month);
   const progress = goalProgress(row.completed_sessions, row.goal_sessions);

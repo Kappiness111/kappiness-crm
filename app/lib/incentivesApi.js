@@ -1,4 +1,4 @@
-/* Supabase calls for psychologist incentives (migration 20261207120000).
+/* Supabase calls for psychologist incentives (migration 20261211184322).
    Reads go through RLS: an administrator sees every psychologist, a psychologist only their own rows.
    Overtime and month closing go through admin-only database functions; nothing here writes a table directly. */
 

@@ -1,9 +1,19 @@
 -- Kappiness CRM: psychologist incentives and monthly goal tracking.
 -- Owner: Aswathy (psychologist dashboard / My profile / admin incentives).
 --
--- STATUS: NOT APPLIED ANYWHERE. Reviewable artifact. Tested only on a disposable in-memory PGlite database
--- (supabase/tests/psychologist_incentives_test.sql). Do NOT deploy with `supabase db push`. Deployment needs its own
--- approval.
+-- STATUS: NOT APPLIED ANYWHERE. Kept in supabase/proposed/ until production deployment is approved; applying it is a
+-- separate, approved step (do NOT deploy with `supabase db push`). Version 20261212100000 sorts after every applied
+-- migration (last: 20261211150000); earlier drafts were numbered 20261207120000.
+--
+-- TESTED (11-12 Dec 2026) on disposable local PostgreSQL databases only (embedded PostgreSQL), after replaying the
+-- repository's migrations up to 20261211150000:
+--   supabase/tests/psychologist_incentives_test.sql          incentive rules, follow-up ledger, corrections, closing,
+--                                                             permissions, locks (I0-I12)
+--   supabase/tests/psychologist_incentives_concurrency.mjs   two-connection race tests (R1-R12)
+--   supabase/tests/psychologist_attendance_permissions_test.sql
+--                                                             psychologists still mark their own sessions attended;
+--                                                             existing appointment permissions unchanged
+-- Never run against production. Production's actual schema has not been compared with the replayed one.
 --
 -- RULES (agreed 7 Dec 2026, follow-up rule revised 11 Dec 2026; one place: public.incentive_rates())
 --   Scheme start   = 1 December 2026 (clinic time). Sessions before it count for nothing: not for the 110 target, not
@@ -49,8 +59,9 @@
 -- WHAT THIS ADDS (existing scheduling RPCs and policies remain; database triggers guard their write paths)
 --   functions  incentive_rates(), incentive_follow_up_amount(integer), incentive_clinic_today(),
 --              incentive_first_open_month(), _incentive_month_lock(date), _incentive_lock_session_months(...),
---              set_psychologist_overtime(...), close_incentive_month(date), session month, reschedule lock and
---              staff-only appointment-write trigger functions
+--              set_psychologist_overtime(...), close_incentive_month(date), session month and reschedule lock
+--              trigger functions. Appointment and attendance permissions are not changed: psychologists can still mark
+--              their own sessions attended (record_attendance, 20261204120000).
 --   tables     psychologist_overtime_entries, incentive_month_closings, psychologist_incentive_snapshots,
 --              psychologist_incentive_follow_up_ledger
 --   views      psychologist_incentive_sessions, psychologist_incentive_follow_ups_due, psychologist_incentive_live,
@@ -71,14 +82,13 @@
 --             public.psychologist_incentive_sessions;
 --   DROP TRIGGER sessions_incentive_month_guard ON public.sessions;
 --   DROP TRIGGER zzz_appointments_incentive_reschedule_guard ON public.appointments;
---   DROP TRIGGER appointments_authorization_guard ON public.appointments;
 --   DROP FUNCTION public.close_incentive_month(date), public.set_psychologist_overtime(uuid, date, numeric, text);
 --   DROP TABLE public.psychologist_incentive_follow_up_ledger, public.psychologist_incentive_snapshots,
 --              public.incentive_month_closings, public.psychologist_overtime_entries;
 --   DROP FUNCTION public.incentive_records_append_only(), public.psychologist_overtime_guard_closed(),
 --                 public.incentive_follow_up_ledger_check_net(), public.incentive_first_open_month(),
 --                 public.psychologist_incentive_session_guard(), public.appointments_incentive_reschedule_guard(),
---                 public.appointments_staff_write_guard(), public._incentive_lock_session_months(timestamptz, timestamptz),
+--                 public._incentive_lock_session_months(timestamptz, timestamptz),
 --                 public._incentive_month_lock(date), public.incentive_clinic_today(), public.incentive_follow_up_amount(integer),
 --                 public.incentive_rates();
 --
@@ -122,7 +132,7 @@ AS $$
 $$;
 
 COMMENT ON FUNCTION public.incentive_rates() IS
-  'Incentive rules: scheme from 1 Dec 2026; goal 110 completed sessions/month -> Rs 5000 once; per client-psychologist pair, follow-ups 6-10 Rs 50 each and 11 onward Rs 100 each; Rs 250 per overtime hour (20261207120000).';
+  'Incentive rules: scheme from 1 Dec 2026; goal 110 completed sessions/month -> Rs 5000 once; per client-psychologist pair, follow-ups 6-10 Rs 50 each and 11 onward Rs 100 each; Rs 250 per overtime hour (20261212100000).';
 
 -- The amount earned by a pair's p_number-th completed follow-up (1-based): 0 for 1-5, 50 for 6-10, 100 from 11.
 CREATE OR REPLACE FUNCTION public.incentive_follow_up_amount(p_number integer)
@@ -141,7 +151,7 @@ AS $$
 $$;
 
 COMMENT ON FUNCTION public.incentive_follow_up_amount(integer) IS
-  'Amount for the n-th completed follow-up of a client with one psychologist: 1-5 Rs 0, 6-10 Rs 50, 11+ Rs 100 (20261207120000).';
+  'Amount for the n-th completed follow-up of a client with one psychologist: 1-5 Rs 0, 6-10 Rs 50, 11+ Rs 100 (20261212100000).';
 
 -- Today in the clinic. The single clock of the incentive functions (the tests redefine it in a rolled-back transaction).
 CREATE OR REPLACE FUNCTION public.incentive_clinic_today()
@@ -266,13 +276,13 @@ CREATE INDEX IF NOT EXISTS idx_incentive_follow_up_ledger_psychologist
   ON public.psychologist_incentive_follow_up_ledger (psychologist_id, month);
 
 COMMENT ON TABLE public.psychologist_overtime_entries IS
-  'Overtime hours per psychologist and clinic month, entered by an administrator through set_psychologist_overtime (20261207120000).';
+  'Overtime hours per psychologist and clinic month, entered by an administrator through set_psychologist_overtime (20261212100000).';
 COMMENT ON TABLE public.incentive_month_closings IS
-  'Closed incentive months. Append-only; the primary key prevents closing a month twice; closed in order (20261207120000).';
+  'Closed incentive months. Append-only; the primary key prevents closing a month twice; closed in order (20261212100000).';
 COMMENT ON TABLE public.psychologist_incentive_snapshots IS
-  'Frozen incentive breakdown per psychologist for a closed month. Append-only (20261207120000).';
+  'Frozen incentive breakdown per psychologist for a closed month. Append-only (20261212100000).';
 COMMENT ON TABLE public.psychologist_incentive_follow_up_ledger IS
-  'Follow-up ledger written by close_incentive_month: the amount paid (+) or taken back (-) per follow-up session and closing month; per session the total is 0, 50 or 100. Append-only (20261207120000).';
+  'Follow-up ledger written by close_incentive_month: the amount paid (+) or taken back (-) per follow-up session and closing month; per session the total is 0, 50 or 100. Append-only (20261212100000).';
 
 /* =====================================================================
    3. Guards
@@ -477,61 +487,6 @@ CREATE TRIGGER zzz_appointments_incentive_reschedule_guard
   WHEN (NEW.rescheduled_from_id IS NOT NULL)
   EXECUTE FUNCTION public.appointments_incentive_reschedule_guard();
 
--- Appointment RPCs are SECURITY DEFINER, so enforce the front-desk policy at the table boundary.
--- Psychologists retain the existing session-management and notes-only appointment update permissions.
-CREATE OR REPLACE FUNCTION public.appointments_staff_write_guard()
-RETURNS trigger
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path = ''
-AS $$
-BEGIN
-  IF auth.uid() IS NULL OR public.is_crm_staff() THEN
-    RETURN NEW;
-  END IF;
-
-  IF TG_OP = 'INSERT' THEN
-    RAISE EXCEPTION 'Only CRM staff can book appointments.' USING ERRCODE = '42501';
-  ELSIF NEW.client_id IS DISTINCT FROM OLD.client_id
-     OR NEW.psychologist_id IS DISTINCT FROM OLD.psychologist_id
-     OR NEW.service_id IS DISTINCT FROM OLD.service_id
-     OR NEW.service_type IS DISTINCT FROM OLD.service_type
-     OR NEW.starts_at IS DISTINCT FROM OLD.starts_at
-     OR NEW.ends_at IS DISTINCT FROM OLD.ends_at
-     OR NEW.buffer_minutes IS DISTINCT FROM OLD.buffer_minutes
-     OR NEW.blocked_until IS DISTINCT FROM OLD.blocked_until
-     OR NEW.status IS DISTINCT FROM OLD.status
-     OR NEW.recommendation_id IS DISTINCT FROM OLD.recommendation_id
-     OR NEW.rescheduled_from_id IS DISTINCT FROM OLD.rescheduled_from_id
-     OR NEW.created_by IS DISTINCT FROM OLD.created_by
-     OR NEW.created_by_name IS DISTINCT FROM OLD.created_by_name
-     OR NEW.confirmed_at IS DISTINCT FROM OLD.confirmed_at
-     OR NEW.confirmed_by IS DISTINCT FROM OLD.confirmed_by
-     OR NEW.confirmed_by_name IS DISTINCT FROM OLD.confirmed_by_name
-     OR NEW.cancelled_at IS DISTINCT FROM OLD.cancelled_at
-     OR NEW.cancelled_by IS DISTINCT FROM OLD.cancelled_by
-     OR NEW.cancelled_by_name IS DISTINCT FROM OLD.cancelled_by_name
-     OR NEW.cancellation_reason IS DISTINCT FROM OLD.cancellation_reason
-     OR NEW.rescheduled_at IS DISTINCT FROM OLD.rescheduled_at
-     OR NEW.rescheduled_by IS DISTINCT FROM OLD.rescheduled_by
-     OR NEW.rescheduled_by_name IS DISTINCT FROM OLD.rescheduled_by_name
-     OR NEW.attendance_marked_at IS DISTINCT FROM OLD.attendance_marked_at
-     OR NEW.attendance_marked_by IS DISTINCT FROM OLD.attendance_marked_by
-     OR NEW.attendance_marked_by_name IS DISTINCT FROM OLD.attendance_marked_by_name THEN
-    RAISE EXCEPTION 'Only CRM staff can book, reschedule, cancel or record attendance for appointments.'
-      USING ERRCODE = '42501';
-  END IF;
-  RETURN NEW;
-END;
-$$;
-
-DROP TRIGGER IF EXISTS appointments_staff_write_guard ON public.appointments;
-DROP TRIGGER IF EXISTS appointments_authorization_guard ON public.appointments;
-DROP FUNCTION IF EXISTS public.appointments_staff_booking_guard();
-CREATE TRIGGER appointments_authorization_guard
-  BEFORE INSERT OR UPDATE ON public.appointments
-  FOR EACH ROW EXECUTE FUNCTION public.appointments_staff_write_guard();
-
 -- The first month that is not closed (months are closed in order from the scheme start).
 CREATE OR REPLACE FUNCTION public.incentive_first_open_month()
 RETURNS date
@@ -587,7 +542,7 @@ SELECT
 FROM numbered AS n;
 
 COMMENT ON VIEW public.psychologist_incentive_sessions IS
-  'Completed sessions since the incentive scheme start; follow-ups numbered per psychologist-client pair (starts_at, id) with the amount each earns. Admins see all, a psychologist their own. security_invoker (20261207120000).';
+  'Completed sessions since the incentive scheme start; follow-ups numbered per psychologist-client pair (starts_at, id) with the amount each earns. Admins see all, a psychologist their own. security_invoker (20261212100000).';
 
 -- Follow-up amounts not yet settled: due = the session's amount now - what the ledger has paid for it;
 -- pay_month = the month that settles it (its own month while open, otherwise the first open month).
@@ -628,7 +583,7 @@ CROSS JOIN (SELECT public.incentive_first_open_month() AS month) AS f
 WHERE i.due <> 0;
 
 COMMENT ON VIEW public.psychologist_incentive_follow_ups_due IS
-  'Follow-up amounts still to settle per session: + to pay (normal, or an adjustment when the session is in a closed month), - to take back; pay_month is the open month that settles it. security_invoker (20261207120000).';
+  'Follow-up amounts still to settle per session: + to pay (normal, or an adjustment when the session is in a closed month), - to take back; pay_month is the open month that settles it. security_invoker (20261212100000).';
 
 CREATE OR REPLACE VIEW public.psychologist_incentive_live
 WITH (security_invoker = true) AS
@@ -691,7 +646,7 @@ SELECT
 FROM figures AS f;
 
 COMMENT ON VIEW public.psychologist_incentive_live IS
-  'Live incentive calculation per psychologist and clinic month from the scheme start (sessions, goal, follow-ups and their adjustments, overtime). Admins see all, a psychologist their own. security_invoker (20261207120000).';
+  'Live incentive calculation per psychologist and clinic month from the scheme start (sessions, goal, follow-ups and their adjustments, overtime). Admins see all, a psychologist their own. security_invoker (20261212100000).';
 
 CREATE OR REPLACE VIEW public.psychologist_incentive_months
 WITH (security_invoker = true) AS
@@ -712,7 +667,7 @@ FROM public.psychologist_incentive_live AS l
 WHERE NOT EXISTS (SELECT 1 FROM public.incentive_month_closings AS c WHERE c.month = l.month);
 
 COMMENT ON VIEW public.psychologist_incentive_months IS
-  'Incentives per psychologist and month from the scheme start: the frozen snapshot for closed months, the live calculation otherwise. security_invoker (20261207120000).';
+  'Incentives per psychologist and month from the scheme start: the frozen snapshot for closed months, the live calculation otherwise. security_invoker (20261212100000).';
 
 -- Per-client follow-up detail of each month: what a closed month paid (the ledger) and what an open month will pay.
 -- client_name follows the clients table's own row-level security.
@@ -732,7 +687,7 @@ LEFT JOIN public.clients AS c ON c.id = d.client_id
 WHERE NOT EXISTS (SELECT 1 FROM public.incentive_month_closings AS m WHERE m.month = d.pay_month);
 
 COMMENT ON VIEW public.psychologist_incentive_follow_up_items IS
-  'Follow-up incentive per session and month: ledger rows for closed months, amounts due for open months. Admins see all, a psychologist their own. security_invoker (20261207120000).';
+  'Follow-up incentive per session and month: ledger rows for closed months, amounts due for open months. Admins see all, a psychologist their own. security_invoker (20261212100000).';
 
 /* =====================================================================
    5. Admin functions
@@ -802,7 +757,7 @@ END;
 $$;
 
 COMMENT ON FUNCTION public.set_psychologist_overtime(uuid, date, numeric, text) IS
-  'Admin only: sets the overtime hours of a psychologist for a month (0 removes them). Refused before the scheme start, for future months and for closed months; takes the month lock (20261207120000).';
+  'Admin only: sets the overtime hours of a psychologist for a month (0 removes them). Refused before the scheme start, for future months and for closed months; takes the month lock (20261212100000).';
 
 CREATE OR REPLACE FUNCTION public.close_incentive_month(p_month date)
 RETURNS integer
@@ -920,7 +875,7 @@ END;
 $$;
 
 COMMENT ON FUNCTION public.close_incentive_month(date) IS
-  'Admin only: freezes the incentive breakdown of every active psychologist (and any inactive one with activity) for an ended month, in order from the scheme start, and records its follow-up payments in the ledger. Once per month (20261207120000).';
+  'Admin only: freezes the incentive breakdown of every active psychologist (and any inactive one with activity) for an ended month, in order from the scheme start, and records its follow-up payments in the ledger. Once per month (20261212100000).';
 
 /* =====================================================================
    6. Row Level Security and grants
@@ -963,7 +918,7 @@ REVOKE ALL ON FUNCTION public.incentive_rates(), public.incentive_follow_up_amou
   public._incentive_lock_session_months(timestamptz, timestamptz),
   public.incentive_first_open_month(), public.incentive_records_append_only(), public.incentive_follow_up_ledger_check_net(),
   public.psychologist_overtime_guard_closed(), public.psychologist_incentive_session_guard(),
-  public.appointments_incentive_reschedule_guard(), public.appointments_staff_write_guard(),
+  public.appointments_incentive_reschedule_guard(),
   public.set_psychologist_overtime(uuid, date, numeric, text),
   public.close_incentive_month(date) FROM PUBLIC, anon, authenticated;
 -- incentive_rates, incentive_follow_up_amount and incentive_first_open_month are read by the security_invoker views.
@@ -1004,8 +959,7 @@ BEGIN
      OR has_function_privilege('authenticated', 'public._incentive_month_lock(date)', 'EXECUTE')
      OR has_function_privilege('authenticated', 'public._incentive_lock_session_months(timestamptz, timestamptz)', 'EXECUTE')
      OR has_function_privilege('authenticated', 'public.psychologist_incentive_session_guard()', 'EXECUTE')
-     OR has_function_privilege('authenticated', 'public.appointments_incentive_reschedule_guard()', 'EXECUTE')
-     OR has_function_privilege('authenticated', 'public.appointments_staff_write_guard()', 'EXECUTE') THEN
+     OR has_function_privilege('authenticated', 'public.appointments_incentive_reschedule_guard()', 'EXECUTE') THEN
     RAISE EXCEPTION 'Incentive internals must not be executable by anon or authenticated.';
   END IF;
 END

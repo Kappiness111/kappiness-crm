@@ -1,7 +1,7 @@
-// Kappiness CRM: two-session race tests for psychologist incentives (migration 20261207120000).
+// Kappiness CRM: two-session race tests for psychologist incentives (migration 20261211184322).
 // Owner: Aswathy.
 //
-// RUN ONLY ON A DISPOSABLE POSTGRES DATABASE that already has the production path + 20261207120000 applied
+// RUN ONLY ON A DISPOSABLE POSTGRES DATABASE that already has the production path + 20261211184322 applied
 // (a fresh local stack, a throwaway Supabase branch or a scratch server). NEVER ON THE LIVE PROJECT.
 // It COMMITS fixtures (two sessions must see each other's committed rows) and redefines
 // public.incentive_clinic_today() so 2027 months can be closed. Throw the database away afterwards.
