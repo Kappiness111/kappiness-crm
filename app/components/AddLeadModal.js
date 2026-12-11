@@ -4,12 +4,21 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { fieldProps } from "./Field";
 import Icon from "./Icon";
 import ModalShell from "./ModalShell";
+import BookingModal from "./BookingModal";
 import { FilterChips } from "./ui/Controls";
 import { normalizePhone } from "../lib/phone";
 import { clientIdLabel } from "../lib/clientsApi";
 import {
+  CONFIRMED_STATUS,
   DEFAULT_STATUS,
+  LOST_DETAIL_LIMIT,
+  LOST_REASONS,
+  LOST_REASON_OTHER,
   NOTES_LIMIT,
+  STATUSES,
+  isReasonRequired,
+  reasonLabel,
+  validateLostReason,
   CONTACT_METHODS,
   SERVICES,
   SOURCES,
@@ -55,6 +64,9 @@ function makeInitialValues(staffName = "") {
     notes: "",
     assigned_staff: staffName,
     next_follow_up_at: "",
+    status: DEFAULT_STATUS,
+    lost_reason: "",
+    lost_detail: "",
   };
 }
 
@@ -63,12 +75,21 @@ const FIELD_ORDER = [
   "phone",
   "source",
   "contact_method",
+  "status",
+  "lost_reason",
+  "lost_detail",
   "notes",
   "next_follow_up_at",
 ];
 
-function validate(values, leads) {
+function validate(values, leads, appointment = null) {
   const errors = {};
+  if (values.status === CONFIRMED_STATUS && !appointment) errors.status = "Book the appointment to save this lead as Confirmed.";
+  if (isReasonRequired(values.status)) {
+    const found = validateLostReason(values.lost_reason, values.lost_detail, values.status);
+    if (found.choice) errors.lost_reason = found.choice;
+    if (found.detail) errors.lost_detail = found.detail;
+  }
   const name = values.full_name.trim();
   const digits = phoneDigits(values.phone);
 
@@ -132,6 +153,7 @@ export default function AddLeadModal({
   onClose,
   onCreate,
   createError = "",
+  booking = null, // { psychologists, services, availability, blocks, appointments, now } when this user may confirm and book
 }) {
   const initialValues = useMemo(() => makeInitialValues(currentStaffName), [currentStaffName]);
   const [values, setValues] = useState(initialValues);
@@ -139,6 +161,10 @@ export default function AddLeadModal({
   const [submitted, setSubmitted] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [showMore, setShowMore] = useState(false);
+  // The first appointment, chosen in the calendar over this form. Booked (lead Confirmed) when the lead is saved.
+  const [appointment, setAppointment] = useState(null);
+  const [picking, setPicking] = useState(false);
+  const pickedRef = useRef(false); // set when a time is chosen; the calendar closes right after, before state updates
   const nameRef = useRef(null);
 
   // If the account name arrives after the form opened, fill it in (only while the field is still empty).
@@ -149,7 +175,7 @@ export default function AddLeadModal({
     setValues((current) => (current.assigned_staff ? current : { ...current, assigned_staff: currentStaffName }));
   }, [currentStaffName]);
 
-  const errors = useMemo(() => validate(values, leads), [values, leads]);
+  const errors = useMemo(() => validate(values, leads, appointment), [values, leads, appointment]);
   const existingNotice = useMemo(
     () => (errors.phone ? null : phoneNotice(values.phone, leads, clients)),
     [errors.phone, values.phone, leads, clients]
@@ -164,13 +190,44 @@ export default function AddLeadModal({
     setValues((current) => ({ ...current, source, contact_method: "" }));
   };
   const onBlur = (field) => () => setTouched((current) => ({ ...current, [field]: true }));
+
+  // Status and appointment go together: Confirmed means "book now"; a booked time makes the lead Confirmed.
+  function onStatusChange(event) {
+    const status = event.target.value;
+    setValues((current) => ({ ...current, status, ...(isReasonRequired(status) ? {} : { lost_reason: "", lost_detail: "" }) }));
+    if (status === CONFIRMED_STATUS) {
+      if (!appointment && booking) setPicking(true);
+    } else if (appointment) {
+      pickedRef.current = false;
+      setAppointment(null);
+    }
+  }
+  function pickAppointment(picked) {
+    pickedRef.current = true;
+    setAppointment(picked);
+    setValues((current) => ({ ...current, status: CONFIRMED_STATUS, lost_reason: "", lost_detail: "" }));
+  }
+  function removeAppointment() {
+    pickedRef.current = false;
+    setAppointment(null);
+    setValues((current) => (current.status === CONFIRMED_STATUS ? { ...current, status: DEFAULT_STATUS } : current));
+  }
+  function closePicker() {
+    setPicking(false);
+    // Closed without choosing a time: a Confirmed lead needs one, so go back to the starting status.
+    if (!pickedRef.current) {
+      setValues((current) => (current.status === CONFIRMED_STATUS ? { ...current, status: DEFAULT_STATUS } : current));
+    }
+  }
+  const statusChoices = STATUSES.filter((status) => status !== CONFIRMED_STATUS || booking);
+  const closedStatus = isReasonRequired(values.status);
   const visibleError = (field) => (touched[field] || submitted ? errors[field] : undefined);
   // Optional fields are shown or hidden only by the toggle. Values stay in state while hidden,
   // and a failed save re-opens the section if one of its fields has an error to fix.
   const moreOpen = showMore;
 
   function requestClose() {
-    if (isSaving) return;
+    if (isSaving || picking) return;
     if (isDirty && !window.confirm("Discard this lead? What you have entered will be lost.")) return;
     onClose();
   }
@@ -195,12 +252,14 @@ export default function AddLeadModal({
           notes: values.notes.trim(),
           assigned_staff: values.assigned_staff.trim(),
         },
-        { addAnother }
+        { addAnother, appointment }
       );
 
       if (created === false) return;
 
       if (addAnother) {
+        pickedRef.current = false;
+        setAppointment(null);
         setValues(initialValues);
         setTouched({});
         setSubmitted(false);
@@ -367,6 +426,80 @@ export default function AddLeadModal({
           </div>
 
           <div className="al-col">
+            <Box id="add-status" label="Lead status" error={visibleError("status")}>
+              <select {...props("status")} value={values.status} onChange={onStatusChange} onBlur={onBlur("status")}>
+                {statusChoices.map((status) => (
+                  <option key={status} value={status}>
+                    {status}
+                  </option>
+                ))}
+              </select>
+            </Box>
+            {closedStatus && (
+              <>
+                <Box id="add-lost_reason" label={reasonLabel(values.status)} required error={visibleError("lost_reason")}>
+                  <select
+                    {...props("lost_reason")}
+                    className={values.lost_reason ? "" : "is-placeholder"}
+                    value={values.lost_reason}
+                    onChange={onChange("lost_reason")}
+                    onBlur={onBlur("lost_reason")}
+                  >
+                    <option value="" disabled>
+                      Select a reason
+                    </option>
+                    {LOST_REASONS.map((reason) => (
+                      <option key={reason} value={reason}>
+                        {reason}
+                      </option>
+                    ))}
+                  </select>
+                </Box>
+                {values.lost_reason === LOST_REASON_OTHER && (
+                  <Box id="add-lost_detail" label="Explain" required error={visibleError("lost_detail")}>
+                    <input
+                      {...props("lost_detail")}
+                      maxLength={LOST_DETAIL_LIMIT}
+                      value={values.lost_detail}
+                      onChange={onChange("lost_detail")}
+                      onBlur={onBlur("lost_detail")}
+                    />
+                  </Box>
+                )}
+              </>
+            )}
+
+            {booking && !closedStatus && (
+              <fieldset className="al-panel al-booking">
+                <legend>Appointment</legend>
+                {appointment ? (
+                  <div className="al-booked">
+                    <Icon name="calendarCheck" />
+                    <span>
+                      <strong>
+                        {new Date(appointment.starts_at).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })},{" "}
+                        {new Date(appointment.starts_at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}
+                      </strong>
+                      <small>
+                        {(booking.psychologists.find((item) => String(item.id) === String(appointment.psychologist_id)) || {}).name || "Psychologist"}
+                        {" · "}saved as Confirmed
+                      </small>
+                    </span>
+                    <button type="button" className="link-btn" onClick={() => setPicking(true)}>
+                      Change
+                    </button>
+                    <button type="button" className="link-btn" onClick={removeAppointment}>
+                      Remove
+                    </button>
+                  </div>
+                ) : (
+                  <button type="button" className="secondary-button al-book-btn" onClick={() => setPicking(true)}>
+                    <Icon name="calendar" /> Book appointment
+                  </button>
+                )}
+              </fieldset>
+            )}
+
             <fieldset className="al-panel">
               <legend>Assignment and follow up</legend>
 
@@ -471,7 +604,7 @@ export default function AddLeadModal({
           ) : isSaving ? (
             <span className="footer-meta" role="status">Saving lead...</span>
           ) : (
-            <span className="footer-meta">New leads start as {DEFAULT_STATUS}. Next step: call them and update the status.</span>
+            <span className="footer-meta">{appointment ? "Saves the lead as Confirmed and books the appointment." : `Saved as ${values.status}.`}</span>
           )}
           <button type="button" className="secondary-button" onClick={requestClose} disabled={isSaving}>
             Cancel
@@ -480,10 +613,42 @@ export default function AddLeadModal({
             Save &amp; add another
           </button>
           <button type="submit" className="primary-button" disabled={isSaving}>
-            {isSaving ? "Saving..." : "Save lead"}
+            {isSaving ? "Saving..." : appointment ? "Save and book" : "Save lead"}
           </button>
         </div>
       </form>
+
+      {/* The booking calendar opens over this form; choosing a time only fills in the Appointment box above. */}
+      {picking && booking && (
+        <BookingModal
+          mode="convert"
+          pickOnly
+          lead={{
+            id: "new",
+            full_name: values.full_name.trim() || "New lead",
+            phone: values.phone,
+            status: DEFAULT_STATUS,
+            service_interest: values.service_interest,
+          }}
+          phoneMatches={existingNotice ? existingNotice.clients : []}
+          preset={
+            appointment
+              ? { psychologistId: appointment.psychologist_id, serviceId: appointment.service_id, day: new Date(appointment.starts_at), slotStart: appointment.starts_at }
+              : null
+          }
+          psychologists={booking.psychologists}
+          services={booking.services}
+          availability={booking.availability}
+          blocks={booking.blocks}
+          appointments={booking.appointments}
+          now={booking.now}
+          onClose={closePicker}
+          onSubmit={async (picked) => {
+            pickAppointment(picked);
+            return { ok: true };
+          }}
+        />
+      )}
     </ModalShell>
   );
 }

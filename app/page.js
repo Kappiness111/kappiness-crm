@@ -78,6 +78,8 @@ import {
   parseLostReason,
   relativeTime,
   toInputValue,
+  buildLostReason,
+  isReasonRequired,
 } from "./lib/leads";
 
 function mapLeadRecord(record) {
@@ -1085,13 +1087,16 @@ const filteredLeads = useMemo(() => {
   }
 
 
-  async function handleCreateLead(values, { addAnother = false } = {}) {
+  async function handleCreateLead(values, { addAnother = false, appointment = null } = {}) {
     // A second click while the first insert is in flight must not create a duplicate lead.
     if (createLeadBusyRef.current) return false;
     createLeadBusyRef.current = true;
     setCreateLeadError("");
 
     try {
+      // Confirmed is reached by booking (below), so the lead is first saved in the starting status.
+      const chosenStatus = values.status || DEFAULT_STATUS;
+      const insertStatus = chosenStatus === CONFIRMED_STATUS ? DEFAULT_STATUS : chosenStatus;
       const supabase = createClient();
       const { data, error } = await supabase
         .from("leads")
@@ -1107,7 +1112,8 @@ const filteredLeads = useMemo(() => {
           next_follow_up_at: values.next_follow_up_at
             ? parseDate(values.next_follow_up_at)?.toISOString() || null
             : null,
-          status: DEFAULT_STATUS,
+          status: insertStatus,
+          ...(isReasonRequired(insertStatus) ? { not_converted_reason: buildLostReason(values.lost_reason, values.lost_detail) } : {}),
         })
         .select("*")
         .single();
@@ -1124,6 +1130,12 @@ const filteredLeads = useMemo(() => {
 
       // The lead itself is saved. Record its starting history in lead_activities.
       const events = [{ type: "created", text: `Lead created from ${values.source}` }];
+      if (insertStatus !== DEFAULT_STATUS) {
+        events.push({
+          type: "status",
+          text: `Status set to ${insertStatus}${isReasonRequired(insertStatus) ? ` (${buildLostReason(values.lost_reason, values.lost_detail)})` : ""}`,
+        });
+      }
       if (values.next_follow_up_at) {
         events.push({
           type: "followup",
@@ -1132,7 +1144,22 @@ const filteredLeads = useMemo(() => {
       }
       const eventsSaved = await saveLeadEvents(lead.id, events);
 
-      if (eventsSaved) flash(`${lead.full_name} added as ${lead.lead_code}`);
+      // A time chosen in the form: confirm the new lead and book it in one step (same path as the lead drawer).
+      if (appointment) {
+        const chosenClient = appointment.existing_client_id
+          ? clients.find((item) => String(item.id) === String(appointment.existing_client_id)) || null
+          : null;
+        const booked = await submitBooking(
+          { ...appointment, existing_client_id: chosenClient ? chosenClient.id : null },
+          { mode: "convert", lead, linkedClient: null, phoneMatches: chosenClient ? [chosenClient] : [] }
+        );
+        if (!booked.ok) {
+          // The lead is saved; open it so the appointment can be booked from its drawer.
+          flash(`${lead.full_name} was saved, but the appointment was not booked: ${booked.message}`, "error");
+          openLead(lead);
+          return true;
+        }
+      } else if (eventsSaved) flash(`${lead.full_name} added as ${lead.lead_code}`);
       else flash(`${lead.full_name} was saved, but its history entry could not be recorded.`, "error");
 
       if (!addAnother) {
@@ -3011,6 +3038,18 @@ const filteredLeads = useMemo(() => {
           onClose={() => setShowForm(false)}
           onCreate={handleCreateLead}
           createError={createLeadError}
+          booking={
+            canScheduleAppointments && canEditStatuses
+              ? {
+                  psychologists: schedulablePsychologists,
+                  services: services.filter((item) => item.is_active),
+                  availability,
+                  blocks,
+                  appointments,
+                  now,
+                }
+              : null
+          }
         />
       )}
 

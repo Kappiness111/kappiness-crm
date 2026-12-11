@@ -40,6 +40,7 @@ export function BookingForm({
   appointment = null, // the appointment being rescheduled
   recommendation = null, // booking from a follow-up recommendation
   preset = null, // { psychologistId, serviceId, day, slotStart } when opened from a schedule slot
+  pickOnly = false, // Add Lead form: only choose the time; it is saved together with the new lead
   psychologists = [], // psychologists this user may schedule for
   services = [], // active services
   availability = [],
@@ -210,14 +211,18 @@ export function BookingForm({
   const when = (start, end) =>
     `${start.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}, ${formatClock(start)} – ${formatClock(end)}`;
 
-  const title = reschedule
+  const title = pickOnly
+    ? "Choose the appointment"
+    : reschedule
     ? "Reschedule appointment"
     : convert
       ? "Confirm lead and book appointment"
       : recommendation
         ? "Book recommended follow-up"
         : "Book appointment";
-  const subtitle = reschedule
+  const subtitle = pickOnly
+    ? "Booked when you save the lead."
+    : reschedule
     ? "The original appointment is kept as Rescheduled and a new one is booked."
     : convert
       ? existingClient
@@ -617,7 +622,7 @@ export function BookingForm({
             Cancel
           </button>
           <button type="submit" className="primary-button" disabled={saving || existingInactive}>
-            {saving ? "Saving…" : reschedule ? "Reschedule" : convert ? "Confirm and book" : "Book appointment"}
+            {saving ? "Saving…" : pickOnly ? "Use this time" : reschedule ? "Reschedule" : convert ? "Confirm and book" : "Book appointment"}
           </button>
         </div>
       </form>
