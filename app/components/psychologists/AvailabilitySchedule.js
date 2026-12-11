@@ -6,7 +6,7 @@ import styles from "./psychologists.module.css";
 
 /* Weekly recurring availability, Monday to Sunday. Several periods per day are allowed.
    Periods are deactivated rather than deleted: no delete workflow has been agreed with the backend. */
-export default function AvailabilitySchedule({ periods, loading, error, canManage, busyIds, onRetry, onAdd, onEdit, onToggle }) {
+export default function AvailabilitySchedule({ periods, loading, error, canManage, canToggle = true, busyIds, onRetry, onAdd, onEdit, onToggle, onRequestOff }) {
   return (
     <section className="section" id="availability" aria-labelledby="availability-title">
       <div className="section-head">
@@ -66,6 +66,7 @@ export default function AvailabilitySchedule({ periods, loading, error, canManag
                               <button type="button" className="link-btn quiet" onClick={() => onEdit(period)}>
                                 Edit
                               </button>
+                              {canToggle && (
                               <button
                                 type="button"
                                 className={`link-btn ${period.is_active ? "danger" : ""}`}
@@ -74,6 +75,12 @@ export default function AvailabilitySchedule({ periods, loading, error, canManag
                               >
                                 {busy ? "Saving…" : period.is_active ? "Turn off" : "Turn on"}
                               </button>
+                              )}
+                              {!canToggle && onRequestOff && period.is_active && (
+                                <button type="button" className="link-btn danger" onClick={() => onRequestOff(period)} title="Ask staff for a day off">
+                                  Turn off a day
+                                </button>
+                              )}
                             </span>
                           )}
                         </div>

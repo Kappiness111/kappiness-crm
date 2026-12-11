@@ -24,10 +24,13 @@ export function validateService(values) {
   const errors = {};
   const name = String(values.name || "").trim();
   const duration = Number(values.duration_minutes);
-  const buffer = Number(values.buffer_minutes);
   if (name.length < 2) errors.name = "Enter a service name.";
   if (!Number.isInteger(duration) || duration < 10 || duration > 480) errors.duration_minutes = "Use 10 to 480 minutes.";
-  if (!Number.isInteger(buffer) || buffer < 0 || buffer > 120) errors.buffer_minutes = "Use 0 to 120 minutes.";
+  // Buffer is optional: when it is not given, the service keeps its current one (new services get the database default).
+  if (values.buffer_minutes !== undefined && values.buffer_minutes !== "") {
+    const buffer = Number(values.buffer_minutes);
+    if (!Number.isInteger(buffer) || buffer < 0 || buffer > 120) errors.buffer_minutes = "Use 0 to 120 minutes.";
+  }
   return errors;
 }
 

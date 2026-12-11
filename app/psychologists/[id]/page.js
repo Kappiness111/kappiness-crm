@@ -1,5 +1,6 @@
 "use client";
 
+import { LeaveRequestsInbox } from "../../components/scheduling/LeaveRequests";
 import { useParams, useRouter } from "next/navigation";
 import { Suspense, useCallback, useEffect, useState } from "react";
 import AvailabilityForm from "../../components/psychologists/AvailabilityForm";
@@ -32,6 +33,7 @@ function PsychologistProfileView() {
   const canManage = canManagePsychologists(role);
 
   const [psychologist, setPsychologist] = useState(null);
+  const [blocksKey, setBlocksKey] = useState(0); // remount blocked periods after a leave approval
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
 
@@ -259,7 +261,11 @@ function PsychologistProfileView() {
             onToggle={togglePeriod}
           />
 
-          <BlockedPeriods psychologistId={psychologist.id} canManage={canManage} notify={flash} />
+          {canManage && (
+            <LeaveRequestsInbox psychologistId={psychologist.id} notify={flash} onChanged={() => setBlocksKey((value) => value + 1)} />
+          )}
+
+          <BlockedPeriods key={blocksKey} psychologistId={psychologist.id} canManage={canManage} notify={flash} />
 
           <FollowUpCapacitySetting psychologistId={psychologist.id} canManage={canManage} notify={flash} />
         </>

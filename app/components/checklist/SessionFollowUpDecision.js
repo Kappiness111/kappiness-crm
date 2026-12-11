@@ -101,7 +101,7 @@ export default function SessionFollowUpDecision({ sessionId, notify, onSaved, ca
   }
   if (required === "no") {
     if (!noReason) errors.noReason = "Choose why no further session is needed.";
-    else if (noReason === OTHER_REASON && noRemarks.trim().length < 3) errors.noReason = "Add a short note explaining the reason.";
+    else if (noRemarks.trim().length < 3) errors.noReason = "Remarks are required. Add a short note."; // mandatory for every reason
     else if (reasonWithRemarks(noReason, noRemarks).length > 500) errors.noReason = "Keep the reason and remarks under 500 characters.";
   }
   const show = (field) => (submitted ? errors[field] : undefined);
@@ -292,7 +292,7 @@ export default function SessionFollowUpDecision({ sessionId, notify, onSaved, ca
               </select>
             </div>
             <div className="field">
-              <label htmlFor={`no-follow-up-remarks-${sessionId}`}>Remarks{noReason === OTHER_REASON ? "" : " (optional)"}</label>
+              <label htmlFor={`no-follow-up-remarks-${sessionId}`}>Remarks <span className="required">*</span></label>
               <textarea
                 id={`no-follow-up-remarks-${sessionId}`}
                 rows={2}

@@ -3,6 +3,9 @@
 import { useCallback, useEffect, useState } from "react";
 import AvailabilityForm from "../psychologists/AvailabilityForm";
 import AvailabilitySchedule from "../psychologists/AvailabilitySchedule";
+import { MyLeaveRequests } from "./LeaveRequests";
+import { earliestLeaveDate } from "../../lib/leaveRequestsApi";
+import { dateKey, isoWeekday } from "../../lib/calendar";
 import { findOverlappingPeriod } from "../../lib/appointmentSlots";
 import { describeError } from "../../lib/psychologists";
 import { createAvailability, listAvailability, updateAvailability } from "../../lib/psychologistsApi";
@@ -16,6 +19,20 @@ export default function AvailabilityManager({ psychologistId, notify, onChanged 
   const [error, setError] = useState("");
   const [form, setForm] = useState(null); // null | { period } | { defaultDay }
   const [busyIds, setBusyIds] = useState([]);
+  const [dayOff, setDayOff] = useState({ key: 0, from: "" }); // "Turn off a day": opens the leave request for that weekday
+
+  // A psychologist does not switch a weekday off for every week: "Turn off a day" asks staff for the next such date
+  // that can still be requested; once approved, only that date is blocked.
+  function requestDayOff(period) {
+    const first = new Date(`${earliestLeaveDate()}T00:00`);
+    const shift = (Number(period.day_of_week) - isoWeekday(first) + 7) % 7;
+    const date = new Date(first.getFullYear(), first.getMonth(), first.getDate() + shift);
+    setDayOff((current) => ({ key: current.key + 1, from: dateKey(date) }));
+    requestAnimationFrame(() => {
+      const target = document.getElementById("leave-title");
+      if (target) target.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  }
 
   const load = useCallback(async () => {
     try {
@@ -84,6 +101,7 @@ export default function AvailabilityManager({ psychologistId, notify, onChanged 
         loading={loading}
         error={error}
         canManage
+        canToggle={false}
         busyIds={busyIds}
         onRetry={() => {
           setLoading(true);
@@ -92,7 +110,10 @@ export default function AvailabilityManager({ psychologistId, notify, onChanged 
         onAdd={(day) => setForm({ defaultDay: day })}
         onEdit={(period) => setForm({ period })}
         onToggle={toggle}
+        onRequestOff={requestDayOff}
       />
+
+      <MyLeaveRequests key={dayOff.key} psychologistId={psychologistId} notify={notify} initialDay={dayOff.from} />
 
       {form && (
         <AvailabilityForm period={form.period} defaultDay={form.defaultDay} existingPeriods={periods} onSubmit={save} onClose={() => setForm(null)} />

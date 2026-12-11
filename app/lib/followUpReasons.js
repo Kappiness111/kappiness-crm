@@ -17,6 +17,5 @@ export const NO_FOLLOW_UP_REASONS = [
   "Client is stable, review only if needed",
   "Referred to another professional",
   "Client declined further sessions",
-  "One-time consultation",
   "Other",
 ];

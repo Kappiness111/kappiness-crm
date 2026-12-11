@@ -10,8 +10,9 @@ import useStaffContext from "../components/scheduling/useStaffContext";
 import { describeAppointmentError } from "../lib/appointmentsApi";
 import { createService, listServices, updateService, validateService } from "../lib/schedulingApi";
 
-/* Service configuration: appointment length and the buffer kept after each appointment. Changes apply to new
-   bookings; existing appointments keep the length and buffer they were booked with. */
+/* Service configuration: name, appointment length and whether it is offered. Changes apply to new bookings;
+   existing appointments keep the length they were booked with. The buffer is not asked for: existing services keep
+   theirs and new ones get the database default. */
 function ServicesView() {
   const { viewer, notify, toast } = useStaffContext();
   const [services, setServices] = useState([]);
@@ -43,8 +44,7 @@ function ServicesView() {
         <div>
           <h1>Settings</h1>
           <p>
-            Services set the appointment length and the buffer kept after each appointment; changes apply to new bookings
-            only. Your theme and display preferences are under Profile settings in the account menu (top right).
+            Services set the appointment length; changes apply to new bookings only. Your theme and display preferences are under Profile settings in the account menu (top right).
           </p>
         </div>
         {viewer.isStaff && (
@@ -83,9 +83,6 @@ function ServicesView() {
                   <th scope="col" className="right">
                     Duration
                   </th>
-                  <th scope="col" className="right">
-                    Buffer after
-                  </th>
                   <th scope="col">Status</th>
                   <th scope="col" className="right">
                     Actions
@@ -97,7 +94,6 @@ function ServicesView() {
                   <tr key={service.id}>
                     <td>{service.name}</td>
                     <td className="right num">{service.duration_minutes} min</td>
-                    <td className="right num">{service.buffer_minutes} min</td>
                     <td>
                       <span className={`badge ${service.is_active ? "tone-success" : ""}`}>{service.is_active ? "Active" : "Inactive"}</span>
                     </td>
@@ -136,7 +132,6 @@ function ServiceForm({ service, onClose, onSaved }) {
   const [values, setValues] = useState({
     name: service ? service.name : "",
     duration_minutes: service ? String(service.duration_minutes) : "50",
-    buffer_minutes: service ? String(service.buffer_minutes) : "10",
     is_active: service ? service.is_active : true,
   });
   const [submitted, setSubmitted] = useState(false);
@@ -189,17 +184,10 @@ function ServiceForm({ service, onClose, onSaved }) {
           <input id="service-name" maxLength={80} value={values.name} aria-invalid={Boolean(show("name"))} onChange={set("name")} />
           {show("name") && <p className="field-error">{errors.name}</p>}
         </div>
-        <div className="field-row">
-          <div className="field">
-            <label htmlFor="service-duration">Duration (minutes)</label>
-            <input id="service-duration" type="number" min={10} max={480} step={5} value={values.duration_minutes} aria-invalid={Boolean(show("duration_minutes"))} onChange={set("duration_minutes")} />
-            {show("duration_minutes") && <p className="field-error">{errors.duration_minutes}</p>}
-          </div>
-          <div className="field">
-            <label htmlFor="service-buffer">Buffer after (minutes)</label>
-            <input id="service-buffer" type="number" min={0} max={120} step={5} value={values.buffer_minutes} aria-invalid={Boolean(show("buffer_minutes"))} onChange={set("buffer_minutes")} />
-            {show("buffer_minutes") && <p className="field-error">{errors.buffer_minutes}</p>}
-          </div>
+        <div className="field">
+          <label htmlFor="service-duration">Duration (minutes)</label>
+          <input id="service-duration" type="number" min={10} max={480} step={5} value={values.duration_minutes} aria-invalid={Boolean(show("duration_minutes"))} onChange={set("duration_minutes")} />
+          {show("duration_minutes") && <p className="field-error">{errors.duration_minutes}</p>}
         </div>
         <label className="check">
           <input type="checkbox" checked={values.is_active} onChange={set("is_active")} /> Active (offered when booking)

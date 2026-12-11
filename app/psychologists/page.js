@@ -1,5 +1,6 @@
 "use client";
 
+import { LeaveRequestsInbox } from "../components/scheduling/LeaveRequests";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import Dialog from "../components/psychologists/Dialog";
@@ -202,6 +203,13 @@ export default function PsychologistsPage() {
           <span className="kpi-meta">Kept on record</span>
         </button>
       </section>
+
+      {canManage && (
+        <LeaveRequestsInbox
+          psychologistNames={Object.fromEntries(psychologists.map((item) => [item.id, item.name]))}
+          notify={flash}
+        />
+      )}
 
       <section className="panel" aria-label="Psychologist list">
         <div className="toolbar">
