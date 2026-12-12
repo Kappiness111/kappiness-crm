@@ -3436,3 +3436,9 @@ a.cd-mini svg { width: 14px; height: 14px; }
 .ar-bulk-who small { color: var(--text-2); }
 .ar-bulk-msg { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--surface); font-size: 13px; color: var(--text-2); }
 .ar-bulk-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* Psychologist home: no stretched gap beside the attendance ring; incentives at the bottom */
+.dash-hero-daily { align-items: start; }
+.dash-hero-daily .dash-attendance-card { min-height: 0; }
+.dash-incentives { display: grid; grid-template-columns: minmax(260px, 340px) minmax(0, 1fr); gap: 16px; align-items: start; margin-top: 18px; }
+@media (max-width: 900px) { .dash-incentives { grid-template-columns: minmax(0, 1fr); } }

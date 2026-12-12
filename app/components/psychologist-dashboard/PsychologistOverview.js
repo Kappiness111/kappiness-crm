@@ -377,13 +377,8 @@ export default function PsychologistOverview({ psychologistId, name, now, onNavi
                 : "No completed or missed sessions yet"
             }
           />
-          <IncentiveGoalCard psychologistId={psychologistId} now={now} />
           </div>
         </div>
-      </section>
-
-      <section className="section" aria-label="Incentive target progress">
-        <IncentiveProgressCard psychologistId={psychologistId} now={now} />
       </section>
 
       {state.status === "error" && (
@@ -585,6 +580,12 @@ export default function PsychologistOverview({ psychologistId, name, now, onNavi
           </div>
         </section>
       </div>
+
+      {/* Incentives come after the day's work, so today's sessions stay near the top. */}
+      <section className="dash-incentives" aria-label="Incentives">
+        <IncentiveGoalCard psychologistId={psychologistId} now={now} />
+        <IncentiveProgressCard psychologistId={psychologistId} now={now} />
+      </section>
     </div>
   );
 }

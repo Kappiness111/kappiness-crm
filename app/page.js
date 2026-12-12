@@ -13,7 +13,6 @@ import { CRM_NAV, CRM_VIEWS, crmSectionOf, roleLabel } from "./lib/navigation";
 import PageTabs from "./components/PageTabs";
 import NotificationCenter from "./components/notifications/NotificationCenter";
 import FollowUpReport from "./components/reports/FollowUpReport";
-import IncentiveReport from "./components/reports/IncentiveReport";
 import { isCrmAdmin } from "./lib/incentivesApi";
 import ClinicDashboard from "./components/dashboard/ClinicDashboard";
 import { daySummary, scheduleForDay } from "./lib/scheduleCapacity";
@@ -2866,7 +2865,6 @@ const filteredLeads = useMemo(() => {
             items={[
               { id: "leads", label: "Leads" },
               { id: "followups", label: "Follow-up sessions" },
-              ...(isAdmin ? [{ id: "incentives", label: "Incentives" }] : []),
             ]}
           />
 
@@ -2886,10 +2884,6 @@ const filteredLeads = useMemo(() => {
               </div>
               {renderDashboardAnalytics()}
             </div>
-          )}
-
-          {reportTab === "incentives" && isAdmin && (
-            <IncentiveReport psychologists={psychologists} isAdmin={isAdmin} now={now || undefined} notify={flash} />
           )}
 
           {reportTab === "followups" && <FollowUpReport psychologistNames={psychologistNames} onOpenClient={(id) => router.push(`/clients/${id}`)} />}
