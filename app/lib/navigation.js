@@ -10,7 +10,6 @@ export const CRM_NAV = [
   { id: "Psychologists", label: "Psychologists", icon: "userCheck", section: "Scheduling", href: "/psychologists" },
   { id: "Availability", label: "Follow-ups", icon: "clock", section: "Management", href: "/follow-ups" },
   { id: "Reports", label: "Reports", icon: "chart", section: "Management" },
-  { id: "Incentives", label: "Incentives", icon: "sparkle", section: "Management", href: "/incentives" },
   { id: "Settings", label: "Settings", icon: "settings", section: "Management", href: "/services" },
 ];
 
