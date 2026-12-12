@@ -1,14 +1,17 @@
 /* Psychologist incentives and the monthly goal: pure helpers (no Supabase), shared by the psychologist dashboard card,
    My profile and the admin Incentives page. Unit-tested in tests/incentives.test.mjs.
 
-   The amounts are calculated in the database (migration 20261207120000, public.incentive_rates() and
+   The amounts are calculated in the database (migration 20261211184322, public.incentive_rates() and
    public.psychologist_incentive_months): closed months come from the frozen snapshot, open months live. These helpers
    only shape, add up and label those rows; they never recalculate an amount. INCENTIVE_RULES mirrors the database
    rates for labels and for months without a row (no activity = nothing earned).
 
    The scheme starts on 1 December 2026 (INCENTIVE_START_MONTH, the database's incentive_rates().scheme_start): earlier
-   months never count, so every helper ignores rows before it. F5/F10 corrections for closed months come back as
-   adjustments (f5_adjustment / f10_adjustment, +1 paid late, -1 reversed) in the first open month. */
+   months never count, so every helper ignores rows before it.
+
+   Follow-ups (revised 11 Dec 2026): per client-psychologist pair, completed follow-up sessions are numbered from the
+   scheme start; 1-5 earn nothing, 6-10 earn Rs 50 each, 11 onward Rs 100 each (replacing the Rs 50). Corrections to
+   sessions of closed months come back as adjustments (adjustment_items / adjustment_amount) in the first open month. */
 
 export const CLINIC_TIME_ZONE = "Asia/Kolkata"; // public.clinic_timezone()
 
@@ -19,11 +22,22 @@ export const INCENTIVE_RULES = Object.freeze({
   schemeStart: INCENTIVE_START_MONTH,
   goalSessions: 110,
   baseAmount: 5000,
-  f5Amount: 50,
-  f10Amount: 100,
+  followUpPaidFrom: 6,
+  followUpAmount: 50,
+  followUpHigherFrom: 11,
+  followUpHigherAmount: 100,
   overtimeHourlyAmount: 250,
   maxOvertimeHours: 300,
 });
+
+// What a pair's n-th completed follow-up earns (public.incentive_follow_up_amount): 1-5 Rs 0, 6-10 Rs 50, 11+ Rs 100.
+export function followUpAmountFor(number) {
+  const n = Number(number);
+  if (!Number.isInteger(n) || n < 1) return 0;
+  if (n >= INCENTIVE_RULES.followUpHigherFrom) return INCENTIVE_RULES.followUpHigherAmount;
+  if (n >= INCENTIVE_RULES.followUpPaidFrom) return INCENTIVE_RULES.followUpAmount;
+  return 0;
+}
 
 const MONTH_KEY = /^(\d{4})-(\d{2})-01$/;
 
@@ -48,6 +62,25 @@ export function shiftMonth(key, offset) {
   const year = Math.floor(index / 12);
   const month = (index % 12) + 1;
   return `${year}-${String(month).padStart(2, "0")}-01`;
+}
+
+/* The clinic month containing `now` as instants: { key, start, end (exclusive), label, totalDays, daysLeft (today
+   included) }. The clinic (Asia/Kolkata) is UTC+05:30 all year, with no daylight saving. */
+export function clinicMonthRange(now = new Date()) {
+  const key = clinicMonthKey(now);
+  const midnight = (day) => new Date(`${day}T00:00:00+05:30`);
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: CLINIC_TIME_ZONE }).format(now); // YYYY-MM-DD
+  const start = midnight(key);
+  const end = midnight(shiftMonth(key, 1));
+  const day = 86400000;
+  return {
+    key,
+    start,
+    end,
+    label: monthLabel(key),
+    totalDays: Math.round((end - start) / day),
+    daysLeft: Math.max(0, Math.round((end - midnight(today)) / day)),
+  };
 }
 
 // "<input type=month>" value <-> month key.
@@ -94,12 +127,11 @@ const NUMBER_FIELDS = [
   "completed_sessions",
   "goal_sessions",
   "base_amount",
-  "f5_clients",
-  "f5_amount",
-  "f10_clients",
-  "f10_amount",
-  "f5_adjustment",
-  "f10_adjustment",
+  "follow_up_sessions",
+  "follow_up_paid_lower",
+  "follow_up_paid_higher",
+  "follow_up_amount",
+  "adjustment_items",
   "adjustment_amount",
   "overtime_hours",
   "overtime_amount",
@@ -115,12 +147,11 @@ export function emptyIncentiveMonth(psychologistId, month) {
     goal_sessions: INCENTIVE_RULES.goalSessions,
     goal_met: false,
     base_amount: 0,
-    f5_clients: 0,
-    f5_amount: 0,
-    f10_clients: 0,
-    f10_amount: 0,
-    f5_adjustment: 0,
-    f10_adjustment: 0,
+    follow_up_sessions: 0,
+    follow_up_paid_lower: 0,
+    follow_up_paid_higher: 0,
+    follow_up_amount: 0,
+    adjustment_items: 0,
     adjustment_amount: 0,
     overtime_hours: 0,
     overtime_amount: 0,
@@ -156,10 +187,21 @@ export function goalProgress(completed, goal = INCENTIVE_RULES.goalSessions) {
   };
 }
 
-const signed = (n) => (n > 0 ? `+${n}` : String(n));
+const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 
-/* The parts of a month's incentive, each shown separately, in display order: base, F5, F10, overtime, and an
-   adjustment line only when the month settles F5/F10 corrections of earlier (closed) months. */
+// How a month's follow-up amount was reached: "5 × ₹50 + 2 × ₹100", or why nothing was paid yet.
+export function followUpDetail(row) {
+  const r = normalizeIncentiveRow(row);
+  const parts = [];
+  if (r.follow_up_paid_lower > 0) parts.push(`${r.follow_up_paid_lower} × ${formatRupees(INCENTIVE_RULES.followUpAmount)}`);
+  if (r.follow_up_paid_higher > 0) parts.push(`${r.follow_up_paid_higher} × ${formatRupees(INCENTIVE_RULES.followUpHigherAmount)}`);
+  const done = plural(r.follow_up_sessions, "completed follow-up", "completed follow-ups");
+  if (!parts.length) return `${done}; paid from each client's ${INCENTIVE_RULES.followUpPaidFrom}th follow-up with you`;
+  return `${parts.join(" + ")} (${done})`;
+}
+
+/* The parts of a month's incentive, each shown separately, in display order: base, follow-ups, overtime, and an
+   adjustment line only when the month settles corrections to sessions of earlier (closed) months. */
 export function incentiveBreakdown(row) {
   const r = normalizeIncentiveRow(row);
   const lines = [
@@ -170,16 +212,10 @@ export function incentiveBreakdown(row) {
       amount: r.base_amount,
     },
     {
-      key: "f5",
-      label: "F5 incentive",
-      detail: `${r.f5_clients} ${r.f5_clients === 1 ? "client" : "clients"} reached a 5th session × ${formatRupees(INCENTIVE_RULES.f5Amount)}`,
-      amount: r.f5_amount,
-    },
-    {
-      key: "f10",
-      label: "F10 incentive",
-      detail: `${r.f10_clients} ${r.f10_clients === 1 ? "client" : "clients"} reached a 10th session × ${formatRupees(INCENTIVE_RULES.f10Amount)}`,
-      amount: r.f10_amount,
+      key: "follow-up",
+      label: "Follow-up incentive",
+      detail: followUpDetail(r),
+      amount: r.follow_up_amount,
     },
     {
       key: "overtime",
@@ -188,14 +224,11 @@ export function incentiveBreakdown(row) {
       amount: r.overtime_amount,
     },
   ];
-  if (r.f5_adjustment !== 0 || r.f10_adjustment !== 0 || r.adjustment_amount !== 0) {
-    const parts = [];
-    if (r.f5_adjustment !== 0) parts.push(`F5 ${signed(r.f5_adjustment)}`);
-    if (r.f10_adjustment !== 0) parts.push(`F10 ${signed(r.f10_adjustment)}`);
+  if (r.adjustment_items !== 0 || r.adjustment_amount !== 0) {
     lines.push({
       key: "adjustment",
       label: "Earlier-month adjustment",
-      detail: `${parts.join(", ")}: corrections to sessions in months already closed`,
+      detail: `${plural(r.adjustment_items, "correction", "corrections")} to follow-ups in months already closed`,
       amount: r.adjustment_amount,
     });
   }
@@ -216,13 +249,12 @@ export function summarizeIncentives(rows) {
       else sum.pending += row.total_amount;
       sum.total += row.total_amount;
       sum.base += row.base_amount;
-      sum.f5 += row.f5_amount;
-      sum.f10 += row.f10_amount;
+      sum.followUp += row.follow_up_amount;
       sum.overtime += row.overtime_amount;
       sum.adjustment += row.adjustment_amount;
       return sum;
     },
-    { finalised: 0, pending: 0, total: 0, base: 0, f5: 0, f10: 0, overtime: 0, adjustment: 0 }
+    { finalised: 0, pending: 0, total: 0, base: 0, followUp: 0, overtime: 0, adjustment: 0 }
   );
 }
 
@@ -231,8 +263,8 @@ export function summarizeIncentives(rows) {
      first-target        first month the 110-session target was reached
      target:<month>      every month the target was reached
      (only scheme months, from INCENTIVE_START_MONTH, count)
-     f5-milestone        clients who reached a 5th session (first month, running count incl. adjustments)
-     f10-milestone       clients who reached a 10th session (first month, running count)
+     follow-up-incentive first month with a paid follow-up (6th+ with a client); count = paid follow-ups so far
+     follow-up-higher    first month with a Rs 100 follow-up (11th+ with a client); count = those paid so far
      best-month          highest monthly completed-session count (earliest month on a tie) */
 export function deriveAchievements(rows) {
   // One row per month (a closed snapshot wins over any other row for the same month).
@@ -268,17 +300,18 @@ export function deriveAchievements(rows) {
   );
 
   [
-    ["f5", "f5_clients", "f5_adjustment", "F5 milestone", "a 5th session"],
-    ["f10", "f10_clients", "f10_adjustment", "F10 milestone", "a 10th session"],
-  ].forEach(([key, field, adjustmentField, title, what]) => {
-    const earned = months.filter((row) => row[field] + Math.max(0, row[adjustmentField]) > 0);
-    // Net clients paid (late payments add, reversals subtract); never shown below zero.
-    const count = months.reduce((sum, row) => sum + row[field] + row[adjustmentField], 0);
-    if (!earned.length || count <= 0) return;
+    ["follow-up-incentive", (row) => row.follow_up_paid_lower + row.follow_up_paid_higher, "Follow-up incentive earned",
+      (n) => `${plural(n, "paid follow-up", "paid follow-ups")} so far`],
+    ["follow-up-higher", (row) => row.follow_up_paid_higher, `${formatRupees(INCENTIVE_RULES.followUpHigherAmount)} follow-up rate reached`,
+      (n) => `${plural(n, "follow-up", "follow-ups")} paid at ${formatRupees(INCENTIVE_RULES.followUpHigherAmount)} (a client's ${INCENTIVE_RULES.followUpHigherFrom}th or later) so far`],
+  ].forEach(([key, countOf, title, describe]) => {
+    const earned = months.filter((row) => countOf(row) > 0);
+    if (!earned.length) return;
+    const count = months.reduce((sum, row) => sum + countOf(row), 0);
     add({
-      key: `${key}-milestone`,
+      key,
       title,
-      detail: `${count} ${count === 1 ? "client has" : "clients have"} reached ${what} with you, first in ${monthLabel(earned[0].month)}.`,
+      detail: `${describe(count)}, first in ${monthLabel(earned[0].month)}.`,
       month: earned[0].month,
       count,
     });
@@ -305,8 +338,8 @@ export function monthIndicators(row, allRows = []) {
   const previousBest = others.reduce((max, other) => Math.max(max, other.completed_sessions), 0);
   const out = [];
   if (r.goal_met) out.push({ key: "target", label: "Target reached", tone: "success" });
-  if (r.f5_clients > 0) out.push({ key: "f5", label: `F5 × ${r.f5_clients}`, tone: "info" });
-  if (r.f10_clients > 0) out.push({ key: "f10", label: `F10 × ${r.f10_clients}`, tone: "info" });
+  const paidFollowUps = r.follow_up_paid_lower + r.follow_up_paid_higher;
+  if (paidFollowUps > 0) out.push({ key: "follow-ups", label: `Paid follow-ups × ${paidFollowUps}`, tone: "info" });
   if (r.completed_sessions > 0 && r.completed_sessions > previousBest && others.length > 0) {
     out.push({ key: "best", label: "Personal best", tone: "success" });
   }
@@ -343,4 +376,45 @@ export function adminMonthRows(psychologists, rows, month) {
 // A scheme month can be closed once it has ended (the database refuses otherwise; it also requires the order).
 export function canCloseMonth(month, now = new Date()) {
   return isIncentiveMonth(month) && month < clinicMonthKey(now);
+}
+
+/* The admin page's Close month button: "hidden" when the month is already closed or incentive tracking is not set up
+   (migration 20261211184322 not applied); "disabled" while loading, after a failed load, or before the month has ended
+   (clinic time); otherwise "enabled". The database still refuses an invalid close on its own. */
+export function closeMonthButton({ month, closed = false, loading = false, missing = false, failed = false, now = new Date() }) {
+  if (closed || missing) return "hidden";
+  return !loading && !failed && canCloseMonth(month, now) ? "enabled" : "disabled";
+}
+
+/* Per-client follow-up detail of one month from psychologist_incentive_follow_up_items rows: one entry per client with
+   the follow-ups paid at each rate, their total, any correction to closed months, and the latest follow-up number.
+   Sorted by amount (highest first), then name. */
+export function groupFollowUpItems(items) {
+  const byClient = new Map();
+  (items || []).forEach((item) => {
+    if (!item) return;
+    const amount = Number(item.amount) || 0;
+    const key = item.client_id || "unknown";
+    const entry = byClient.get(key) || {
+      clientId: item.client_id || null,
+      name: item.client_name || "Client",
+      lower: 0,
+      higher: 0,
+      amount: 0,
+      adjustment: 0,
+      adjustmentItems: 0,
+      lastNumber: 0,
+    };
+    if (item.is_adjustment) {
+      entry.adjustment += amount;
+      entry.adjustmentItems += 1;
+    } else {
+      entry.amount += amount;
+      if (amount === INCENTIVE_RULES.followUpHigherAmount) entry.higher += 1;
+      else if (amount === INCENTIVE_RULES.followUpAmount) entry.lower += 1;
+    }
+    entry.lastNumber = Math.max(entry.lastNumber, Number(item.follow_up_number) || 0);
+    byClient.set(key, entry);
+  });
+  return [...byClient.values()].sort((a, b) => b.amount + b.adjustment - (a.amount + a.adjustment) || a.name.localeCompare(b.name));
 }

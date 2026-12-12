@@ -350,3 +350,22 @@ back to how it was (details cleared). The reason now lives only in `no_follow_up
 - Apply order on production was: Sariga's 202612040001–0006 and 20261205120000, then Aavani's 20261204120000–150000,
   then this. A fresh database replayed strictly by file name trips the `record_attendance` guard in 20261205120000;
   replay in the order above.
+
+## 20261211184322_psychologist_incentives.sql (Aswathy): APPLIED to production 2026-12-11 18:43 UTC
+
+Production migration history: version `20261211184322`, name `20261212100000_psychologist_incentives` (the file's
+earlier proposed name; its header and database comments still say `20261212100000`). The file is exactly what production
+ran (checked against `supabase migration fetch --remote`); do not edit it, fix forward with a new migration.
+- Rules (one place: `incentive_rates()`): from 1 Dec 2026, 110 completed sessions in a clinic month earn Rs 5,000 once;
+  per client-psychologist pair, completed follow-ups 6-10 earn Rs 50 each and from the 11th Rs 100 each (replacing the
+  Rs 50); overtime Rs 250/hour, entered by an admin (`set_psychologist_overtime`).
+- Month closing (`close_incentive_month`, admin only, in order, refused while Scheduled sessions remain) freezes
+  snapshots. A per-session follow-up ledger stops double payment; corrections to closed months are settled as adjustments
+  in the next open month. Views are security_invoker: admins see all, a psychologist only their own.
+- Adds two triggers: `sessions_incentive_month_guard` and `zzz_appointments_incentive_reschedule_guard` (month locks,
+  closed-month rules). No appointment or attendance permission changes: psychologists still mark their own sessions
+  attended.
+- Tests (disposable Postgres only): `psychologist_incentives_test.sql`, `psychologist_incentives_concurrency.mjs` (R1-R12),
+  `psychologist_attendance_permissions_test.sql`.
+- `proposed/20261206120000_follow_up_lifecycle_m2_part1.sql` pins the exact `sessions` / `appointments` trigger lists in
+  its self-check, so it must be updated for the two triggers above before it can be applied.

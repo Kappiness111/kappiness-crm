@@ -2,13 +2,16 @@
 
 import { useEffect, useState } from "react";
 import { Badge } from "../ui/StatusBadges";
+import FollowUpBreakdown from "./FollowUpBreakdown";
 import IncentiveBreakdown from "./IncentiveBreakdown";
-import { describeAppointmentError, isMissingBackend } from "../../lib/appointmentsApi";
+import { describeAppointmentError } from "../../lib/appointmentsApi";
+import { classifyLoadError } from "../../lib/backendErrors";
 import { clinicMonthKey, goalProgress, INCENTIVE_START_MONTH, isIncentiveMonth, monthIndicators, monthLabel, monthRow } from "../../lib/incentives";
 import { listIncentiveMonths } from "../../lib/incentivesApi";
 
 /* Psychologist dashboard, top right: this clinic month's completed sessions against the 110-session goal, the
-   incentive breakdown and achievement indicators. Only the signed-in psychologist's own rows are readable (RLS). */
+   incentive breakdown (base status, follow-ups at each rate, overtime hours and amount, total), the follow-ups per
+   client and achievement indicators. Only the signed-in psychologist's own rows are readable (RLS). */
 export default function IncentiveGoalCard({ psychologistId, now }) {
   const month = clinicMonthKey(now);
   const [state, setState] = useState({ status: "loading", rows: [], message: "" });
@@ -21,12 +24,12 @@ export default function IncentiveGoalCard({ psychologistId, now }) {
         if (!cancelled) setState({ status: "ready", rows, message: "" });
       })
       .catch((error) => {
-        console.error("Failed to load incentives:", error);
+        const status = classifyLoadError(error, "Failed to load incentives:"); // "missing" is expected: not logged
         if (!cancelled) {
           setState({
-            status: isMissingBackend(error) ? "missing" : "error",
+            status,
             rows: [],
-            message: describeAppointmentError(error, "Could not load your incentives."),
+            message: status === "missing" ? "" : describeAppointmentError(error, "Could not load your incentives."),
           });
         }
       });
@@ -35,7 +38,7 @@ export default function IncentiveGoalCard({ psychologistId, now }) {
     };
   }, [psychologistId]);
 
-  if (state.status === "missing") return null; // migration 20261207120000 not applied yet: the rest of the dashboard works
+  if (state.status === "missing") return null; // migration 20261211184322 not applied yet: the rest of the dashboard works
 
   const row = monthRow(state.rows, psychologistId, month);
   const progress = goalProgress(row.completed_sessions, row.goal_sessions);
@@ -76,7 +79,8 @@ export default function IncentiveGoalCard({ psychologistId, now }) {
             </small>
           </div>
           {/* No amounts until loaded: a ₹0 placeholder would read as "nothing earned". */}
-          {loading ? null : <IncentiveBreakdown row={row} compact />}
+          {loading ? null : <IncentiveBreakdown row={row} />}
+          {loading ? null : <FollowUpBreakdown psychologistId={psychologistId} month={month} compact />}
           {indicators.length > 0 && (
             <div className="incentive-badges" aria-label="Achievements this month">
               {indicators.map((item) => (
