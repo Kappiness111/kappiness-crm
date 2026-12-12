@@ -81,6 +81,14 @@ export async function recordReminderDelivery(reminderId, values) {
   return Array.isArray(data) ? data[0] : data;
 }
 
+// A reminder call that was not picked up: it stays open to call again and the tries are counted.
+export async function recordReminderNoAnswer(reminderId) {
+  const supabase = createClient();
+  const { data, error } = await supabase.rpc("record_reminder_no_answer", { p_reminder_id: reminderId });
+  if (error) throw error;
+  return Array.isArray(data) ? data[0] : data;
+}
+
 // values: { response, note?, respondedAt?: Date|string }
 export async function recordReminderResponse(reminderId, values) {
   const supabase = createClient();
@@ -105,7 +113,7 @@ export async function listDueReminders(until = null) {
   const { data, error } = await supabase
     .from("appointment_reminders")
     .select(`${COLUMNS}, appointment:appointments(id, status, starts_at, psychologist_id, client:clients(id, full_name, phone))`)
-    .eq("delivery_status", "Pending")
+    .in("delivery_status", ["Pending", "Failed"]) // Failed = a call not picked up, still to try again
     .lte("due_at", end.toISOString())
     .order("due_at", { ascending: true })
     .limit(50);
