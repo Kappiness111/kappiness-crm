@@ -1,6 +1,6 @@
 "use client";
 
-import { isCallReminder, reminderLabel, reminderMessage } from "../../lib/reminderSteps";
+import { isCallReminder, noAnswerTries, reminderLabel, reminderMessage } from "../../lib/reminderSteps";
 import { useEffect, useRef, useState } from "react";
 import Dialog from "../Dialog";
 import Icon from "../Icon";
@@ -704,16 +704,19 @@ export default function ClinicDashboard({
                     Session {shortDay(row.appointment.starts_at)}, {clock(row.appointment.starts_at)}
                   </small>
                 </span>
-                <span className={`cd-prio ${late ? "is-high" : "is-medium"}`}>{late ? "Due now" : `By ${clock(row.due_at)}`}</span>
+                <span className={`cd-prio ${late || noAnswerTries(row) ? "is-high" : "is-medium"}`}>
+                  {noAnswerTries(row) ? "No answer · call again" : late ? "Due now" : `By ${clock(row.due_at)}`}
+                </span>
                 {row.appointment.client?.phone && isCallReminder(row.reminder_number) ? (
-                  <a
-                    className="cd-mini"
-                    href={tel(row.appointment.client.phone)}
-                    onClick={() => void markSent(row)}
-                    aria-label={`Call ${row.appointment.client.full_name} to confirm`}
-                  >
-                    <Icon name="phone" /> Call
-                  </a>
+                  <>
+                    {/* Calling only opens the dialler; the answer is recorded on the Appointments page. */}
+                    <a className="cd-mini" href={tel(row.appointment.client.phone)} aria-label={`Call ${row.appointment.client.full_name}`}>
+                      <Icon name="phone" /> Call
+                    </a>
+                    <button type="button" className="cd-mini" onClick={onSeeReminders}>
+                      Update
+                    </button>
+                  </>
                 ) : row.appointment.client?.phone ? (
                   <a
                     className="cd-mini"
