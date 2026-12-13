@@ -540,6 +540,12 @@ export default function PsychologistOverview({ psychologistId, name, now, onNavi
         </section>
       </div>
 
+      {/* Order: today -> schedule and follow-ups -> this month's incentive -> trends (charts last). */}
+      <section className="dash-incentives" aria-label="This month's incentive">
+        <IncentiveProgressCard psychologistId={psychologistId} now={now} />
+        <IncentiveGoalCard psychologistId={psychologistId} now={now} />
+      </section>
+
       <div className="dash-grid halves">
         <section className="dash-card">
           <header className="dash-card-head">
@@ -581,11 +587,6 @@ export default function PsychologistOverview({ psychologistId, name, now, onNavi
         </section>
       </div>
 
-      {/* Incentives come after the day's work, so today's sessions stay near the top. */}
-      <section className="dash-incentives" aria-label="Incentives">
-        <IncentiveGoalCard psychologistId={psychologistId} now={now} />
-        <IncentiveProgressCard psychologistId={psychologistId} now={now} />
-      </section>
     </div>
   );
 }
