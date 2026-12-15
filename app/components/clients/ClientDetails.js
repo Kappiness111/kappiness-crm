@@ -28,6 +28,7 @@ import CommunicationPanel from "../communication/CommunicationPanel";
 import { formatDate, formatDateTime, formatTime } from "../../lib/leads";
 import { appointmentStatusLabel, sessionStatusLabel } from "../../lib/statusLabels";
 import { isFollowUpSession, listRecommendations, listSessionNotes, listSessions, recommendationState } from "../../lib/sessionsApi";
+import { formatTimeOfDay } from "../../lib/calendar";
 
 /* Client profile: personal and contact details, assigned psychologist, service, appointments (upcoming and
    history, with every status change), sessions, follow-up recommendations and the original lead history.
@@ -586,7 +587,7 @@ export default function ClientDetails({ clientId, viewer, psychologists = [], on
                     <div className="rec-main">
                       <strong>
                         {formatDate(rec.recommended_date)}
-                        {rec.recommended_time ? `, ${String(rec.recommended_time).slice(0, 5)}` : ""}
+                        {rec.recommended_time ? `, ${formatTimeOfDay(rec.recommended_time)}` : ""}
                       </strong>
                       <span className={`badge rec-${recState}`}>{recState === "overdue" ? "Overdue" : rec.status}</span>
                       {rec.priority !== "Normal" && <span className="badge tone-warning">{rec.priority}</span>}

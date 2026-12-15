@@ -85,7 +85,7 @@ export function describeLeave(row) {
   const start = new Date(row.starts_at);
   const end = new Date(row.ends_at);
   const day = (date) => date.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
-  const clock = (date) => date.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+  const clock = (date) => date.toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit", hour12: true }).toUpperCase();
   const wholeDays = start.getHours() === 0 && start.getMinutes() === 0 && end.getHours() === 0 && end.getMinutes() === 0;
   if (wholeDays) {
     const last = new Date(end.getFullYear(), end.getMonth(), end.getDate() - 1);

@@ -1,3 +1,4 @@
+import { formatTimeOfDay } from "./calendar";
 /* Plain sentences for a psychologist's weekly availability change, from the activity_log row written by
    psychologist_availability_log_change() (202612040002). details: { day_of_week, start_time, end_time, is_active,
    previous: { day_of_week, start_time, end_time, is_active } (edits only), psychologist_name, changed_by }.
@@ -9,7 +10,7 @@
      Dr Annie deactivated Monday 09:00-17:00 */
 
 const DAY_NAMES = ["", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
-const hhmm = (value) => String(value || "").slice(0, 5) || "--:--";
+const hhmm = (value) => formatTimeOfDay(value) || "--:--";
 const dayName = (value) => DAY_NAMES[Number(value)] || "A day";
 const hours = (part) => `${hhmm(part.start_time)}-${hhmm(part.end_time)}`;
 

@@ -619,7 +619,7 @@ export default function AddLeadModal({
                       <span>
                         <strong>
                           {new Date(appointment.starts_at).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" })},{" "}
-                          {new Date(appointment.starts_at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}
+                          {new Date(appointment.starts_at).toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit", hour12: true }).toUpperCase()}
                         </strong>
                         <small>
                           {(booking.psychologists.find((item) => String(item.id) === String(appointment.psychologist_id)) || {}).name || "Psychologist"}

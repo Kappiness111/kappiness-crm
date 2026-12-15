@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { createClient } from "../../../utils/supabase/client";
 import { describeSourceError } from "../../lib/notifications";
 import { nameResolvers } from "../../lib/notificationEvents";
+import { formatTimeOfDay } from "../../lib/calendar";
 
 /* How one notification is shown in the notification box and the toast: { title, description, icon, tone }.
    description: a string, or pieces [{ text, strong }] so names can be bold. Names never fall back to an email.
@@ -15,7 +16,7 @@ import { nameResolvers } from "../../lib/notificationEvents";
    Times are 24-hour with an en dash range; days come from day_of_week (1 = Monday ... 7 = Sunday). */
 
 const DAY_NAMES = ["", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
-const hhmm = (value) => String(value || "").slice(0, 5) || "--:--";
+const hhmm = (value) => formatTimeOfDay(value) || "--:--";
 const dayName = (value) => DAY_NAMES[Number(value)] || "a day";
 const range = (part) => `${hhmm(part.start_time)}–${hhmm(part.end_time)}`;
 
@@ -128,7 +129,7 @@ export function timeAgo(at, now) {
     const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
     if (when >= yesterday) return "Yesterday";
   }
-  return when.toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
+  return when.toLocaleString("en-GB", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true });
 }
 
 // Bell item id -> activity_log id ("availability-<uuid>" / "profile-<uuid>"), else null.

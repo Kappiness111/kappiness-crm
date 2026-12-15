@@ -1,5 +1,6 @@
 "use client";
 
+import TimeInput from "../ui/TimeInput";
 import { useState } from "react";
 import { dateKey } from "../../lib/calendar";
 import { RECOMMENDATION_PRIORITIES } from "../../lib/sessionsApi";
@@ -79,7 +80,7 @@ export default function FollowUpRecommendationForm({ appointment, initial = null
         </div>
         <div className="field">
           <label htmlFor="fu-time">Recommended time (optional)</label>
-          <input id="fu-time" type="time" value={values.time} onChange={setField("time")} />
+          <TimeInput id="fu-time" value={values.time} onChange={setField("time")} />
         </div>
       </div>
 

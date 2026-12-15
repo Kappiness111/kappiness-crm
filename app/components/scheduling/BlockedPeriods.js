@@ -1,5 +1,6 @@
 "use client";
 
+import TimeInput from "../ui/TimeInput";
 import { useCallback, useEffect, useState } from "react";
 import Icon from "../Icon";
 import { describeAppointmentError } from "../../lib/appointmentsApi";
@@ -163,11 +164,11 @@ export default function BlockedPeriods({ psychologistId, canManage = true, notif
               <div className="field-row">
                 <div className="field">
                   <label htmlFor="block-start">Start time</label>
-                  <input id="block-start" type="time" value={form.start} onChange={set("start")} />
+                  <TimeInput id="block-start" value={form.start} onChange={set("start")} />
                 </div>
                 <div className="field">
                   <label htmlFor="block-end">End time</label>
-                  <input id="block-end" type="time" value={form.end} onChange={set("end")} />
+                  <TimeInput id="block-end" value={form.end} onChange={set("end")} />
                 </div>
               </div>
             )}

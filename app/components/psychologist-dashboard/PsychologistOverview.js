@@ -11,7 +11,7 @@ import DailySessionCounts from "../sessions/DailySessionCounts";
 import { Badge, FollowUpStateBadge, SessionKindTag } from "../ui/StatusBadges";
 import { ACTIVE_APPOINTMENT_STATUSES, describeAppointmentError, isMissingBackend, listAppointments } from "../../lib/appointmentsApi";
 import { periodsFor, slotsForDay } from "../../lib/appointmentSlots";
-import { dateKey } from "../../lib/calendar";
+import { dateKey, formatTimeOfDay } from "../../lib/calendar";
 import { listClients } from "../../lib/clientsApi";
 import { getGreeting, formatDate, formatTime } from "../../lib/leads";
 import { listAvailability } from "../../lib/psychologistsApi";
@@ -527,7 +527,7 @@ export default function PsychologistOverview({ psychologistId, name, now, onNavi
                     title={rec.client_name}
                     onTitle={() => onOpenClient(rec.client_id)}
                     titleHint="View client profile"
-                    sub={`For ${formatDate(rec.recommended_date)}${rec.recommended_time ? `, ${String(rec.recommended_time).slice(0, 5)}` : ""}`}
+                    sub={`For ${formatDate(rec.recommended_date)}${rec.recommended_time ? `, ${formatTimeOfDay(rec.recommended_time)}` : ""}`}
                     status={<FollowUpStateBadge state={rec.state} />}
                     actionLabel="View"
                     actionHint={`View the follow-up recommended for ${rec.client_name}`}

@@ -1,5 +1,6 @@
 "use client";
 
+import TimeInput from "../ui/TimeInput";
 import { useCallback, useEffect, useState } from "react";
 import {
   decideLeaveRequest,
@@ -122,11 +123,11 @@ export function MyLeaveRequests({ psychologistId, notify, initialDay = "" }) {
               <>
                 <div className="field">
                   <label htmlFor="leave-start">From</label>
-                  <input id="leave-start" type="time" step={300} value={values.startTime} onChange={set("startTime")} />
+                  <TimeInput id="leave-start" value={values.startTime} onChange={set("startTime")} />
                 </div>
                 <div className="field">
                   <label htmlFor="leave-end">To</label>
-                  <input id="leave-end" type="time" step={300} value={values.endTime} onChange={set("endTime")} />
+                  <TimeInput id="leave-end" value={values.endTime} onChange={set("endTime")} />
                 </div>
               </>
             ) : (

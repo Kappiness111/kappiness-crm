@@ -1,5 +1,6 @@
 "use client";
 
+import TimeInput from "./TimeInput";
 import { useState } from "react";
 import { formatClock } from "../../lib/calendar";
 
@@ -62,21 +63,15 @@ export default function CustomTimePicker({ id, check, selected = null, onPick, d
         Custom start time
       </label>
       <div className="ct-row">
-        <input
+        <TimeInput
           id={id}
-          type="time"
-          step={300}
           value={time}
           disabled={disabled}
-          autoFocus
-          aria-invalid={Boolean(error)}
-          aria-describedby={error ? `${id}-error` : undefined}
+          invalid={Boolean(error)}
+          describedBy={error ? `${id}-error` : undefined}
           onChange={(event) => {
             setTime(event.target.value);
             setError("");
-          }}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") apply(event);
           }}
         />
         <button type="button" className="primary-button ct-use" disabled={disabled || !time} onClick={apply}>

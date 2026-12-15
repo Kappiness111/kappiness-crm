@@ -732,7 +732,7 @@ export default function DashboardPage() {
     if (checklist && checklist.client_arrived) {
       return (
         <span className="ap-arrived" title="Client arrived">
-          <Icon name="checkCircle" /> Arrived {checklist.client_arrived_at ? new Date(checklist.client_arrived_at).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" }) : ""}
+          <Icon name="checkCircle" /> Arrived {checklist.client_arrived_at ? new Date(checklist.client_arrived_at).toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit", hour12: true }).toUpperCase() : ""}
         </span>
       );
     }

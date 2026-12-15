@@ -77,11 +77,19 @@ export function formatClock(date) {
     .replace(/\s?(am|pm)/i, (match) => ` ${match.trim().toUpperCase()}`);
 }
 
-// 24-hour clock for the calendar views only (month, week, day and schedule views): "09:05", "14:30".
+// Clock for the calendar views (month, week, day and schedule views). The clinic uses AM / PM everywhere: "9:05 AM".
 export function formatClock24(date) {
   const value = date instanceof Date ? date : new Date(date);
   if (Number.isNaN(value.getTime())) return "";
-  return `${String(value.getHours()).padStart(2, "0")}:${String(value.getMinutes()).padStart(2, "0")}`;
+  return formatClock(value);
+}
+
+// A stored time of day ("14:30" or "14:30:00") shown as "2:30 PM".
+export function formatTimeOfDay(value) {
+  const match = /^(\d{1,2}):(\d{2})/.exec(String(value || ""));
+  if (!match) return "";
+  const h24 = Number(match[1]);
+  return `${h24 % 12 === 0 ? 12 : h24 % 12}:${match[2]} ${h24 >= 12 ? "PM" : "AM"}`;
 }
 
 // Day heading for day-wise lists: "Today, 14 Nov 2026", "Tomorrow, …", "Yesterday, …", else "Mon, 16 Nov 2026".

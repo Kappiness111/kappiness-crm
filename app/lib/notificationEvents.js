@@ -16,6 +16,7 @@
 
 import { createClient } from "../../utils/supabase/client";
 import { describeSourceError } from "./notifications";
+import { formatTimeOfDay } from "./calendar";
 
 const DAY = 24 * 3600000;
 export const TEAM_MEMBER = "A team member";
@@ -29,7 +30,7 @@ export const EVENT_CATEGORIES = {
 };
 
 const when = (value) =>
-  new Date(value).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hour12: false });
+  new Date(value).toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true });
 const day = (value) => new Date(value).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
 // Follow-up times use the 12-hour AM/PM form of the follow-up time picker: "04:00 PM".
 const time12 = (value) => new Date(value).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", hour12: true }).toUpperCase();
@@ -92,7 +93,7 @@ const STATUS_EVENTS = {
 };
 
 const DAY_NAMES = ["", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
-const hhmm = (value) => String(value || "").slice(0, 5) || "--:--";
+const hhmm = (value) => formatTimeOfDay(value) || "--:--";
 
 // me: { id } of the signed-in account; changes it made are left out (no notifications about your own actions).
 export async function loadNotificationEvents(now = new Date(), me = {}) {

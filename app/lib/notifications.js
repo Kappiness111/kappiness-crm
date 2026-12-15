@@ -32,7 +32,7 @@ const READ_KEY = "kappiness-notifications-read";
 
 function fmt(value) {
   const d = new Date(value);
-  return d.toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+  return d.toLocaleString("en-GB", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true });
 }
 
 // The useful parts of a Supabase / fetch error. Logging the error object itself shows "{}" in the browser console,
@@ -212,7 +212,7 @@ export async function loadNotifications(now = new Date(), me = {}) {
     items.push({
       id: `upcoming-${row.id}-${row.starts_at}`,
       category: "appointment",
-      title: `${name(row)} at ${new Date(row.starts_at).toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit" })}`,
+      title: `${name(row)} at ${new Date(row.starts_at).toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit", hour12: true })}`,
       message: `${row.service_type || "Appointment"} on ${fmt(row.starts_at)} · ${row.status === "Confirmed" ? "Confirmed by client" : "Awaiting client confirmation"}`,
       at: row.starts_at,
       href: "/?view=Confirmed",

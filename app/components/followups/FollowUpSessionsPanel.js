@@ -17,6 +17,7 @@ import { filterRecommendationsBySessionDate } from "../../lib/followUpRecordView
 import { formatDate, formatTime } from "../../lib/leads";
 import { listReminders } from "../../lib/remindersApi";
 import { closeRecommendation, listRecommendations, updateRecommendation } from "../../lib/sessionsApi";
+import { formatTimeOfDay } from "../../lib/calendar";
 
 const VIEWS = [
   { id: "action", label: "Needs attention", count: "needsAction" },
@@ -269,7 +270,7 @@ export default function FollowUpSessionsPanel({
                     {!psychologistId && <td>{psychologistNames[row.psychologistId] || "—"}</td>}
                     <td>
                       {formatDate(row.recommendation.recommended_date)}
-                      {row.recommendation.recommended_time ? <small className="muted"> {String(row.recommendation.recommended_time).slice(0, 5)}</small> : null}
+                      {row.recommendation.recommended_time ? <small className="muted"> {formatTimeOfDay(row.recommendation.recommended_time)}</small> : null}
                       {row.recommendation.priority !== "Normal" && (
                         <span className="block">
                           <Badge tone="warning">{row.recommendation.priority}</Badge>

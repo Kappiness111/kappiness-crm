@@ -242,7 +242,7 @@ export default function ScheduleBoard({ viewer, notify, onOpenClient, compact = 
 
   function freeSlot(day, slot) {
     const block = slot.block;
-    const range = `${new Date(block.starts_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })} – ${new Date(block.ends_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}`;
+    const range = `${new Date(block.starts_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true })} – ${new Date(block.ends_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true })}`;
     setConfirm({
       title: "Make this time available again",
       body: `This removes the blocked period ${range}${block.reason ? ` (${block.reason})` : ""} for ${day.psychologist.name}. Every slot inside that period becomes bookable again.`,
@@ -268,7 +268,7 @@ export default function ScheduleBoard({ viewer, notify, onOpenClient, compact = 
       setConfirm({
         title: `Remove ${day.psychologist.name}'s leave`,
         body: `These blocked periods will be removed in full: ${day.blocks
-          .map((b) => `${new Date(b.starts_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })} – ${new Date(b.ends_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit" })}${b.reason ? ` (${b.reason})` : ""}`)
+          .map((b) => `${new Date(b.starts_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true })} – ${new Date(b.ends_at).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", hour12: true })}${b.reason ? ` (${b.reason})` : ""}`)
           .join("; ")}. ${day.psychologist.name} becomes bookable again for those times.`,
         label: "Remove leave",
         run: async () => {

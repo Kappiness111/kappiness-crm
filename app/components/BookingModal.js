@@ -10,7 +10,7 @@ import CustomTimePicker from "./ui/CustomTimePicker";
 import ClientCombobox from "./ui/ClientCombobox";
 import { NOTES_LIMIT, formatDateTime } from "../lib/leads";
 import { checkCustomTime, dayHasFreeSlot, periodsFor, slotsForDay } from "../lib/appointmentSlots";
-import { formatClock, isoWeekday, startOfDay } from "../lib/calendar";
+import { formatClock, isoWeekday, startOfDay, formatTimeOfDay } from "../lib/calendar";
 import { clientIdLabel } from "../lib/clientsApi";
 
 /* Book a new appointment or reschedule an existing one.
@@ -310,7 +310,7 @@ export function BookingForm({
               <div>
                 <strong>
                   Recommended for {new Date(`${recommendation.recommended_date}T00:00`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })}
-                  {recommendation.recommended_time ? ` at ${String(recommendation.recommended_time).slice(0, 5)}` : ""}
+                  {recommendation.recommended_time ? ` at ${formatTimeOfDay(recommendation.recommended_time)}` : ""}
                 </strong>
                 {recommendation.recommendation}
               </div>

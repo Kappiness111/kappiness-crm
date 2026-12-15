@@ -1,5 +1,6 @@
 "use client";
 
+import TimeInput from "../ui/TimeInput";
 import { useState } from "react";
 import { DAYS, validateAvailability } from "../../lib/psychologists";
 import Dialog from "./Dialog";
@@ -74,23 +75,11 @@ export default function AvailabilityForm({ period, defaultDay = 1, existingPerio
         <div className="field-row">
           <div className="field">
             <label htmlFor="avail-start">Start time <span className="required">*</span></label>
-            <input
-              id="avail-start"
-              type="time"
-              aria-invalid={Boolean(showError("start_time"))}
-              value={draft.start_time}
-              onChange={setField("start_time")}
-                          />
+            <TimeInput id="avail-start" invalid={Boolean(showError("start_time"))} value={draft.start_time} onChange={setField("start_time")} />
           </div>
           <div className="field">
             <label htmlFor="avail-end">End time <span className="required">*</span></label>
-            <input
-              id="avail-end"
-              type="time"
-              aria-invalid={Boolean(showError("end_time"))}
-              value={draft.end_time}
-              onChange={setField("end_time")}
-                          />
+            <TimeInput id="avail-end" invalid={Boolean(showError("end_time"))} value={draft.end_time} onChange={setField("end_time")} />
           </div>
         </div>
         {showError("start_time") ? <p className="field-error" role="alert">{errors.start_time}</p> : null}

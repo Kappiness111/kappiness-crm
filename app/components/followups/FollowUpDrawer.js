@@ -9,6 +9,7 @@ import { Badge, FollowUpStateBadge } from "../ui/StatusBadges";
 import { formatDate, formatDateTime, formatTime } from "../../lib/leads";
 import { listReminderEvents } from "../../lib/remindersApi";
 import { appointmentStatusLabel } from "../../lib/statusLabels";
+import { formatTimeOfDay } from "../../lib/calendar";
 
 /* Everything about one follow-up session: the recommendation, the current booking and its actions, earlier
    bookings (released slots), and the two reminders with their history. */
@@ -92,7 +93,7 @@ export default function FollowUpDrawer({
             <dt>Recommended for</dt>
             <dd>
               {formatDate(rec.recommended_date)}
-              {rec.recommended_time ? `, ${String(rec.recommended_time).slice(0, 5)}` : ""}
+              {rec.recommended_time ? `, ${formatTimeOfDay(rec.recommended_time)}` : ""}
               {rec.priority !== "Normal" ? (
                 <>
                   {" "}
