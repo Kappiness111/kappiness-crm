@@ -3,13 +3,13 @@
 import { normalizePhone } from "./phone.js";
 
 // These values must match the leads_status_check constraint and the update_lead_with_history RPC
-// (supabase/migrations/20261123150448_lead_status_workflow_eight_statuses.sql).
+// (supabase/migrations/20261216120000_lead_statuses_will_inform_previous_client.sql).
 export const STATUSES = [
   "New Lead",
-  "Contacted",
+  "Will Inform",
   "Interested",
-  "Follow-up Required",
-  "Awaiting Confirmation",
+  "Yet to Confirm",
+  "Previous Client",
   "Confirmed",
   "Not Interested",
   "Lost Lead",
@@ -18,20 +18,45 @@ export const STATUSES = [
 export const CLOSED_STATUSES = ["Not Interested", "Lost Lead"];
 export const DEFAULT_STATUS = "New Lead";
 // Leads in these statuses have no confirmed appointment yet.
-export const UNCONFIRMED_STATUSES = ["New Lead", "Contacted", "Interested", "Follow-up Required", "Awaiting Confirmation"];
+export const UNCONFIRMED_STATUSES = ["New Lead", "Will Inform", "Interested", "Yet to Confirm", "Previous Client"];
 export const CONFIRMED_STATUS = "Confirmed";
 export const LOST_STATUS = "Lost Lead";
+export const YET_TO_CONFIRM_STATUS = "Yet to Confirm";
+export const PREVIOUS_CLIENT_STATUS = "Previous Client";
 // Both closed statuses need a reason (leads.not_converted_reason); the database refuses them without one.
 export const REASON_REQUIRED_STATUSES = ["Not Interested", "Lost Lead"];
 
+// A New Lead must always have its next follow-up time, so nobody forgets to call back.
+export const FOLLOW_UP_REQUIRED_STATUSES = ["New Lead"];
+export function needsNextFollowUp(status) {
+  return FOLLOW_UP_REQUIRED_STATUSES.includes(status);
+}
+export const NEXT_FOLLOW_UP_REQUIRED = "Set the next follow-up for a new lead.";
+
+// Previous clients: staff type which follow-up session this enquiry is about (leads.follow_up_number).
+export const FOLLOW_UP_NUMBER_MAX = 999;
+export function followUpNumberError(status, value) {
+  if (status !== PREVIOUS_CLIENT_STATUS) return "";
+  const text = String(value ?? "").trim();
+  if (!text) return "Enter the follow-up number.";
+  if (!/^\d+$/.test(text) || Number(text) < 1 || Number(text) > FOLLOW_UP_NUMBER_MAX) return "Enter a whole number from 1 to 999.";
+  return "";
+}
+// The value saved in leads.follow_up_number: the number for a previous client, otherwise left out.
+export function followUpNumberValue(status, value) {
+  if (status !== PREVIOUS_CLIENT_STATUS) return null;
+  const text = String(value ?? "").trim();
+  return /^\d+$/.test(text) ? Number(text) : null;
+}
+
 // Allowed lead status changes. Confirmed, Not Interested and Lost Lead are final. The database trigger
-// enforce_lead_workflow (migration 20261123150448) applies the same table, so this only keeps the menus honest.
+// enforce_lead_workflow (migration 20261216120000) applies the same table, so this only keeps the menus honest.
 export const STATUS_TRANSITIONS = {
-  "New Lead": ["Contacted", "Interested", "Follow-up Required", "Awaiting Confirmation", "Confirmed", "Not Interested", "Lost Lead"],
-  Contacted: ["Interested", "Follow-up Required", "Awaiting Confirmation", "Confirmed", "Not Interested", "Lost Lead"],
-  Interested: ["Follow-up Required", "Awaiting Confirmation", "Confirmed", "Not Interested", "Lost Lead"],
-  "Follow-up Required": ["Contacted", "Interested", "Awaiting Confirmation", "Confirmed", "Not Interested", "Lost Lead"],
-  "Awaiting Confirmation": ["Follow-up Required", "Confirmed", "Not Interested", "Lost Lead"],
+  "New Lead": ["Will Inform", "Interested", "Yet to Confirm", "Previous Client", "Confirmed", "Not Interested", "Lost Lead"],
+  "Will Inform": ["Interested", "Yet to Confirm", "Previous Client", "Confirmed", "Not Interested", "Lost Lead"],
+  Interested: ["Will Inform", "Yet to Confirm", "Confirmed", "Not Interested", "Lost Lead"],
+  "Yet to Confirm": ["Will Inform", "Confirmed", "Not Interested", "Lost Lead"],
+  "Previous Client": ["Will Inform", "Interested", "Yet to Confirm", "Confirmed", "Not Interested", "Lost Lead"],
   Confirmed: [],
   "Not Interested": [],
   "Lost Lead": [],
@@ -59,7 +84,7 @@ export function canMoveStatus(from, to) {
 }
 
 // Day 23: a lead can be converted (Confirmed + client + first appointment, one transaction) only from a status that
-// may move straight to Confirmed: Interested, Follow-up Required or Awaiting Confirmation. The database
+// may move straight to Confirmed (every open status). The database
 // (convert_lead_to_appointment -> enforce_lead_workflow) applies the same rule.
 export function canConvertLead(status) {
   return status !== CONFIRMED_STATUS && (STATUS_TRANSITIONS[status] || []).includes(CONFIRMED_STATUS);

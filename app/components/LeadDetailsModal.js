@@ -14,7 +14,11 @@ import {
   LOST_REASONS,
   LOST_REASON_OTHER,
   LOST_STATUS,
+  NEXT_FOLLOW_UP_REQUIRED,
   NOTES_LIMIT,
+  PREVIOUS_CLIENT_STATUS,
+  followUpNumberError,
+  needsNextFollowUp,
   SERVICES,
   SOURCES,
   buildLostReason,
@@ -166,6 +170,7 @@ function makeDraft(lead) {
     assigned_staff: lead.assigned_staff || "",
     service_interest: lead.service_interest || SERVICES[0],
     notes: lead.notes || "",
+    follow_up_number: lead.follow_up_number == null ? "" : String(lead.follow_up_number),
   };
 }
 
@@ -186,8 +191,10 @@ function validateDraft(draft, lead) {
   ) {
     errors.contact_method = "Choose a contact method.";
   }
-  // The follow-up date is optional for every status.
-  if (draft.next_follow_up_at && !parseDate(draft.next_follow_up_at)) {
+  // The follow-up date is required for a New Lead and optional for every other status.
+  if (!draft.next_follow_up_at && needsNextFollowUp(draft.status)) {
+    errors.next_follow_up_at = NEXT_FOLLOW_UP_REQUIRED;
+  } else if (draft.next_follow_up_at && !parseDate(draft.next_follow_up_at)) {
     errors.next_follow_up_at = "Enter a valid date and time.";
   } else if (
     draft.next_follow_up_at &&
@@ -215,6 +222,8 @@ function validateDraft(draft, lead) {
     errors.assigned_psychologist_id = CONFIRM_NEEDS_PSYCHOLOGIST;
   }
   Object.assign(errors, closedReasonErrors(draft, lead));
+  const numberError = followUpNumberError(draft.status, draft.follow_up_number);
+  if (numberError) errors.follow_up_number = numberError;
   return errors;
 }
 
@@ -245,6 +254,10 @@ function describeChanges(lead, draft, psychologistNames = {}) {
 
   if (base.assigned_staff.trim() !== staff) {
     entries.push({ type: "update", text: staff ? `Assigned to ${staff}` : "Staff assignment removed" });
+  }
+
+  if (draft.status === PREVIOUS_CLIENT_STATUS && base.follow_up_number !== draft.follow_up_number.trim()) {
+    entries.push({ type: "update", text: `Follow-up number set to ${draft.follow_up_number.trim()}` });
   }
 
   const detailFields = ["source", "contact_method", "service_interest", "notes"];
@@ -427,6 +440,7 @@ export default function LeadDetailsModal({
   // Not Interested and Lost Lead need a reason first, so choosing either in the quick status menu opens a small
   // form instead of saving.
   const [lostPrompt, setLostPrompt] = useState(null); // null | { status, reason, detail, submitted }
+  const [numberPrompt, setNumberPrompt] = useState(null); // null | { number, submitted }: moving to Previous Client
   // Psychologist assignment on the Overview tab.
   const [assignDraft, setAssignDraft] = useState(() =>
     lead.assigned_psychologist_id ? String(lead.assigned_psychologist_id) : ""
@@ -606,22 +620,42 @@ export default function LeadDetailsModal({
     }
     if (isReasonRequired(newStatus)) {
       setBookingInline(null);
+      setNumberPrompt(null);
       setLostPrompt({ status: newStatus, reason: "", detail: "", submitted: false });
       return;
     }
     setLostPrompt(null);
+    // A previous client needs its follow-up number before the status is saved.
+    if (newStatus === PREVIOUS_CLIENT_STATUS) {
+      setBookingInline(null);
+      setNumberPrompt({ number: lead.follow_up_number == null ? "" : String(lead.follow_up_number), submitted: false });
+      return;
+    }
+    setNumberPrompt(null);
     void saveStatus(newStatus, "");
+  }
+
+  async function confirmPreviousClient(event) {
+    event.preventDefault();
+    if (!numberPrompt || statusSavingRef.current) return;
+    if (followUpNumberError(PREVIOUS_CLIENT_STATUS, numberPrompt.number)) {
+      setNumberPrompt({ ...numberPrompt, submitted: true });
+      document.getElementById("previous-follow_up_number")?.focus();
+      return;
+    }
+    const saved = await saveStatus(PREVIOUS_CLIENT_STATUS, "", { follow_up_number: numberPrompt.number.trim() });
+    if (saved) setNumberPrompt(null);
   }
 
   // Saves a status change. Moving into Not Interested / Lost Lead saves the reason; leaving one of them (only if the
   // workflow ever allows it) clears the old reason, and the timeline keeps it.
-  async function saveStatus(newStatus, reason) {
+  async function saveStatus(newStatus, reason, extra = {}) {
     statusSavingRef.current = true;
     setStatusSaving(true);
     setStatusError("");
 
-    const changes = { status: newStatus, ...reasonChangeFor(lead.status, newStatus, reason) };
-    const text = statusChangeText(lead.status, newStatus, reason);
+    const changes = { status: newStatus, ...reasonChangeFor(lead.status, newStatus, reason), ...extra };
+    const text = `${statusChangeText(lead.status, newStatus, reason)}${extra.follow_up_number ? ` (follow-up ${extra.follow_up_number})` : ""}`;
 
     let result = null;
     try {
@@ -715,6 +749,7 @@ export default function LeadDetailsModal({
       "assigned_psychologist_id",
       "lost_reason",
       "lost_detail",
+      "follow_up_number",
       "source",
       "contact_method",
       "next_follow_up_at",
@@ -755,6 +790,7 @@ export default function LeadDetailsModal({
         next_follow_up_at: draft.next_follow_up_at,
         service_interest: draft.service_interest,
         notes: draft.notes.trim(),
+        ...(draft.status === PREVIOUS_CLIENT_STATUS ? { follow_up_number: draft.follow_up_number.trim() } : {}),
       },
       entries
     );
@@ -979,7 +1015,9 @@ export default function LeadDetailsModal({
                 <Field id="overview-status" label="Lead status">
                   <select
                     id="overview-status"
-                    value={lostPrompt ? lostPrompt.status : bookingInline === "convert" ? CONFIRMED_STATUS : lead.status}
+                    value={
+                      lostPrompt ? lostPrompt.status : numberPrompt ? PREVIOUS_CLIENT_STATUS : bookingInline === "convert" ? CONFIRMED_STATUS : lead.status
+                    }
                     disabled={statusSaving || bookingLoading || Boolean(bookingInline) || !canUpdateStatus || statusOptions(lead.status).length <= 1}
                     aria-describedby={statusError ? "overview-status-error" : undefined}
                     onChange={(event) => changeStatus(event.target.value)}
@@ -1032,7 +1070,60 @@ export default function LeadDetailsModal({
                   </form>
                 )}
 
-                {statusSaving && !lostPrompt && (
+                {numberPrompt && (
+                  <form className="lost-prompt" noValidate onSubmit={confirmPreviousClient} aria-label="Mark lead as Previous Client">
+                    <Field
+                      id="previous-follow_up_number"
+                      label="Follow-up number"
+                      required
+                      error={numberPrompt.submitted ? followUpNumberError(PREVIOUS_CLIENT_STATUS, numberPrompt.number) || undefined : undefined}
+                      hint="Which follow-up session this is, for example 3."
+                    >
+                      <input
+                        {...fieldProps(
+                          "previous-follow_up_number",
+                          numberPrompt.submitted ? followUpNumberError(PREVIOUS_CLIENT_STATUS, numberPrompt.number) : "",
+                          "hint"
+                        )}
+                        type="number"
+                        inputMode="numeric"
+                        min={1}
+                        max={999}
+                        step={1}
+                        autoFocus
+                        value={numberPrompt.number}
+                        disabled={statusSaving}
+                        onChange={(event) => setNumberPrompt((current) => ({ ...current, number: event.target.value }))}
+                        placeholder="e.g. 3"
+                      />
+                    </Field>
+                    <div className="lost-prompt-actions">
+                      <button type="submit" className="primary-button" disabled={statusSaving}>
+                        {statusSaving ? "Saving…" : "Save as previous client"}
+                      </button>
+                      <button
+                        type="button"
+                        className="secondary-button"
+                        disabled={statusSaving}
+                        onClick={() => {
+                          setNumberPrompt(null);
+                          setStatusError("");
+                        }}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {lead.status === PREVIOUS_CLIENT_STATUS && !numberPrompt && (
+                  <div className="lost-reason-box">
+                    <span>Follow-up number</span>
+                    <strong>{lead.follow_up_number ?? "Not recorded"}</strong>
+                  </div>
+                )}
+
+                {statusSaving && !lostPrompt && !numberPrompt && (
                   <p className="subtle-text" role="status">
                     Saving…
                   </p>
@@ -1503,6 +1594,22 @@ export default function LeadDetailsModal({
                   </div>
                 )}
 
+                {draft.status === PREVIOUS_CLIENT_STATUS && (
+                  <Field id="edit-follow_up_number" label="Follow-up number" required error={visibleError("follow_up_number")}>
+                    <input
+                      {...props("follow_up_number")}
+                      type="number"
+                      inputMode="numeric"
+                      min={1}
+                      max={999}
+                      step={1}
+                      value={draft.follow_up_number}
+                      onChange={onChange("follow_up_number")}
+                      placeholder="e.g. 3"
+                    />
+                  </Field>
+                )}
+
                 <div className="field span-2">
                   {assignmentSupported ? (
                     <PsychologistPicker
@@ -1528,8 +1635,9 @@ export default function LeadDetailsModal({
                 <Field
                   id="edit-next_follow_up_at"
                   label="Next follow-up"
+                  required={needsNextFollowUp(draft.status)}
                   error={visibleError("next_follow_up_at")}
-                  hint="Optional. Leave empty if no follow up is needed."
+                  hint={needsNextFollowUp(draft.status) ? "Required for a new lead." : "Optional. Leave empty if no follow up is needed."}
                 >
                   <input
                     {...fieldProps("edit-next_follow_up_at", visibleError("next_follow_up_at"), "hint")}

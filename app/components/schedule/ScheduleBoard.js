@@ -9,6 +9,9 @@ import AppointmentSlotDialog from "./AppointmentSlotDialog";
 import DailyRoster from "./DailyRoster";
 import MasterGrid from "./MasterGrid";
 import MonthCapacity from "./MonthCapacity";
+import LowSessionsAlert from "../ui/LowSessionsAlert";
+import useAppointmentChanges from "../../lib/useAppointmentChanges";
+import { lowSessionDays } from "../../lib/sessionTarget";
 import PractitionerCard from "./PractitionerCard";
 import useAppointmentWorkflow from "../scheduling/useAppointmentWorkflow";
 import { confirmAppointment, describeAppointmentError, listAppointments } from "../../lib/appointmentsApi";
@@ -41,6 +44,14 @@ const STATUS_FILTERS = [
 const pad = (n) => String(n).padStart(2, "0");
 const toInput = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const startOfDay = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate());
+// "today", "tomorrow" or "on Monday 21 December", for the fewer-than-4-sessions alert.
+function lowDayLabel(day, now) {
+  const today = startOfDay(now || new Date());
+  const diff = Math.round((startOfDay(day) - today) / 86400000);
+  if (diff === 0) return "today";
+  if (diff === 1) return "tomorrow";
+  return `on ${day.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}`;
+}
 
 /* Psychologist Schedule & Capacity board for staff. Reads real records only; every change goes through the
    existing database functions (book, confirm, reschedule, attendance, cancel, notes, blocked periods). */
@@ -62,6 +73,7 @@ export default function ScheduleBoard({ viewer, notify, onOpenClient, compact = 
   const loadKey = `${monthKey}|${reload}`;
   const canManage = Boolean(viewer.isStaff);
   const refresh = useCallback(() => setReload((value) => value + 1), []);
+  useAppointmentChanges(refresh);
   const workflow = useAppointmentWorkflow({ viewer, onChanged: refresh, notify });
 
   useEffect(() => {
@@ -373,6 +385,10 @@ export default function ScheduleBoard({ viewer, notify, onOpenClient, compact = 
             </button>
           </div>
         </div>
+      )}
+
+      {ready && view !== "month" && startOfDay(date) >= startOfDay(now) && (
+        <LowSessionsAlert items={lowSessionDays(days)} dayLabel={lowDayLabel(date, now)} />
       )}
 
       {ready && canManage && (

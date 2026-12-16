@@ -9,8 +9,9 @@ const FOLLOW_UP_MARK = { background: "var(--surface)", color: "var(--text-2)", o
 
 /* Month calendar. getMeta(day) -> { available, count, disabled, followUps }.
    available = the day has bookable slots, count = appointments already on the day,
-   followUps (optional) = assigned follow-ups not booked yet on the day (dashed marker; legend shown only when given). */
-export default function MonthGrid({ anchor, onAnchorChange, selected, onSelect, getMeta, today, showFollowUps = false }) {
+   followUps (optional) = assigned follow-ups not booked yet on the day (dashed marker; legend shown only when given).
+   legend (optional) = text for the count badge instead of the booking legend (for example on the Leads page). */
+export default function MonthGrid({ anchor, onAnchorChange, selected, onSelect, getMeta, today, showFollowUps = false, legend = "" }) {
   const weeks = monthGrid(anchor);
   const title = anchor.toLocaleDateString("en-GB", { month: "long", year: "numeric" });
 
@@ -77,6 +78,11 @@ export default function MonthGrid({ anchor, onAnchorChange, selected, onSelect, 
         })}
       </div>
 
+      {legend ? (
+        <p className="cal-legend">
+          <span className="cal-count">n</span> {legend}
+        </p>
+      ) : (
       <p className="cal-legend">
         <span className="cal-dot" aria-hidden="true" /> Slots available
         <span className="cal-count">n</span> Booked
@@ -89,6 +95,7 @@ export default function MonthGrid({ anchor, onAnchorChange, selected, onSelect, 
           </>
         ) : null}
       </p>
+      )}
     </div>
   );
 }

@@ -79,11 +79,11 @@ BEGIN
   PERFORM pg_temp.lead('Karthik Suresh', '+91 90000 10001', 'New Lead', 'Google Ad', 'Individual counselling', NULL, now() - interval '40 minutes', NULL, NULL, 'High');
   PERFORM pg_temp.lead('Nisha Joseph', '+91 90000 10002', 'New Lead', 'Instagram', 'Couples counselling', NULL, now() - interval '3 hours');
   PERFORM pg_temp.lead('Aditya Varma', '+91 90000 10003', 'New Lead', 'Meta Ad', 'Career guidance', NULL, now() - interval '1 day');
-  PERFORM pg_temp.lead('Lakshmi Prasad', '+91 90000 10004', 'Contacted', 'Website', 'Individual counselling', NULL, now() - interval '2 days');
+  PERFORM pg_temp.lead('Lakshmi Prasad', '+91 90000 10004', 'Will Inform', 'Website', 'Individual counselling', NULL, now() - interval '2 days');
   PERFORM pg_temp.lead('Rohan Das', '+91 90000 10005', 'Interested', 'Referral', 'Family counselling', annie, now() - interval '3 days');
-  PERFORM pg_temp.lead('Priya George', '+91 90000 10006', 'Follow-up Required', 'Google Ad', 'Individual counselling', NULL, now() - interval '4 days', pg_temp.ist(d0 + 1, '11:00'));
-  PERFORM pg_temp.lead('Siddharth Rao', '+91 90000 10007', 'Follow-up Required', 'Meta Ad', 'Career guidance', NULL, now() - interval '5 days', pg_temp.ist(d0, '17:00'), NULL, 'High');
-  PERFORM pg_temp.lead('Kavya Shetty', '+91 90000 10008', 'Awaiting Confirmation', 'Instagram', 'Child & adolescent', annie, now() - interval '2 days');
+  PERFORM pg_temp.lead('Priya George', '+91 90000 10006', 'Will Inform', 'Google Ad', 'Individual counselling', NULL, now() - interval '4 days', pg_temp.ist(d0 + 1, '11:00'));
+  PERFORM pg_temp.lead('Siddharth Rao', '+91 90000 10007', 'Will Inform', 'Meta Ad', 'Career guidance', NULL, now() - interval '5 days', pg_temp.ist(d0, '17:00'), NULL, 'High');
+  PERFORM pg_temp.lead('Kavya Shetty', '+91 90000 10008', 'Yet to Confirm', 'Instagram', 'Child & adolescent', annie, now() - interval '2 days');
   PERFORM pg_temp.lead('Manoj Kumar', '+91 90000 10009', 'Not Interested', 'Google Ad', 'Individual counselling', NULL, now() - interval '8 days', NULL, 'Cost concerns');
   PERFORM pg_temp.lead('Reshma Ali', '+91 90000 10010', 'Lost Lead', 'Website', 'Couples counselling', NULL, now() - interval '12 days', NULL, 'No response after 3 calls');
 
