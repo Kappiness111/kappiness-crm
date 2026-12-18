@@ -1,10 +1,20 @@
-// Unit tests for the follow-up booking helpers (app/lib/followUpBooking.js): the slot-fit check that keeps the
-// booking dialog from offering a time the database would refuse (review finding M1), and the default service.
+// Unit tests for the follow-up booking helpers (app/lib/followUpBooking.js): the slot-fit check (working hours and
+// leave, review finding M1) and the slot-clash check (bookings and holds, including the gap after a 60 + 10
+// session) that keep the booking dialog from offering a time the database would refuse, and the default service.
 // All moments are written in UTC and checked in clinic time (Asia/Kolkata, UTC+5:30), so the results do not
 // depend on the computer's time zone. Run with: node --test tests/*.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { clinicTimeParts, defaultFollowUpService, followUpSlotFit, remainingFittingSlots } from "../app/lib/followUpBooking.js";
+import {
+  FIT_MESSAGES,
+  clinicTimeParts,
+  defaultFollowUpService,
+  followUpConfirmCheck,
+  followUpSlotCheck,
+  followUpSlotClash,
+  followUpSlotFit,
+  remainingFittingSlots,
+} from "../app/lib/followUpBooking.js";
 
 const PSY = "psy-1";
 const OTHER = "psy-2";
@@ -122,11 +132,147 @@ test("daily remaining slots leave out the slots that do not fit", () => {
   assert.equal(remainingFittingSlots(null, slots, fits), 0);
 });
 
+/* ----- slot clash: bookings and holds, with the gap after the session ----- */
+
+const INDIVIDUAL = { id: "individual", name: "Individual counselling", duration_minutes: 60, buffer_minutes: 10 };
+const booking = (from, to, blockedUntil, extra = {}) => ({
+  psychologist_id: PSY,
+  status: "Confirmed",
+  starts_at: ist(from),
+  ends_at: ist(to),
+  blocked_until: ist(blockedUntil),
+  ...extra,
+});
+const hold = (id, from, to, blockedUntil, extra = {}) => ({
+  id,
+  psychologist_id: PSY,
+  status: "Tentative",
+  proposed_starts_at: ist(from),
+  proposed_ends_at: ist(to),
+  proposed_blocked_until: ist(blockedUntil),
+  ...extra,
+});
+const clash = (start, { appointments = [], holds = [], service = INDIVIDUAL, ownFollowUpId = "fu-own" } = {}) =>
+  followUpSlotClash(start, {
+    durationMinutes: service.duration_minutes,
+    bufferMinutes: service.buffer_minutes,
+    psychologistId: PSY,
+    appointments,
+    holds,
+    ownFollowUpId,
+  });
+
+test("a 60 + 10 follow-up must not run its gap into the next booking (the view shows that slot Available)", () => {
+  const next = [booking("12:00", "13:00", "13:10")];
+  // 11:00 + 60 + 10 = 12:10, into the 12:00 booking.
+  assert.deepEqual(clash(ist("11:00"), { appointments: next }), { fits: false, reason: "clash", message: FIT_MESSAGES.clash });
+  assert.equal(clash(ist("11:01"), { appointments: next }).reason, "clash");
+  // 10:50 holds until 12:00 exactly: touching ends do not overlap.
+  assert.deepEqual(clash(ist("10:50"), { appointments: next }), { fits: true });
+  // With no gap, 11:00 would end exactly at 12:00 and fit.
+  assert.deepEqual(clash(ist("11:00"), { appointments: next, service: { ...INDIVIDUAL, buffer_minutes: 0 } }), { fits: true });
+});
+
+test("the booking before holds until its blocked_until (end + its own gap)", () => {
+  const before = [booking("10:00", "11:00", "11:10")];
+  assert.equal(clash(ist("11:00"), { appointments: before }).reason, "clash");
+  assert.equal(clash(ist("11:09"), { appointments: before }).reason, "clash");
+  assert.deepEqual(clash(ist("11:10"), { appointments: before }), { fits: true });
+  // An existing 50 + 10 booking keeps its own times: it holds until 11:00, so 11:00 is fine.
+  assert.deepEqual(clash(ist("11:00"), { appointments: [booking("10:00", "10:50", "11:00", { status: "Scheduled" })] }), { fits: true });
+  // A row without blocked_until falls back to its end plus its own buffer.
+  const noBlocked = { ...booking("10:00", "11:00", "11:10", { buffer_minutes: 10 }), blocked_until: null };
+  assert.equal(clash(ist("11:05"), { appointments: [noBlocked] }).reason, "clash");
+  assert.deepEqual(clash(ist("11:10"), { appointments: [noBlocked] }), { fits: true });
+});
+
+test("only active bookings of this psychologist count", () => {
+  for (const status of ["Cancelled", "Rescheduled", "Completed", "Missed"]) {
+    assert.deepEqual(clash(ist("11:00"), { appointments: [booking("11:30", "12:30", "12:40", { status })] }), { fits: true }, status);
+  }
+  assert.equal(clash(ist("11:00"), { appointments: [booking("11:30", "12:30", "12:40", { status: "Scheduled" })] }).reason, "clash");
+  assert.deepEqual(clash(ist("11:00"), { appointments: [booking("11:30", "12:30", "12:40", { psychologist_id: OTHER })] }), { fits: true });
+});
+
+test("other follow-ups' holds count; this follow-up's own hold and released holds do not", () => {
+  const other = [hold("fu-other", "12:00", "13:00", "13:10")];
+  assert.equal(clash(ist("11:00"), { holds: other }).reason, "clash");
+  assert.deepEqual(clash(ist("10:50"), { holds: other }), { fits: true });
+  assert.equal(clash(ist("11:00"), { holds: [hold("fu-other", "12:00", "13:00", "13:10", { status: "Pending Confirmation" })] }).reason, "clash");
+  // Moving this follow-up's own hold is allowed.
+  assert.deepEqual(clash(ist("11:30"), { holds: [hold("fu-own", "12:00", "13:00", "13:10")] }), { fits: true });
+  // A hold that was released or booked is no longer a hold; another psychologist's hold does not count.
+  assert.deepEqual(clash(ist("11:00"), { holds: [hold("fu-x", "12:00", "13:00", "13:10", { status: "Upcoming" })] }), { fits: true });
+  assert.deepEqual(clash(ist("11:00"), { holds: [hold("fu-x", "12:00", "13:00", "13:10", { psychologist_id: OTHER })] }), { fits: true });
+});
+
+test("the clash check refuses without a service or a valid time", () => {
+  assert.equal(followUpSlotClash(ist("11:00"), { durationMinutes: null, psychologistId: PSY }).reason, "noService");
+  assert.equal(followUpSlotClash("not a time", { durationMinutes: 60, psychologistId: PSY }).reason, "invalid");
+});
+
+test("followUpSlotCheck: nothing is offered until hours, leave, bookings and holds are loaded", () => {
+  assert.deepEqual(followUpSlotCheck(ist("10:00"), { service: INDIVIDUAL, psychologistId: PSY, schedule: null }), {
+    fits: false,
+    reason: "unverified",
+    message: FIT_MESSAGES.unverified,
+  });
+});
+
+test("followUpConfirmCheck: a hold is confirmed only against its own psychologist's schedule", () => {
+  const held = { id: "fu-own", psychologist_id: PSY, status: "Pending Confirmation", proposed_starts_at: ist("11:00") };
+  const schedule = { periods: [period("10:00", "13:00")], blocks: [], appointments: [], holds: [] };
+  const confirm = (followUp, psychologistId, sched = schedule, heldService = INDIVIDUAL) =>
+    followUpConfirmCheck(followUp, { heldService, psychologistId, schedule: sched });
+  // Its own hold (the same time) does not block it: the database releases it before booking.
+  const withOwnHold = { ...schedule, holds: [hold("fu-own", "11:00", "12:00", "12:10")] };
+  assert.deepEqual(confirm(held, PSY, withOwnHold), { fits: true });
+  // With another psychologist chosen in the dialog, that one's schedule says nothing about the hold.
+  const otherSchedule = { ...schedule, periods: [period("10:00", "13:00", { psychologist_id: OTHER })] };
+  assert.deepEqual(confirm(held, OTHER, otherSchedule), {
+    fits: false,
+    reason: "otherPsychologist",
+    message: FIT_MESSAGES.otherPsychologist,
+  });
+  // Back on the hold's psychologist: a booking made meanwhile in its gap is caught, and so are hours and leave.
+  assert.equal(confirm(held, PSY, { ...schedule, appointments: [booking("12:05", "13:05", "13:15")] }).reason, "clash");
+  assert.equal(confirm(held, PSY, { ...schedule, blocks: [leave("11:30", "12:00")] }).reason, "leave");
+  // It is checked with the hold's own service: a 130-minute service from 11:00 runs past 13:00 (120 minutes would end at 13:00 exactly and fit).
+  assert.equal(confirm(held, PSY, schedule, { ...INDIVIDUAL, duration_minutes: 130 }).reason, "hours");
+  assert.deepEqual(confirm(held, PSY, schedule, { ...INDIVIDUAL, duration_minutes: 120 }), { fits: true });
+  // Nothing is confirmed unchecked, or without a held time.
+  assert.equal(confirm(held, PSY, null).reason, "unverified");
+  assert.equal(confirm({ ...held, proposed_starts_at: null }, PSY).reason, "invalid");
+});
+
+test("followUpSlotCheck: working hours and leave first, then bookings and holds", () => {
+  const schedule = {
+    periods: [period("10:00", "13:00")],
+    blocks: [leave("12:30", "13:00")],
+    appointments: [booking("10:00", "11:00", "11:10")],
+    holds: [hold("fu-other", "11:10", "12:10", "12:20")],
+  };
+  const check = (hhmm, service = INDIVIDUAL) => followUpSlotCheck(ist(hhmm), { service, psychologistId: PSY, schedule, ownFollowUpId: "fu-own" });
+  assert.equal(check("09:30").reason, "hours");
+  assert.equal(check("11:40").reason, "leave"); // 11:40-12:40 runs into leave at 12:30
+  assert.equal(check("11:00").reason, "clash"); // inside the 10:00 booking's gap
+  assert.equal(check("12:15").reason, "hours"); // would end at 13:15, after the hours end
+  assert.equal(followUpSlotCheck(ist("10:00"), { service: null, psychologistId: PSY, schedule }).reason, "noService");
+  // Free once nothing is in the way.
+  const free = { ...schedule, blocks: [], appointments: [], holds: [] };
+  assert.deepEqual(followUpSlotCheck(ist("11:00"), { service: INDIVIDUAL, psychologistId: PSY, schedule: free }), { fits: true });
+  // The own hold is ignored when it is moved.
+  assert.deepEqual(
+    followUpSlotCheck(ist("11:30"), { service: INDIVIDUAL, psychologistId: PSY, schedule: { ...free, holds: schedule.holds }, ownFollowUpId: "fu-other" }),
+    { fits: true }
+  );
+});
+
 /* ----- default service ----- */
 
 const SERVICES = [
   { id: "career", name: "Career guidance", duration_minutes: 60, buffer_minutes: 10, is_active: true },
-  { id: "individual", name: "Individual counselling", duration_minutes: 60, buffer_minutes: 0, is_active: true },
+  { id: "individual", name: "Individual counselling", duration_minutes: 60, buffer_minutes: 10, is_active: true },
   { id: "workshop", name: "Workshop / group session", duration_minutes: 90, buffer_minutes: 15, is_active: false },
 ];
 

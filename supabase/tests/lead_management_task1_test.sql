@@ -1,5 +1,8 @@
 -- Kappiness CRM: tests for lead management Task 1
--- (proposed migration supabase/proposed/20261216120000_lead_previous_client_follow_up_number.sql; not applied).
+-- (migration supabase/migrations/20261216110000_lead_previous_client_follow_up_number.sql), as it stands after
+-- 20261216120000_lead_statuses_will_inform_previous_client.sql (Aavani's statuses, transition table and lead
+-- functions) and 20261218140000_lead_follow_up_number_allow_zero.sql (follow-up number 0-999). This is the state of
+-- production and of a fresh database.
 -- Owner: Aswathy (backend / database).
 --
 -- RUN ONLY ON A DISPOSABLE DATABASE. NEVER ON THE LIVE PROJECT.
@@ -7,19 +10,21 @@
 --
 -- PRECONDITIONS
 --   The production path (supabase/test-bootstrap/README.md, then every file in supabase/migrations in production
---   order: 202612040001 after 20261205120000), then supabase/proposed/20261216120000_lead_previous_client_follow_up_number.sql.
+--   order: 202612040001 after 20261205120000), which ends with 20261216110000, 20261216120000 and 20261218140000.
 --
 -- One transaction, ending in ROLLBACK. Any failed assertion raises an exception.
 --
 -- WHAT IS COVERED
---   T0  catalog: nine-status constraint, follow_up_number column + both checks, trigger, function settings and grants
---   T1  the full nine-status matrix (37 allowed, 35 forbidden), written independently of the trigger:
+--   T0  catalog: eight-status constraint, follow_up_number column + both Task 1 checks (and no 1-999 check), trigger,
+--       function settings and grants
+--   T1  the full eight-status matrix of 20261216120000 (28 allowed, 28 forbidden), written independently of the trigger:
 --       allowed moves through update_lead_with_history AND as direct UPDATEs; forbidden ones refused by both,
 --       with the row and its history unchanged
 --   T2  New Lead needs a next follow-up date when created by a signed-in user; not for direct SQL; existing leads
 --       can still clear it; other starting statuses do not need it
 --   T3  follow-up number: required for Previous Client, 0..999, only set or changed in Previous Client, kept when the
---       lead moves on, editable through update_lead_with_history with history, clear message for a missing number
+--       lead moves on, editable through update_lead_with_history with history; a missing number is refused by
+--       leads_previous_client_follow_up_number (23514); the app shows the friendly message before saving
 --   T4  list_leads_by_date: Asia/Kolkata day boundaries for both fields, open bounds, NULL dates, bad input,
 --       caller's RLS (non-member sees nothing), anon refused
 --   T5  Day 24 with a Previous Client lead: phone match, link, convert to the existing client (no second client)
@@ -48,7 +53,7 @@ BEGIN
   SELECT pg_get_constraintdef(oid) INTO v_text
   FROM pg_constraint WHERE conrelid = 'public.leads'::regclass AND conname = 'leads_status_check';
   IF v_text IS DISTINCT FROM
-     'CHECK ((status = ANY (ARRAY[''New Lead''::text, ''Previous Client''::text, ''Contacted''::text, ''Interested''::text, ''Follow-up Required''::text, ''Awaiting Confirmation''::text, ''Confirmed''::text, ''Not Interested''::text, ''Lost Lead''::text])))' THEN
+     'CHECK ((status = ANY (ARRAY[''New Lead''::text, ''Will Inform''::text, ''Interested''::text, ''Yet to Confirm''::text, ''Previous Client''::text, ''Confirmed''::text, ''Not Interested''::text, ''Lost Lead''::text])))' THEN
     RAISE EXCEPTION 'FAIL T0: leads_status_check is %', v_text;
   END IF;
   IF (SELECT column_default FROM information_schema.columns
@@ -69,6 +74,10 @@ BEGIN
   FROM pg_constraint WHERE conrelid = 'public.leads'::regclass AND conname = 'leads_previous_client_follow_up_number';
   IF v_text IS DISTINCT FROM 'CHECK (((status <> ''Previous Client''::text) OR (follow_up_number IS NOT NULL)))' THEN
     RAISE EXCEPTION 'FAIL T0: leads_previous_client_follow_up_number is %', v_text;
+  END IF;
+  -- 20261216120000 added leads_follow_up_number_check (1-999); 20261218140000 removed it again.
+  IF EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = 'public.leads'::regclass AND conname = 'leads_follow_up_number_check') THEN
+    RAISE EXCEPTION 'FAIL T0: leads_follow_up_number_check (1-999) is still there';
   END IF;
 
   SELECT string_agg(t.tgname::text || ':' || t.tgenabled::text, ',' ORDER BY t.tgname) INTO v_text
@@ -121,21 +130,19 @@ INSERT INTO public.psychologists (id, full_name, phone, is_active, auth_user_id)
 
 -- The specification, written independently of the trigger.
 CREATE TEMP TABLE _t1m_status (status text PRIMARY KEY) ON COMMIT DROP;
-INSERT INTO _t1m_status VALUES ('New Lead'), ('Previous Client'), ('Contacted'), ('Interested'), ('Follow-up Required'),
-  ('Awaiting Confirmation'), ('Confirmed'), ('Not Interested'), ('Lost Lead');
+INSERT INTO _t1m_status VALUES ('New Lead'), ('Will Inform'), ('Interested'), ('Yet to Confirm'), ('Previous Client'),
+  ('Confirmed'), ('Not Interested'), ('Lost Lead');
 
 CREATE TEMP TABLE _t1m_allowed (from_status text, to_status text, PRIMARY KEY (from_status, to_status)) ON COMMIT DROP;
 INSERT INTO _t1m_allowed
-SELECT 'New Lead', unnest(ARRAY['Previous Client', 'Contacted', 'Interested', 'Follow-up Required', 'Awaiting Confirmation',
+SELECT 'New Lead', unnest(ARRAY['Will Inform', 'Interested', 'Yet to Confirm', 'Previous Client',
                                 'Confirmed', 'Not Interested', 'Lost Lead'])
-UNION ALL SELECT 'Previous Client', unnest(ARRAY['Contacted', 'Interested', 'Follow-up Required', 'Awaiting Confirmation',
+UNION ALL SELECT 'Will Inform', unnest(ARRAY['Interested', 'Yet to Confirm', 'Previous Client',
                                 'Confirmed', 'Not Interested', 'Lost Lead'])
-UNION ALL SELECT 'Contacted', unnest(ARRAY['Previous Client', 'Interested', 'Follow-up Required', 'Awaiting Confirmation',
-                                'Confirmed', 'Not Interested', 'Lost Lead'])
-UNION ALL SELECT 'Interested', unnest(ARRAY['Follow-up Required', 'Awaiting Confirmation', 'Confirmed', 'Not Interested', 'Lost Lead'])
-UNION ALL SELECT 'Follow-up Required', unnest(ARRAY['Contacted', 'Interested', 'Awaiting Confirmation', 'Confirmed',
-                                'Not Interested', 'Lost Lead'])
-UNION ALL SELECT 'Awaiting Confirmation', unnest(ARRAY['Follow-up Required', 'Confirmed', 'Not Interested', 'Lost Lead']);
+UNION ALL SELECT 'Interested', unnest(ARRAY['Will Inform', 'Yet to Confirm', 'Confirmed', 'Not Interested', 'Lost Lead'])
+UNION ALL SELECT 'Yet to Confirm', unnest(ARRAY['Will Inform', 'Confirmed', 'Not Interested', 'Lost Lead'])
+UNION ALL SELECT 'Previous Client', unnest(ARRAY['Will Inform', 'Interested', 'Yet to Confirm',
+                                'Confirmed', 'Not Interested', 'Lost Lead']);
 
 CREATE TEMP TABLE _t1m_pairs ON COMMIT DROP AS
 SELECT f.status AS from_status, t.status AS to_status,
@@ -145,8 +152,8 @@ WHERE f.status <> t.status;
 
 DO $$
 BEGIN
-  IF (SELECT count(*) FROM _t1m_allowed) <> 37 OR (SELECT count(*) FROM _t1m_pairs WHERE NOT allowed) <> 35 THEN
-    RAISE EXCEPTION 'FAIL fixtures: expected 37 allowed and 35 forbidden transitions';
+  IF (SELECT count(*) FROM _t1m_allowed) <> 28 OR (SELECT count(*) FROM _t1m_pairs WHERE NOT allowed) <> 28 THEN
+    RAISE EXCEPTION 'FAIL fixtures: expected 28 allowed and 28 forbidden transitions';
   END IF;
 END
 $$;
@@ -237,12 +244,12 @@ BEGIN
     checked := checked + 1;
   END LOOP;
 
-  IF checked <> 72 THEN failures := failures || format(E'\n  checked %s pairs, expected 72', checked); END IF;
+  IF checked <> 56 THEN failures := failures || format(E'\n  checked %s pairs, expected 56', checked); END IF;
   -- A lead that leaves Previous Client keeps its number; one that enters it has the number it was given.
-  IF (SELECT follow_up_number FROM public.leads WHERE id = md5('r:Previous Client>Contacted')::uuid) IS DISTINCT FROM 4
+  IF (SELECT follow_up_number FROM public.leads WHERE id = md5('r:Previous Client>Will Inform')::uuid) IS DISTINCT FROM 4
      OR (SELECT follow_up_number FROM public.leads WHERE id = md5('d:Previous Client>Confirmed')::uuid) IS DISTINCT FROM 4
      OR (SELECT follow_up_number FROM public.leads WHERE id = md5('r:New Lead>Previous Client')::uuid) IS DISTINCT FROM 2
-     OR (SELECT follow_up_number FROM public.leads WHERE id = md5('d:Contacted>Previous Client')::uuid) IS DISTINCT FROM 2 THEN
+     OR (SELECT follow_up_number FROM public.leads WHERE id = md5('d:Will Inform>Previous Client')::uuid) IS DISTINCT FROM 2 THEN
     failures := failures || E'\n  follow-up number not kept / not saved across Previous Client moves';
   END IF;
   -- Previous Client -> Confirmed gives the lead its client, as for every other open status.
@@ -252,7 +259,7 @@ BEGIN
   END IF;
 
   IF failures <> '' THEN RAISE EXCEPTION 'FAIL T1:%', failures; END IF;
-  RAISE NOTICE 'PASS T1: 37 allowed moves saved and 35 forbidden moves refused, through the RPC and directly';
+  RAISE NOTICE 'PASS T1: 28 allowed moves saved and 28 forbidden moves refused, through the RPC and directly';
 END
 $$;
 
@@ -286,7 +293,7 @@ BEGIN
   -- With a date: saved. Other starting statuses do not need a date.
   INSERT INTO public.leads (full_name, phone, status, next_follow_up_at)
   VALUES ('T1M t2 dated', '+918800002003', 'New Lead', now() + interval '1 day') RETURNING id INTO v_id;
-  INSERT INTO public.leads (full_name, phone, status) VALUES ('T1M t2 contacted', '+918800002004', 'Contacted');
+  INSERT INTO public.leads (full_name, phone, status) VALUES ('T1M t2 contacted', '+918800002004', 'Will Inform');
   INSERT INTO public.leads (full_name, phone, status, follow_up_number) VALUES ('T1M t2 previous', '+918800002005', 'Previous Client', 0);
 
   -- An existing New Lead may still clear its date (the rule is for creation only).
@@ -327,7 +334,7 @@ BEGIN
       ('Previous Client', NULL::integer, '23514'),  -- required
       ('Previous Client', -1, '23514'),             -- range
       ('Previous Client', 1000, '23514'),
-      ('Contacted', 3, 'P0001'),                    -- only in Previous Client
+      ('Will Inform', 3, 'P0001'),                    -- only in Previous Client
       ('New Lead', 0, 'P0001')) AS c(status, num, expected) LOOP
     v_state := NULL;
     BEGIN
@@ -379,30 +386,31 @@ BEGIN
     failures := failures || E'\n  a non-number was accepted';
   EXCEPTION WHEN invalid_text_representation THEN NULL;
   END;
-  -- Clearing it while Previous Client: the RPC refuses with the clear message.
+  -- Clearing it while Previous Client: refused by the CHECK. (Task 1's update_lead_with_history gave its own message
+  -- here; 20261216120000 replaced that function, so the app's form check is what shows the friendly message.)
   BEGIN
     PERFORM public.update_lead_with_history(v_id, 'Previous Client', '{"follow_up_number": null}'::jsonb,
       '[{"type": "update", "text": "x"}]'::jsonb);
     failures := failures || E'\n  the number was cleared on a Previous Client lead';
   EXCEPTION WHEN OTHERS THEN v_state := SQLSTATE; v_message := SQLERRM;
   END;
-  IF v_state <> 'P0001' OR v_message <> 'Enter how many follow-ups this previous client has taken.' THEN
+  IF v_state IS DISTINCT FROM '23514' OR v_message NOT LIKE '%leads_previous_client_follow_up_number%' THEN
     failures := failures || format(E'\n  clearing: %s %s', v_state, v_message);
   END IF;
   IF (SELECT follow_up_number FROM public.leads WHERE id = v_id) <> 8 THEN
     failures := failures || E'\n  the number changed after refused updates';
   END IF;
 
-  -- Moving to Previous Client without a number: refused with the clear message; with one: saved.
-  INSERT INTO public.leads (full_name, phone, status) VALUES ('T1M t3 contacted', '+918800003011', 'Contacted') RETURNING id INTO v_new;
+  -- Moving to Previous Client without a number: refused by the CHECK, nothing changed; with one: saved.
+  INSERT INTO public.leads (full_name, phone, status) VALUES ('T1M t3 contacted', '+918800003011', 'Will Inform') RETURNING id INTO v_new;
   v_state := NULL;
   BEGIN
-    PERFORM public.update_lead_with_history(v_new, 'Contacted', '{"status": "Previous Client"}'::jsonb,
-      '[{"type": "status", "text": "Status changed from Contacted to Previous Client"}]'::jsonb);
+    PERFORM public.update_lead_with_history(v_new, 'Will Inform', '{"status": "Previous Client"}'::jsonb,
+      '[{"type": "status", "text": "Status changed from Will Inform to Previous Client"}]'::jsonb);
   EXCEPTION WHEN OTHERS THEN v_state := SQLSTATE; v_message := SQLERRM;
   END;
-  IF v_state IS DISTINCT FROM 'P0001' OR v_message <> 'Enter how many follow-ups this previous client has taken.'
-     OR (SELECT status FROM public.leads WHERE id = v_new) <> 'Contacted' THEN
+  IF v_state IS DISTINCT FROM '23514' OR v_message NOT LIKE '%leads_previous_client_follow_up_number%'
+     OR (SELECT status FROM public.leads WHERE id = v_new) <> 'Will Inform' THEN
     failures := failures || format(E'\n  move to Previous Client without number: %s %s', v_state, v_message);
   END IF;
   v_state := NULL;
@@ -448,10 +456,10 @@ RESET ROLE;
 SELECT set_config('request.jwt.claims', '', true);
 INSERT INTO public.leads (full_name, phone, status, created_at, next_follow_up_at) VALUES
   -- 15 Dec 23:59:59 IST / 16 Dec 00:00 IST / 16 Dec 23:59:59 IST / 17 Dec 00:00 IST
-  ('T1M date a', '+918800004001', 'Contacted', '2026-12-15 18:29:59+00', '2026-12-15 18:29:59+00'),
-  ('T1M date b', '+918800004002', 'Contacted', '2026-12-15 18:30:00+00', '2026-12-15 18:30:00+00'),
-  ('T1M date c', '+918800004003', 'Contacted', '2026-12-16 18:29:59+00', NULL),
-  ('T1M date d', '+918800004004', 'Contacted', '2026-12-16 18:30:00+00', '2026-12-16 18:30:00+00');
+  ('T1M date a', '+918800004001', 'Will Inform', '2026-12-15 18:29:59+00', '2026-12-15 18:29:59+00'),
+  ('T1M date b', '+918800004002', 'Will Inform', '2026-12-15 18:30:00+00', '2026-12-15 18:30:00+00'),
+  ('T1M date c', '+918800004003', 'Will Inform', '2026-12-16 18:29:59+00', NULL),
+  ('T1M date d', '+918800004004', 'Will Inform', '2026-12-16 18:30:00+00', '2026-12-16 18:30:00+00');
 
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claims', '{"sub":"00000000-0000-4000-a161-000000000001","role":"authenticated"}', true);

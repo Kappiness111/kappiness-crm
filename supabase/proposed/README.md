@@ -1,17 +1,39 @@
-# Proposed database changes (not applied)
+# Proposed database changes
 
-Files here are **not** live and are kept out of `supabase/migrations/` so the Supabase CLI never treats them as
-pending. Each one needs review by the backend owner before it is applied, and then moves into `migrations/` with
-the status table in `migrations/README.md` updated.
+Files here are kept out of `supabase/migrations/` so the Supabase CLI never treats them as pending. None of them is
+applied. Each needs review by the backend owner before it is applied; it then moves into `migrations/` under a
+version no other file uses, and `migrations/README.md` is updated.
+
+## In this folder (not applied)
 
 | File | Owner | Reviewer | What it does |
 |------|-------|----------|--------------|
 | `202611240001_dashboard_views.sql` | Aavani | Aswathy | Four read-only, SECURITY INVOKER views for the main dashboard counts: `dashboard_appointment_daily`, `dashboard_lead_daily`, `dashboard_follow_up_calls`, `dashboard_leave_daily`. No tables, columns, policies or functions change. Select is granted to `authenticated` only. |
 | `20261206120000_follow_up_lifecycle_m2_part1.sql` | Aswathy | Aswathy | A missed appointment reopens its follow-up recommendation. Moved here unchanged from `migrations/`: its header says it is not applied and needs approval, and it shared version `20261206120000` with an applied migration, which made the Supabase check fail. Give it a new, unique version when it moves back. Its pinned fingerprints also need review first: the `record_attendance` pin predates `20261204120000` (which redefines it), so it currently refuses to run, and its pinned `sessions` / `appointments` trigger lists do not include the incentive triggers (`sessions_incentive_month_guard`, `zzz_appointments_incentive_reschedule_guard`) if the incentives migration is applied first. |
-| `20261212100000_psychologist_incentives.sql` | Aswathy | Aswathy | **Moved to `migrations/` as `20261211184322_psychologist_incentives.sql`: applied to production on 11 Dec 2026 (18:43 UTC) and recorded in its migration history as version `20261211184322`, name `20261212100000_psychologist_incentives`.** The file is unchanged from what production ran (checked against `supabase migration fetch --remote`). Incentive rates, overtime entries, month closings, snapshots and the per-session follow-up ledger: 110 completed sessions in a clinic month earn Rs 5,000 once; per client–psychologist pair, completed follow-ups 6–10 earn Rs 50 each and from the 11th Rs 100 each (replacing the Rs 50), from 1 Dec 2026; overtime Rs 250/hour entered by an admin. No appointment or attendance permission changes (an earlier draft's staff-only appointment trigger was removed). Tests: `supabase/tests/psychologist_incentives_test.sql`, `supabase/tests/psychologist_incentives_concurrency.mjs` (R1–R12) and `supabase/tests/psychologist_attendance_permissions_test.sql`, all on disposable local Postgres only. |
-| `20261216120000_lead_previous_client_follow_up_number.sql` | Aswathy | Aswathy | Lead management Task 1. **Not applied anywhere.** New lead status `Previous Client` (open status like New Lead: created as it, or from New Lead / Contacted; moves on to Contacted, Interested, Follow-up Required, Awaiting Confirmation, Confirmed, Not Interested or Lost Lead; no reason needed). New column `leads.follow_up_number` (whole number 0–999, required while Previous Client, set or changed only in that status, kept after the lead moves on). Next follow-up date required when a signed-in user creates a New Lead (direct SQL exempt; existing leads can still clear it). New SECURITY INVOKER RPC `list_leads_by_date(p_date_field, p_from, p_to)` over `created_at` or `next_follow_up_at` in whole Asia/Kolkata days, plus an index on `created_at`. Replaces `enforce_lead_workflow` and `update_lead_with_history`; refuses to run unless both match their pinned md5 fingerprints, the eight-status constraint is in place and every lead has one of those statuses. Run `supabase/deploy/20261216120000_01_preflight_report.sql` on production first, and apply the database change before the frontend that uses it. Tests: `supabase/tests/lead_management_task1_test.sql` (disposable database only), `tests/lead-follow-up-number.test.mjs`, `tests/lead-date-filter.test.mjs`. |
-| `20261218120000_individual_counselling_60_minutes.sql` | Aswathy | Aswathy | Task 2. **Not applied anywhere.** Data only: the `Individual counselling` service goes from 50 + 10 to 60 minutes with no gap, so Individual counselling bookings and the follow-ups booked for it end 60 minutes after they start and the next booking can start straight away. Every other service keeps its length and gap (Career guidance and Child & adolescent stay 60 + 10). Existing appointments, sessions and follow-up holds are not changed (each keeps its own times; rescheduling one keeps its 50 + 10). No schema, function, trigger, view or policy changes. Refuses to run unless exactly one service matches and it is 50 + 10 or already 60 + 0; safe to run again; checks afterwards that no other service and no appointment changed. Run `supabase/deploy/20261218120000_01_preflight_report.sql` on production first (current values, future bookings, open holds that would no longer fit, working periods that lose their last slot). Ship the frontend first (`slotServiceFor` keeps the schedule on its 60-minute grid before and after), then apply this. Tests: `supabase/tests/individual_counselling_60_test.sql` (disposable database only), `tests/appointment-slots.test.mjs`. |
 
 Until the views are applied, the dashboard calculates the same counts in the browser (`app/lib/dashboardApi.js`
 returns null when a view is missing). Tested on a local Postgres with sample rows: clinic-day (Asia/Kolkata)
 rollover, Lost leads excluded from follow-up calls, full-day vs part-day leave, `security_invoker=true` on all four.
+
+## Left this folder
+
+- `20261212100000_psychologist_incentives.sql`: now `migrations/20261211184322_psychologist_incentives.sql`, applied
+  to production on 11 Dec 2026 (see `migrations/README.md`).
+- `20261216120000_lead_previous_client_follow_up_number.sql` (lead management Task 1): now
+  `migrations/20261216110000_lead_previous_client_follow_up_number.sql`, applied to production by hand on
+  18 Dec 2026. Only its header comments changed.
+- `20261216120000_lead_statuses_will_inform_previous_client.sql` (Aavani): the copy kept here was deleted; the
+  migration is `migrations/20261216120000_lead_statuses_will_inform_previous_client.sql`, unchanged from `main` and
+  applied to production on 18 Dec 2026.
+- `20261218120000_individual_counselling_60_minutes.sql` (60 + 0) and its preflight report: dropped and deleted,
+  never applied.
+- `20261218130000_individual_counselling_60_plus_10.sql`: deleted, never applied. Not needed:
+  `migrations/20261216120000` already sets Individual counselling to 60 minutes (gap stays 10).
+
+The order of the three lead migrations and the migration-history step for Task 1 are in `migrations/README.md`
+("Lead statuses and follow-up number").
+
+Individual counselling is 60 + 10 on production (checked in the production services table, Dec 2026) and on a fresh
+database built from `migrations/`. `supabase/tests/individual_counselling_60_test.sql` checks bookings, follow-up
+holds and the gap at 60 + 10 (disposable database only); `tests/appointment-slots.test.mjs` and
+`tests/follow-up-booking.test.mjs` check the same in the frontend.

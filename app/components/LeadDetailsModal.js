@@ -222,7 +222,7 @@ function validateDraft(draft, lead) {
     errors.assigned_psychologist_id = CONFIRM_NEEDS_PSYCHOLOGIST;
   }
   Object.assign(errors, closedReasonErrors(draft, lead));
-  // Previous Client needs its follow-up number (20261216120000); other statuses never edit it.
+  // Previous Client needs its follow-up number (Task 1, 20261216110000); other statuses never edit it.
   const numberError = followUpNumberError(draft.follow_up_number, draft.status);
   if (numberError) errors.follow_up_number = numberError;
   return errors;

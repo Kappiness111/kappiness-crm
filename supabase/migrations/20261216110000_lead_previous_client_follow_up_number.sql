@@ -51,8 +51,14 @@
 --   (update_lead_with_history).
 --   COMMIT;
 --
--- PROPOSED, NOT APPLIED: kept in supabase/proposed/ (see its README) so the Supabase CLI never treats it as pending.
--- Do NOT deploy with `supabase db push` without checking supabase/migrations/README.md first.
+-- APPLIED TO PRODUCTION BY HAND (Supabase SQL Editor, 18 Dec 2026), before 20261216120000 (Aavani), which replaced its
+-- enforce_lead_workflow, update_lead_with_history and status list. Written as 20261216120000 and filed as
+-- 20261216110000 so that a fresh database runs it first; the "20261216120000" texts in the SQL below are kept as
+-- production ran them. It is not in production's migration history: record it there with `supabase migration repair
+-- --status applied 20261216110000` (records the version, runs no SQL) just before the PR that adds this file merges
+-- into main. NEVER run it on production again (its guard refuses anyway). The ROLLBACK above is for the database
+-- before 20261216120000 and must not be used on production. Only these header lines were changed when the file moved;
+-- everything from BEGIN; on is unchanged. See supabase/migrations/README.md.
 
 BEGIN;
 

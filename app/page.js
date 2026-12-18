@@ -1328,7 +1328,7 @@ const filteredLeads = useMemo(() => {
     // Every closed status (REASON_REQUIRED_STATUSES: Not Interested, Lost Lead) needs a reason.
     const reasonMessage = missingReasonMessage(lead, changes);
     if (reasonMessage) return { ok: false, message: reasonMessage };
-    // Previous Client needs its follow-up number (20261216120000).
+    // Previous Client needs its follow-up number (Task 1, 20261216110000).
     const numberMessage = missingFollowUpNumberMessage(lead, changes);
     if (numberMessage) return { ok: false, message: numberMessage };
 
@@ -2447,7 +2447,7 @@ const filteredLeads = useMemo(() => {
   function goToStep(id) {
     if (id === "add-lead") openAddForm();
     else if (id === "follow-up") navigateTo("Follow Ups");
-    else if (id === "confirm") goToLeads("Awaiting Confirmation");
+    else if (id === "confirm") goToLeads("Yet to Confirm");
     else if (id === "book") navigateTo("Dashboard");
     else if (id === "leave") router.push("/follow-ups");
     else if (id === "follow-ups") router.push("/follow-ups");

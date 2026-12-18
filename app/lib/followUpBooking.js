@@ -2,18 +2,27 @@
    unit-tested (tests/follow-up-booking.test.mjs).
 
    1. Slot fit. The follow-up slot grid (view follow_up_slot_status) is built from a fixed 50 + 10 minutes, so with a
-      longer session (Individual counselling is 60 + 0) it can offer a slot whose session would run past the end of
-      working hours or into leave. followUpSlotFit repeats the working-hours and leave part of the database check
+      longer session (Individual counselling and the other 60-minute services are 60 + 10) it can offer a slot whose
+      session would run past the end of working hours or into leave. followUpSlotFit repeats the working-hours and leave part of the database check
       public._assert_slot_available (202611040001), in clinic time (Asia/Kolkata), for the chosen service's length:
         - the session starts and ends on the same clinic day;
         - one active working period of the psychologist on that clinic weekday holds the whole session
           (period start <= session start and session end <= period end; a session cannot span a break);
         - no leave / blocked period of the psychologist overlaps [start, end) (touching ends do not overlap).
-      The gap after a session (buffer) is not part of this check, as in the database. Clashes with bookings and other
-      holds stay with the view and the database. The database checks everything again when a slot is held or booked;
-      this only stops the dialog from offering a time the database would refuse.
+      The gap after a session (buffer) is not part of this check, as in the database.
 
-   2. Default service. A follow-up is booked with the service of the session it follows (follow_ups.previous_session_id
+   2. Slot clash. The same grid only checks [start, start + 60 minutes) against bookings and holds, so a 60 + 10
+      session whose gap runs into the next booking (11:00 before a 12:00 booking holds until 12:10) is shown as
+      Available. followUpSlotClash repeats the overlap checks of propose_follow_up_slot (202611210003) for the chosen
+      service: [start, start + duration + gap) must not overlap
+        - an active booking (Scheduled / Confirmed) of the psychologist, [starts_at, blocked_until);
+        - another follow-up's hold (Tentative / Pending Confirmation), [proposed_starts_at, proposed_blocked_until).
+      This follow-up's own hold is left out (moving a hold is allowed). Touching ends do not overlap.
+      followUpSlotCheck runs both checks, and refuses every time until hours, leave, bookings and holds are loaded.
+      The database checks everything again when a slot is held or booked (and a booking made meanwhile is refused
+      there); this only stops the dialog from offering a time the database would refuse.
+
+   3. Default service. A follow-up is booked with the service of the session it follows (follow_ups.previous_session_id
       -> sessions.appointment_id -> appointments.service_id), or with the service of its current hold. When that
       service is unknown or no longer offered, nothing is chosen for the user. */
 
@@ -67,7 +76,91 @@ export const FIT_MESSAGES = {
   sameDay: "A session must start and end on the same day.",
   hours: (minutes) => `Outside working hours for a ${minutes}-minute session.`,
   leave: "The psychologist is unavailable then.",
+  clash: "Too close to another booking or held time: the session and the gap after it would overlap it.",
+  unverified: "Working hours, leave and bookings are not checked yet.",
+  otherPsychologist: "The time is held with another psychologist. Choose that psychologist again to book it.",
 };
+
+const ACTIVE_BOOKING_STATUSES = ["Scheduled", "Confirmed"];
+const HOLD_STATUSES = ["Tentative", "Pending Confirmation"];
+
+/* Would a session of `durationMinutes` plus its `bufferMinutes` gap, starting at `start`, overlap one of the
+   psychologist's active bookings or another follow-up's hold? (The overlap part of propose_follow_up_slot.)
+   options: { durationMinutes, bufferMinutes, psychologistId,
+              appointments: appointment rows (status, starts_at, ends_at, buffer_minutes, blocked_until),
+              holds: follow-up rows (id, status, proposed_starts_at, proposed_ends_at, proposed_blocked_until),
+              ownFollowUpId: the follow-up being booked (its own hold is ignored) }
+   Returns { fits: true } or { fits: false, reason: "invalid" | "noService" | "clash", message }. */
+export function followUpSlotClash(
+  start,
+  { durationMinutes, bufferMinutes = 0, psychologistId, appointments = [], holds = [], ownFollowUpId = null } = {}
+) {
+  const minutes = Number(durationMinutes);
+  if (!Number.isFinite(minutes) || minutes <= 0) return { fits: false, reason: "noService", message: FIT_MESSAGES.noService };
+  const startAt = toInstant(start);
+  if (!startAt) return { fits: false, reason: "invalid", message: FIT_MESSAGES.invalid };
+  const gap = Math.max(0, Number(bufferMinutes) || 0);
+  const from = startAt.getTime();
+  const until = from + (minutes + gap) * 60000;
+  const own = (row) => String(row.psychologist_id) === String(psychologistId);
+  const overlaps = (rowStart, rowEnd) => {
+    const a = toInstant(rowStart);
+    const b = toInstant(rowEnd);
+    return Boolean(a && b) && a.getTime() < until && from < b.getTime();
+  };
+  // blocked_until is set by the database (ends_at + buffer); ends_at + buffer_minutes only if a row lacks it.
+  const bookingEnd = (row) =>
+    row.blocked_until ||
+    (row.ends_at ? new Date(new Date(row.ends_at).getTime() + Math.max(0, Number(row.buffer_minutes) || 0) * 60000) : null);
+  const booked = appointments.some(
+    (row) => own(row) && ACTIVE_BOOKING_STATUSES.includes(row.status) && overlaps(row.starts_at, bookingEnd(row))
+  );
+  const held = holds.some(
+    (row) =>
+      own(row) &&
+      HOLD_STATUSES.includes(row.status) &&
+      String(row.id) !== String(ownFollowUpId) &&
+      overlaps(row.proposed_starts_at, row.proposed_blocked_until || row.proposed_ends_at)
+  );
+  return booked || held ? { fits: false, reason: "clash", message: FIT_MESSAGES.clash } : { fits: true };
+}
+
+/* Every check the dialog makes before it offers a time for `service` (a services row: duration_minutes,
+   buffer_minutes): working hours and leave (followUpSlotFit), then bookings and holds (followUpSlotClash).
+   schedule: { periods, blocks, appointments, holds } once all four are loaded, otherwise null: then nothing fits
+   (reason "unverified"), so a time is never offered unchecked. */
+export function followUpSlotCheck(start, { service, psychologistId, schedule, ownFollowUpId = null } = {}) {
+  if (!schedule) return { fits: false, reason: "unverified", message: FIT_MESSAGES.unverified };
+  const durationMinutes = service ? service.duration_minutes : null;
+  const fit = followUpSlotFit(start, { durationMinutes, psychologistId, periods: schedule.periods, blocks: schedule.blocks });
+  if (!fit.fits) return fit;
+  return followUpSlotClash(start, {
+    durationMinutes,
+    bufferMinutes: service.buffer_minutes,
+    psychologistId,
+    appointments: schedule.appointments,
+    holds: schedule.holds,
+    ownFollowUpId,
+  });
+}
+
+/* Can the follow-up's current hold be booked as it is ("Client confirmed")? confirm_follow_up_slot books the hold's
+   own time, service and psychologist, so it is checked with the hold's service (heldService) and only against the
+   schedule of the hold's psychologist: when the dialog shows another psychologist (`psychologistId`, for moving
+   the hold), the loaded schedule is not that one's, so nothing is confirmed (reason "otherPsychologist").
+   The follow-up's own hold is left out, as the database releases it before booking. */
+export function followUpConfirmCheck(followUp, { heldService, psychologistId, schedule } = {}) {
+  if (!followUp || !followUp.proposed_starts_at) return { fits: false, reason: "invalid", message: FIT_MESSAGES.invalid };
+  if (String(followUp.psychologist_id) !== String(psychologistId)) {
+    return { fits: false, reason: "otherPsychologist", message: FIT_MESSAGES.otherPsychologist };
+  }
+  return followUpSlotCheck(followUp.proposed_starts_at, {
+    service: heldService,
+    psychologistId,
+    schedule,
+    ownFollowUpId: followUp.id,
+  });
+}
 
 /* Does a session of `durationMinutes` starting at `start` fit the psychologist's working hours and leave?
    options: { durationMinutes, psychologistId, periods: psychologist_availability rows, blocks: leave / blocked rows }

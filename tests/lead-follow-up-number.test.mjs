@@ -40,30 +40,32 @@ const form = (overrides = {}) => ({
   ...overrides,
 });
 
-test("Previous Client is the ninth status, open and right after New Lead", () => {
+test("Previous Client is one of the eight statuses, open, after Yet to Confirm", () => {
   assert.equal(PREVIOUS_CLIENT_STATUS, "Previous Client");
   assert.deepEqual(STATUSES, [
-    "New Lead", "Previous Client", "Contacted", "Interested", "Follow-up Required", "Awaiting Confirmation",
+    "New Lead", "Will Inform", "Interested", "Yet to Confirm", "Previous Client",
     "Confirmed", "Not Interested", "Lost Lead",
   ]);
   assert.equal(UNCONFIRMED_STATUSES.includes("Previous Client"), true);
   assert.equal(CLOSED_STATUSES.includes("Previous Client"), false);
 });
 
-test("transitions match the database matrix (migration 20261216120000)", () => {
+test("transitions match the database matrix (enforce_lead_workflow, migration 20261216120000)", () => {
   assert.deepEqual(STATUS_TRANSITIONS["Previous Client"], [
-    "Contacted", "Interested", "Follow-up Required", "Awaiting Confirmation", "Confirmed", "Not Interested", "Lost Lead",
+    "Will Inform", "Interested", "Yet to Confirm", "Confirmed", "Not Interested", "Lost Lead",
   ]);
   const into = Object.entries(STATUS_TRANSITIONS).filter(([, next]) => next.includes("Previous Client")).map(([from]) => from);
-  assert.deepEqual(into.sort(), ["Contacted", "New Lead"]);
-  // Every transition target is a known status; 37 moves in total, as in the SQL suite.
+  assert.deepEqual(into.sort(), ["New Lead", "Will Inform"]);
+  // Every transition target is a known status; 28 moves in total, as in the SQL suite.
   const all = Object.values(STATUS_TRANSITIONS).flat();
-  assert.equal(all.length, 37);
+  assert.equal(all.length, 28);
   assert.equal(all.every((status) => STATUSES.includes(status)), true);
   assert.equal(canMoveStatus("Interested", "Previous Client"), false);
   assert.equal(canMoveStatus("Previous Client", "New Lead"), false);
   assert.equal(canConvertLead("Previous Client"), true);
-  assert.deepEqual(statusOptions("Previous Client")[0], "Previous Client");
+  assert.deepEqual(statusOptions("Previous Client"), [
+    "Will Inform", "Interested", "Yet to Confirm", "Previous Client", "Confirmed", "Not Interested", "Lost Lead",
+  ]);
 });
 
 test("follow-up number: required only for Previous Client, whole number 0..999", () => {
@@ -77,7 +79,7 @@ test("follow-up number: required only for Previous Client, whole number 0..999",
     assert.notEqual(followUpNumberError(bad, "Previous Client"), "", bad);
   }
   assert.equal(followUpNumberError(" 3 ", "Previous Client"), "");
-  assert.equal(followUpNumberError("", "Contacted"), "");
+  assert.equal(followUpNumberError("", "Will Inform"), "");
   assert.equal(followUpNumberError("abc", "New Lead"), "");
   assert.equal(parseFollowUpNumber(" 7 "), 7);
   assert.equal(parseFollowUpNumber(""), null);
@@ -92,7 +94,7 @@ test("follow-up number history text", () => {
 });
 
 test("page-level check before saving: Previous Client needs its number", () => {
-  const contacted = { status: "Contacted", follow_up_number: null };
+  const contacted = { status: "Will Inform", follow_up_number: null };
   assert.equal(missingFollowUpNumberMessage(contacted, { status: "Previous Client" }), FOLLOW_UP_NUMBER_REQUIRED);
   assert.equal(missingFollowUpNumberMessage(contacted, { status: "Previous Client", follow_up_number: "2" }), "");
   const previous = { status: "Previous Client", follow_up_number: 4 };
@@ -130,6 +132,6 @@ test("other statuses never send a follow-up number, even if one was typed before
 test("the creation history of a Previous Client lead names the status and the number", () => {
   const [created] = newLeadEvents({ source: "Other", status: "Previous Client", follow_up_number: 0 });
   assert.equal(created.text, "Lead created from Other as Previous Client. Follow-ups already taken: 0");
-  const [plain] = newLeadEvents({ source: "Other", status: "Contacted" });
+  const [plain] = newLeadEvents({ source: "Other", status: "Will Inform" });
   assert.equal(plain.text, "Lead created from Other");
 });

@@ -1,4 +1,4 @@
-/* Server-side lead date filter (migration 20261216120000, public.list_leads_by_date).
+/* Server-side lead date filter (Task 1 migration 20261216110000, public.list_leads_by_date).
 
    Filters leads by created_at or next_follow_up_at over whole clinic days (Asia/Kolkata): from 00:00 IST on `from`
    to the end of `to`, both inclusive. Either bound may be left out, not both. The database applies the caller's

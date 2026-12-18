@@ -10,20 +10,19 @@ import {
 } from "../app/lib/leads.js";
 import { lowSessionDays, countSessions, MIN_SESSIONS_PER_DAY } from "../app/lib/sessionTarget.js";
 
-// The nine statuses production accepts (leads_status_check, 20261216120000_lead_previous_client_follow_up_number).
-test("lead statuses: the production list, with Previous Client", () => {
+// The eight statuses production accepts (leads_status_check, 20261216120000_lead_statuses_will_inform_previous_client).
+test("lead statuses: renamed, Follow-up Required removed, Previous Client added", () => {
   assert.deepEqual(STATUSES, [
     "New Lead",
-    "Previous Client",
-    "Contacted",
+    "Will Inform",
     "Interested",
-    "Follow-up Required",
-    "Awaiting Confirmation",
+    "Yet to Confirm",
+    "Previous Client",
     "Confirmed",
     "Not Interested",
     "Lost Lead",
   ]);
-  for (const renamed of ["Will Inform", "Yet to Confirm"]) assert.equal(STATUSES.includes(renamed), false);
+  for (const old of ["Contacted", "Awaiting Confirmation", "Follow-up Required"]) assert.equal(STATUSES.includes(old), false);
   for (const status of STATUSES) {
     for (const next of STATUS_TRANSITIONS[status]) assert.ok(STATUSES.includes(next), `${status} -> ${next}`);
   }

@@ -68,8 +68,8 @@ const TOPICS = [
           After each call, open the lead, update its status and pick when to call next. The status shows where they are:
         </p>
         <p className="hp-flow">
-          <StatusBadge status="New Lead" /> <span>then</span> <StatusBadge status="Contacted" /> <span>then</span>{" "}
-          <StatusBadge status="Interested" /> <span>then</span> <StatusBadge status="Awaiting Confirmation" /> <span>then</span>{" "}
+          <StatusBadge status="New Lead" /> <span>then</span> <StatusBadge status="Will Inform" /> <span>then</span>{" "}
+          <StatusBadge status="Interested" /> <span>then</span> <StatusBadge status="Yet to Confirm" /> <span>then</span>{" "}
           <StatusBadge status="Confirmed" />
         </p>
         <p>

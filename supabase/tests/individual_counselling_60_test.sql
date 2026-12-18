@@ -1,5 +1,7 @@
--- Kappiness CRM: tests for Task 2, Individual counselling 60 minutes with no gap
--- (proposed migration supabase/proposed/20261218120000_individual_counselling_60_minutes.sql; not applied).
+-- Kappiness CRM: tests for the Individual counselling configuration, 60 minutes + 10-minute gap (60 + 10).
+-- Production has Individual counselling at 60 + 10 (checked in the production services table, Dec 2026), and so does a
+-- fresh database: migrations/20261216120000_lead_statuses_will_inform_previous_client.sql sets 60 minutes (the gap
+-- stays 10). The earlier 60 + 0 proposal (Task 2) was dropped. This file checks how the scheduling functions behave.
 -- Owner: Aswathy (backend / database).
 --
 -- RUN ONLY ON A DISPOSABLE DATABASE. NEVER ON THE LIVE PROJECT.
@@ -7,24 +9,26 @@
 --
 -- PRECONDITIONS
 --   The production path (supabase/test-bootstrap/README.md, then every file in supabase/migrations in production
---   order: 202612040001 after 20261205120000), then supabase/proposed/20261218120000_individual_counselling_60_minutes.sql
---   (apply it twice to check that a rerun changes nothing). Works with or without the Task 1 proposed migration.
+--   order: 202612040001 after 20261205120000). The configuration step below also sets 60 + 10 inside this
+--   transaction, so the file works on an older database too (a no-op after 20261216120000).
 --
 -- One transaction, ending in ROLLBACK. Any failed assertion raises an exception ("FAIL ...").
 --
 -- WHAT IS COVERED
---   T0  services: Individual counselling is 60 + 0; every other service keeps its length and gap
---       (Career guidance and Child & adolescent 60 + 10); no function, trigger or view was replaced
---   T1  book_appointment: ends_at = start + 60, buffer_minutes = 0, blocked_until = ends_at; the session row too
---   T2  back to back: the next booking can start exactly at ends_at; one minute earlier is refused (23P01)
---   T3  an existing 50 + 10 appointment keeps its own times; a 60 + 0 booking can start at its blocked_until
+--   T0  services: Individual counselling is 60 + 10; every other service keeps its length and gap; no column
+--       default, trigger function or view is changed
+--   T1  book_appointment: ends_at = start + 60, buffer_minutes = 10, blocked_until = ends_at + 10; the session row too
+--   T2  the gap is kept: after a 10:00 booking, 11:00 and 11:09 are refused (23P01), 11:10 books
+--   T3  an existing 50 + 10 appointment keeps its own times; a 60 + 10 booking can start at its blocked_until
 --   T4  the whole 60 minutes must fit: hours ending 12:50 refuse 12:00; leave in the last 10 minutes refuses too
---   T5  follow-ups: propose_follow_up_slot holds 60 + 0, confirm_follow_up_slot books 60 + 0, the next slot in the
---       follow-up grid (follow_up_slot_status) stays Available and can be held straight after
+--   T5  follow-ups: propose_follow_up_slot holds 60 + 10, confirm_follow_up_slot books 60 + 10; the next hourly
+--       follow-up slot is shown as Booked and cannot be held; a hold can start once the gap has passed
 --   T6  rescheduling an existing 50 + 10 appointment keeps 50 + 10 (reschedule workflow unchanged)
 --   T7  other services: a Career guidance booking still holds its 10-minute gap
--- The migration's guard (missing / duplicate row, unexpected value) is checked by running the migration file itself
--- against a changed row; that cannot be done from inside this script.
+--   T8  the follow-up slot view's known limit: its grid is a fixed 50 + 10, so a slot whose last 10 minutes (the gap
+--       of a 60 + 10 session) meet the next booking is shown Available, and propose_follow_up_slot refuses it.
+--       The booking dialog checks this in the browser (followUpSlotClash in app/lib/followUpBooking.js); the
+--       database stays the final check.
 
 BEGIN;
 
@@ -82,23 +86,38 @@ CREATE FUNCTION pg_temp.client2() RETURNS uuid LANGUAGE sql STABLE AS $$
   SELECT id FROM public.clients WHERE lead_id = '00000000-0000-4000-c2c6-000000000002'; $$;
 
 /* ---------------------------------------------------------------------------------------------
-   T0. Services after the migration (as the owner)
+   Configuration (as the owner): Individual counselling as production has it, 60 + 10.
+   Only the session length changes here; the gap is already 10 on the migration path.
+   --------------------------------------------------------------------------------------------- */
+DO $$
+BEGIN
+  IF (SELECT count(*) FROM public.services WHERE lower(btrim(name)) = 'individual counselling') <> 1 THEN
+    RAISE EXCEPTION 'FIXTURE: expected exactly one Individual counselling service';
+  END IF;
+  IF (SELECT format('%s+%s', duration_minutes, buffer_minutes) FROM public.services
+      WHERE lower(btrim(name)) = 'individual counselling') NOT IN ('50+10', '60+10') THEN
+    RAISE EXCEPTION 'FIXTURE: Individual counselling is neither 50 + 10 (migration path) nor 60 + 10 (production)';
+  END IF;
+END
+$$;
+UPDATE public.services SET duration_minutes = 60, buffer_minutes = 10
+WHERE lower(btrim(name)) = 'individual counselling';
+
+/* ---------------------------------------------------------------------------------------------
+   T0. Services
    --------------------------------------------------------------------------------------------- */
 DO $$
 DECLARE
   v text;
   failures text := '';
 BEGIN
-  IF (SELECT count(*) FROM public.services WHERE lower(btrim(name)) = 'individual counselling') <> 1 THEN
-    failures := failures || E'\n  expected exactly one Individual counselling service';
-  END IF;
-  SELECT format('%s+%s', duration_minutes, buffer_minutes) INTO v
+  SELECT format('%s+%s:%s', duration_minutes, buffer_minutes, is_active::text) INTO v
   FROM public.services WHERE lower(btrim(name)) = 'individual counselling';
-  IF v IS DISTINCT FROM '60+0' THEN
-    failures := failures || format(E'\n  Individual counselling is %s, expected 60+0', v);
+  IF v IS DISTINCT FROM '60+10:true' THEN
+    failures := failures || format(E'\n  Individual counselling is %s, expected 60+10:true', v);
   END IF;
 
-  -- Every other service as the production path leaves it (20261211130000), unchanged by Task 2.
+  -- Every other service as the production path leaves it (20261211130000).
   SELECT string_agg(format('%s:%s+%s:%s', name, duration_minutes, buffer_minutes, is_active::text), ', ' ORDER BY name) INTO v
   FROM public.services WHERE lower(btrim(name)) <> 'individual counselling';
   IF v IS DISTINCT FROM 'Career guidance:60+10:true, Child & adolescent:60+10:true, Couples counselling:120+10:true, '
@@ -106,7 +125,7 @@ BEGIN
     failures := failures || format(E'\n  other services changed: %s', v);
   END IF;
 
-  -- Data only: the column defaults and the scheduling functions are untouched.
+  -- No schema change: the column defaults and the scheduling functions are as the migrations leave them.
   IF (SELECT column_default FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'services'
       AND column_name = 'duration_minutes') IS DISTINCT FROM '50'
      OR (SELECT column_default FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'services'
@@ -119,11 +138,11 @@ BEGIN
   END IF;
   IF position('follow_up_slot_grid(p.id, d.day::date, 50, 10)' IN pg_get_viewdef('public.follow_up_slot_status'::regclass)) = 0
      AND position('follow_up_slot_grid(p.id, (d.day)::date, 50, 10)' IN pg_get_viewdef('public.follow_up_slot_status'::regclass)) = 0 THEN
-    failures := failures || E'\n  follow_up_slot_status view changed (Task 2 leaves it as it is)';
+    failures := failures || E'\n  follow_up_slot_status view changed (T8 describes the unchanged view)';
   END IF;
 
   IF failures <> '' THEN RAISE EXCEPTION 'FAIL T0:%', failures; END IF;
-  RAISE NOTICE 'PASS T0: Individual counselling 60 + 0, other services unchanged, no schema change';
+  RAISE NOTICE 'PASS T0: Individual counselling 60 + 10, other services unchanged, no schema change';
 END
 $$;
 
@@ -151,7 +170,7 @@ INSERT INTO public.leads (id, full_name, phone, source, status, assigned_psychol
    '00000000-0000-4000-b2c6-000000000001'),
   ('00000000-0000-4000-c2c6-000000000002', 'T2 Client Two', '+91 98800 26002', 'Other', 'Confirmed',
    '00000000-0000-4000-b2c6-000000000001');
--- An existing Individual counselling booking made before the change (50 + 10), in three days at 14:00.
+-- An existing Individual counselling booking made while it was 50 + 10, in three days at 14:00.
 INSERT INTO public.appointments (id, client_id, psychologist_id, service_id, service_type, starts_at, ends_at, buffer_minutes, status)
 VALUES ('00000000-0000-4000-d2c6-000000000001', pg_temp.client2(), '00000000-0000-4000-b2c6-000000000001',
         pg_temp.svc('Individual counselling'), 'Individual counselling',
@@ -186,8 +205,8 @@ BEGIN
   a := public.book_appointment(pg_temp.client(), '00000000-0000-4000-b2c6-000000000001',
                                pg_temp.svc('Individual counselling'), pg_temp.slot(3, 10));
   SELECT * INTO s FROM public.sessions WHERE appointment_id = a.id;
-  IF a.ends_at IS DISTINCT FROM pg_temp.slot(3, 11) OR a.buffer_minutes IS DISTINCT FROM 0
-     OR a.blocked_until IS DISTINCT FROM a.ends_at OR a.service_type IS DISTINCT FROM 'Individual counselling'
+  IF a.ends_at IS DISTINCT FROM pg_temp.slot(3, 11) OR a.buffer_minutes IS DISTINCT FROM 10
+     OR a.blocked_until IS DISTINCT FROM pg_temp.slot(3, 11, 10) OR a.service_type IS DISTINCT FROM 'Individual counselling'
      OR a.status IS DISTINCT FROM 'Scheduled' THEN
     RAISE EXCEPTION 'FAIL T1: booked % - % (buffer %, blocked until %, %)', a.starts_at, a.ends_at, a.buffer_minutes,
       a.blocked_until, a.service_type;
@@ -195,36 +214,33 @@ BEGIN
   IF s.id IS NULL OR s.starts_at IS DISTINCT FROM a.starts_at OR s.ends_at IS DISTINCT FROM pg_temp.slot(3, 11) THEN
     RAISE EXCEPTION 'FAIL T1: session row % - %', s.starts_at, s.ends_at;
   END IF;
-  RAISE NOTICE 'PASS T1: Individual counselling books 60 minutes, buffer 0, blocked until the end; session matches';
+  RAISE NOTICE 'PASS T1: Individual counselling books 60 minutes, buffer 10, blocked 10 minutes past the end; session matches';
 END
 $$;
 
 /* ---------------------------------------------------------------------------------------------
-   T2. Back to back
+   T2. The gap is kept
    --------------------------------------------------------------------------------------------- */
 DO $$
 DECLARE
   a public.appointments;
 BEGIN
-  -- One minute before the 10:00 booking ends: refused, and nothing is saved.
+  -- Inside the 10:00 booking's gap (it holds until 11:10): refused, and nothing is saved.
   PERFORM pg_temp.expect_error(format('SELECT public.book_appointment(%L, %L, %L, %L)', pg_temp.client2(),
-    '00000000-0000-4000-b2c6-000000000001', pg_temp.svc('Individual counselling'), pg_temp.slot(3, 10, 59)), '23P01', 'T2 overlap');
-  -- Exactly at its end: allowed, for another client and for the same client.
+    '00000000-0000-4000-b2c6-000000000001', pg_temp.svc('Individual counselling'), pg_temp.slot(3, 11)), '23P01', 'T2 at the end');
+  PERFORM pg_temp.expect_error(format('SELECT public.book_appointment(%L, %L, %L, %L)', pg_temp.client2(),
+    '00000000-0000-4000-b2c6-000000000001', pg_temp.svc('Individual counselling'), pg_temp.slot(3, 11, 9)), '23P01', 'T2 in the gap');
+  -- Once the gap has passed: allowed.
   a := public.book_appointment(pg_temp.client2(), '00000000-0000-4000-b2c6-000000000001',
-                               pg_temp.svc('Individual counselling'), pg_temp.slot(3, 11));
-  IF a.starts_at IS DISTINCT FROM pg_temp.slot(3, 11) OR a.ends_at IS DISTINCT FROM pg_temp.slot(3, 12) THEN
-    RAISE EXCEPTION 'FAIL T2: second booking % - %', a.starts_at, a.ends_at;
-  END IF;
-  a := public.book_appointment(pg_temp.client(), '00000000-0000-4000-b2c6-000000000001',
-                               pg_temp.svc('Individual counselling'), pg_temp.slot(3, 12));
-  IF a.ends_at IS DISTINCT FROM pg_temp.slot(3, 13) THEN
-    RAISE EXCEPTION 'FAIL T2: third booking ends %', a.ends_at;
+                               pg_temp.svc('Individual counselling'), pg_temp.slot(3, 11, 10));
+  IF a.ends_at IS DISTINCT FROM pg_temp.slot(3, 12, 10) OR a.blocked_until IS DISTINCT FROM pg_temp.slot(3, 12, 20) THEN
+    RAISE EXCEPTION 'FAIL T2: second booking % - %, blocked until %', a.starts_at, a.ends_at, a.blocked_until;
   END IF;
   IF (SELECT count(*) FROM public.appointments WHERE psychologist_id = '00000000-0000-4000-b2c6-000000000001'
-        AND status = 'Scheduled' AND starts_at >= pg_temp.slot(3, 10) AND starts_at < pg_temp.slot(3, 13)) <> 3 THEN
-    RAISE EXCEPTION 'FAIL T2: expected exactly three bookings 10:00, 11:00 and 12:00';
+        AND status = 'Scheduled' AND starts_at >= pg_temp.slot(3, 10) AND starts_at < pg_temp.slot(3, 12)) <> 2 THEN
+    RAISE EXCEPTION 'FAIL T2: expected exactly two bookings, 10:00 and 11:10';
   END IF;
-  RAISE NOTICE 'PASS T2: 10:00, 11:00 and 12:00 book back to back; 10:59 is refused';
+  RAISE NOTICE 'PASS T2: 11:00 and 11:09 are refused after a 10:00 booking; 11:10 books';
 END
 $$;
 
@@ -247,21 +263,21 @@ BEGIN
     '00000000-0000-4000-b2c6-000000000001', pg_temp.svc('Individual counselling'), pg_temp.slot(3, 14, 55)), '23P01', 'T3 gap');
   a := public.book_appointment(pg_temp.client(), '00000000-0000-4000-b2c6-000000000001',
                                pg_temp.svc('Individual counselling'), pg_temp.slot(3, 15));
-  IF a.ends_at IS DISTINCT FROM pg_temp.slot(3, 16) THEN
-    RAISE EXCEPTION 'FAIL T3: booking after the 50 + 10 appointment ends %', a.ends_at;
+  IF a.ends_at IS DISTINCT FROM pg_temp.slot(3, 16) OR a.blocked_until IS DISTINCT FROM pg_temp.slot(3, 16, 10) THEN
+    RAISE EXCEPTION 'FAIL T3: booking after the 50 + 10 appointment % - %, blocked until %', a.starts_at, a.ends_at, a.blocked_until;
   END IF;
   RAISE NOTICE 'PASS T3: the 50 + 10 appointment is unchanged and still holds its gap; 15:00 books straight after';
 END
 $$;
 
 /* ---------------------------------------------------------------------------------------------
-   T4. The whole 60 minutes must fit working hours and avoid leave
+   T4. The whole 60 minutes must fit working hours and avoid leave (the gap is not part of this check)
    --------------------------------------------------------------------------------------------- */
 DO $$
 DECLARE
   a public.appointments;
 BEGIN
-  -- P2 works 10:00-12:50: 12:00 would end at 13:00 (a 50-minute session used to fit).
+  -- P2 works 10:00-12:50: 12:00 would end at 13:00.
   PERFORM pg_temp.expect_error(format('SELECT public.book_appointment(%L, %L, %L, %L)', pg_temp.client(),
     '00000000-0000-4000-b2c6-000000000002', pg_temp.svc('Individual counselling'), pg_temp.slot(3, 12)), 'P0001', 'T4 hours');
   a := public.book_appointment(pg_temp.client(), '00000000-0000-4000-b2c6-000000000002',
@@ -289,7 +305,7 @@ END
 $$;
 
 /* ---------------------------------------------------------------------------------------------
-   T5. Follow-ups use the same 60 + 0
+   T5. Follow-ups use the same 60 + 10
    --------------------------------------------------------------------------------------------- */
 DO $$
 DECLARE
@@ -301,14 +317,14 @@ BEGIN
   SELECT * INTO f FROM public.create_follow_up(pg_temp.client(), 'Type A');
   SELECT * INTO f FROM public.propose_follow_up_slot(f.id, pg_temp.slot(5, 10), pg_temp.svc('Individual counselling'),
                                                      '00000000-0000-4000-b2c6-000000000001', 'Pending Confirmation');
-  IF f.proposed_ends_at IS DISTINCT FROM pg_temp.slot(5, 11) OR f.proposed_blocked_until IS DISTINCT FROM pg_temp.slot(5, 11) THEN
+  IF f.proposed_ends_at IS DISTINCT FROM pg_temp.slot(5, 11) OR f.proposed_blocked_until IS DISTINCT FROM pg_temp.slot(5, 11, 10) THEN
     RAISE EXCEPTION 'FAIL T5: hold % - %, blocked until %', f.proposed_starts_at, f.proposed_ends_at, f.proposed_blocked_until;
   END IF;
 
   SELECT * INTO f FROM public.confirm_follow_up_slot(f.id);
   SELECT * INTO a FROM public.appointments WHERE id = f.appointment_id;
   IF a.id IS NULL OR a.starts_at IS DISTINCT FROM pg_temp.slot(5, 10) OR a.ends_at IS DISTINCT FROM pg_temp.slot(5, 11)
-     OR a.buffer_minutes IS DISTINCT FROM 0 OR a.blocked_until IS DISTINCT FROM a.ends_at THEN
+     OR a.buffer_minutes IS DISTINCT FROM 10 OR a.blocked_until IS DISTINCT FROM pg_temp.slot(5, 11, 10) THEN
     RAISE EXCEPTION 'FAIL T5: confirmed follow-up booked % - % (buffer %, blocked until %)', a.starts_at, a.ends_at,
       a.buffer_minutes, a.blocked_until;
   END IF;
@@ -316,19 +332,23 @@ BEGIN
     RAISE EXCEPTION 'FAIL T5: follow-up session does not end at 11:00';
   END IF;
 
-  -- The follow-up grid shows 11:00 free straight after, and another client's follow-up can hold it.
+  -- The next hourly follow-up slot (11:00) overlaps the booking's gap: the view shows it Booked, and a hold there
+  -- is refused. A hold at 11:10, after the gap, is accepted.
   SELECT slot_state INTO v_state FROM public.follow_up_slot_status
   WHERE psychologist_id = '00000000-0000-4000-b2c6-000000000001' AND slot_start = pg_temp.slot(5, 11);
-  IF v_state IS DISTINCT FROM 'Available' THEN
-    RAISE EXCEPTION 'FAIL T5: the 11:00 follow-up slot is %', coalesce(v_state, 'missing');
+  IF v_state IS DISTINCT FROM 'Booked' THEN
+    RAISE EXCEPTION 'FAIL T5: the 11:00 follow-up slot is %, expected Booked', coalesce(v_state, 'missing');
   END IF;
   SELECT * INTO f2 FROM public.create_follow_up(pg_temp.client2(), 'Type A');
-  SELECT * INTO f2 FROM public.propose_follow_up_slot(f2.id, pg_temp.slot(5, 11), pg_temp.svc('Individual counselling'),
+  PERFORM pg_temp.expect_error(format('SELECT public.propose_follow_up_slot(%L, %L, %L, %L, %L)', f2.id, pg_temp.slot(5, 11),
+    pg_temp.svc('Individual counselling'), '00000000-0000-4000-b2c6-000000000001', 'Tentative'), '23P01', 'T5 hold in the gap');
+  SELECT * INTO f2 FROM public.propose_follow_up_slot(f2.id, pg_temp.slot(5, 11, 10), pg_temp.svc('Individual counselling'),
                                                       '00000000-0000-4000-b2c6-000000000001', 'Tentative');
-  IF f2.proposed_ends_at IS DISTINCT FROM pg_temp.slot(5, 12) THEN
-    RAISE EXCEPTION 'FAIL T5: back-to-back follow-up hold ends %', f2.proposed_ends_at;
+  IF f2.proposed_ends_at IS DISTINCT FROM pg_temp.slot(5, 12, 10) OR f2.proposed_blocked_until IS DISTINCT FROM pg_temp.slot(5, 12, 20) THEN
+    RAISE EXCEPTION 'FAIL T5: follow-up hold after the gap % - %, blocked until %', f2.proposed_starts_at,
+      f2.proposed_ends_at, f2.proposed_blocked_until;
   END IF;
-  RAISE NOTICE 'PASS T5: follow-up holds and bookings are 60 + 0 and can run back to back';
+  RAISE NOTICE 'PASS T5: follow-up holds and bookings are 60 + 10; the next hour is Booked; 11:10 can be held';
 END
 $$;
 
@@ -372,6 +392,36 @@ BEGIN
     RAISE EXCEPTION 'FAIL T7: Individual after Career guidance ends %', a.ends_at;
   END IF;
   RAISE NOTICE 'PASS T7: Career guidance still holds 60 + 10; Individual counselling can start after its gap';
+END
+$$;
+
+/* ---------------------------------------------------------------------------------------------
+   T8. The follow-up slot view's known limit (the view is unchanged; the booking dialog covers it)
+   --------------------------------------------------------------------------------------------- */
+DO $$
+DECLARE
+  a public.appointments;
+  f public.follow_ups;
+  v_state text;
+BEGIN
+  -- A booking at 12:00 on day 8. A 60 + 10 follow-up at 11:00 would hold until 12:10, into that booking.
+  a := public.book_appointment(pg_temp.client(), '00000000-0000-4000-b2c6-000000000001',
+                               pg_temp.svc('Individual counselling'), pg_temp.slot(8, 12));
+  -- The view checks only 50 + 10 = [11:00, 12:00), which just touches the booking, so 11:00 shows Available ...
+  SELECT slot_state INTO v_state FROM public.follow_up_slot_status
+  WHERE psychologist_id = '00000000-0000-4000-b2c6-000000000001' AND slot_start = pg_temp.slot(8, 11);
+  IF v_state IS DISTINCT FROM 'Available' THEN
+    RAISE EXCEPTION 'FAIL T8: the 11:00 follow-up slot is % (the view''s 50 + 10 grid should show it Available)',
+      coalesce(v_state, 'missing');
+  END IF;
+  -- ... and the database refuses it, so nothing wrong can be saved.
+  SELECT * INTO f FROM public.create_follow_up(pg_temp.client2(), 'Type A');
+  PERFORM pg_temp.expect_error(format('SELECT public.propose_follow_up_slot(%L, %L, %L, %L, %L)', f.id, pg_temp.slot(8, 11),
+    pg_temp.svc('Individual counselling'), '00000000-0000-4000-b2c6-000000000001', 'Tentative'), '23P01', 'T8 hold into a booking');
+  IF EXISTS (SELECT 1 FROM public.follow_ups WHERE id = f.id AND proposed_starts_at IS NOT NULL) THEN
+    RAISE EXCEPTION 'FAIL T8: the refused hold was saved';
+  END IF;
+  RAISE NOTICE 'PASS T8: the view shows 11:00 Available before a 12:00 booking; propose_follow_up_slot refuses it';
 END
 $$;
 RESET ROLE;

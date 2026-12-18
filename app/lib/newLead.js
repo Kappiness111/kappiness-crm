@@ -65,7 +65,7 @@ export function confirmedLeadErrors(values, { psychologists = [], matches = [] }
   return errors;
 }
 
-// Fields a new lead needs for its starting status (migration 20261216120000, which enforces the same rules):
+// Fields a new lead needs for its starting status (Task 1 migration 20261216110000, which enforces the same rules):
 // a New Lead needs its next follow-up date, a Previous Client its follow-up number.
 export function newLeadFieldErrors(values) {
   const errors = {};

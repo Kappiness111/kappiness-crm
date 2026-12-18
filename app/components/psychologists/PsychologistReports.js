@@ -14,8 +14,8 @@ import { MIN_SESSIONS_PER_DAY, countSessions } from "../../lib/sessionTarget";
 const LEAD_TILES = [
   { status: "New Lead", label: "New leads" },
   { status: "Confirmed", label: "Confirmed" },
-  { status: "Contacted", label: "Contacted" },
-  { status: "Awaiting Confirmation", label: "Awaiting confirmation" },
+  { status: "Will Inform", label: "Will inform" },
+  { status: "Yet to Confirm", label: "Yet to confirm" },
 ];
 
 const SESSION_TILES = [

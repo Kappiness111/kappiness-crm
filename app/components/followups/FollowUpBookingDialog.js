@@ -5,10 +5,11 @@ import Dialog from "../Dialog";
 import { Badge } from "../ui/StatusBadges";
 import CustomTimePicker from "../ui/CustomTimePicker";
 import styles from "./followups.module.css";
-import { confirmAppointment, describeAppointmentError } from "../../lib/appointmentsApi";
+import { confirmAppointment, describeAppointmentError, listAppointments } from "../../lib/appointmentsApi";
 import {
   confirmFollowUpSlot,
   describeFollowUpError,
+  listFollowUps,
   listSlotStatus,
   proposeFollowUpSlot,
   releaseFollowUpSlot,
@@ -18,7 +19,13 @@ import { listAvailability, listPsychologists } from "../../lib/psychologistsApi"
 import { listBlocks, listServices } from "../../lib/schedulingApi";
 import { getSessionContext } from "../../lib/sessionFollowUpApi";
 import { SLOT_MINUTES } from "../../lib/appointmentSlots";
-import { defaultFollowUpService, followUpSlotFit, remainingFittingSlots } from "../../lib/followUpBooking";
+import {
+  FIT_MESSAGES,
+  defaultFollowUpService,
+  followUpConfirmCheck,
+  followUpSlotCheck,
+  remainingFittingSlots,
+} from "../../lib/followUpBooking";
 
 const SLOT_TONE = { Available: "success", Tentative: "warning", Booked: "info", Confirmed: "neutral" };
 const HELD = ["Tentative", "Pending Confirmation"];
@@ -38,7 +45,8 @@ function dayLabel(slotDate) {
       Confirmed, plus the follow-up slots left that day). The service starts as the one of the session the
       follow-up follows (or of its current hold); nothing is chosen when that is unknown or no longer offered.
       Slots, custom times and the day counts only offer times where the whole session fits the psychologist's
-      working hours and leave (followUpSlotFit, Asia/Kolkata); until those are loaded no time can be chosen.
+      working hours and leave (Asia/Kolkata), and where the session and the gap after it do not overlap another
+      booking or another follow-up's hold (followUpSlotCheck); until all of those are loaded no time can be chosen.
    2. Hold it: "Hold as Tentative", or "Mark Pending Confirmation" once the client has been asked.
    3. The client answers: "Client confirmed" books the appointment (confirm_follow_up_slot); "Client declined"
       releases the hold with a note. The follow-up stays held until the client confirms.
@@ -52,8 +60,9 @@ export default function FollowUpBookingDialog({ followUp, psychologistNames = {}
     !followUp.proposed_service_id && followUp.previous_session_id ? { status: "loading" } : { status: "none" }
   );
   const [slots, setSlots] = useState({ key: "", rows: [], error: "" });
-  // Working periods and leave of the chosen psychologist, to check that the whole session fits.
-  const [hours, setHours] = useState({ key: "", status: "loading", periods: [], blocks: [], message: "" });
+  // Working periods, leave, active bookings and follow-up holds of the chosen psychologist: a time is offered only
+  // when the whole session fits and, with its gap, overlaps nothing.
+  const [hours, setHours] = useState({ key: "", status: "loading", periods: [], blocks: [], appointments: [], holds: [], message: "" });
   const [day, setDay] = useState(null); // slot_date chosen by the user; default: the held day, else the first open day
   const [picked, setPicked] = useState(null); // slot_start ISO
   const [custom, setCustom] = useState(null); // { start, end } typed by hand (3:45, 4:15 …)
@@ -119,16 +128,32 @@ export default function FollowUpBookingDialog({ followUp, psychologistNames = {}
       .catch((err) => {
         if (!cancelled) setSlots({ key: slotsKey, rows: [], error: describeFollowUpError(err, "Could not load the free slots.") });
       });
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    Promise.all([listAvailability(psychologistId), listBlocks({ psychologistId, from: today })])
-      .then(([periods, blocks]) => {
-        if (!cancelled) setHours({ key: slotsKey, status: "ready", periods, blocks, message: "" });
+    const now = new Date();
+    const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    // Only future times are offered, so every booking still holding time after now (its session or its gap, however
+    // early it started) can clash; bookings starting after the view's 28 days cannot.
+    const bookingsTo = new Date(today.getFullYear(), today.getMonth(), today.getDate() + 30);
+    Promise.all([
+      listAvailability(psychologistId),
+      listBlocks({ psychologistId, from: today }),
+      listAppointments({ psychologistId, blockedAfter: now, to: bookingsTo, statuses: ["Scheduled", "Confirmed"] }),
+      listFollowUps({ psychologistId, type: "Type A", openOnly: true }),
+    ])
+      .then(([periods, blocks, appointments, holds]) => {
+        if (!cancelled) setHours({ key: slotsKey, status: "ready", periods, blocks, appointments, holds, message: "" });
       })
       .catch((err) => {
-        console.error("Failed to load working hours and leave for follow-up booking:", err);
+        console.error("Failed to load working hours, leave and bookings for follow-up booking:", err);
         if (!cancelled) {
-          setHours({ key: slotsKey, status: "error", periods: [], blocks: [], message: describeFollowUpError(err, "Could not check the psychologist's working hours and leave.") });
+          setHours({
+            key: slotsKey,
+            status: "error",
+            periods: [],
+            blocks: [],
+            appointments: [],
+            holds: [],
+            message: describeFollowUpError(err, "Could not check the psychologist's working hours, leave and bookings."),
+          });
         }
       });
     return () => {
@@ -139,12 +164,16 @@ export default function FollowUpBookingDialog({ followUp, psychologistNames = {}
   const loadingSlots = Boolean(psychologistId) && slots.key !== slotsKey;
   const service = options.services.find((item) => item.id === serviceId) || null;
   const hoursState = hours.key === slotsKey ? hours.status : "loading";
-  // A time can be offered only once the whole session is known to fit (working hours, leave, chosen service).
+  // A time can be offered only once the whole session is known to fit (working hours, leave, bookings and holds,
+  // for the chosen service).
   const verified = hoursState === "ready" && Boolean(service);
-  const fitFor = (startsAt, minutes = service && service.duration_minutes) =>
-    hoursState === "ready"
-      ? followUpSlotFit(startsAt, { durationMinutes: minutes, psychologistId, periods: hours.periods, blocks: hours.blocks })
-      : { fits: false, reason: "unverified", message: "Working hours and leave are not checked yet." };
+  const fitFor = (startsAt, forService = service) =>
+    followUpSlotCheck(startsAt, {
+      service: forService,
+      psychologistId,
+      schedule: hoursState === "ready" ? hours : null,
+      ownFollowUpId: current.id,
+    });
   const viewDays = useMemo(() => {
     const map = new Map();
     slots.rows.forEach((row) => {
@@ -172,7 +201,12 @@ export default function FollowUpBookingDialog({ followUp, psychologistNames = {}
   // The current hold: keeping it with the chosen service, and booking it ("Client confirmed") with the hold's service.
   const heldService = isHeld ? options.allServices.find((item) => item.id === current.proposed_service_id) || null : null;
   const keepHoldFit = isHeld && verified ? fitFor(current.proposed_starts_at) : null;
-  const confirmFit = isHeld && heldService ? fitFor(current.proposed_starts_at, heldService.duration_minutes) : null;
+  // "Client confirmed" books the hold as it is (its time, service and psychologist), so it is checked against the
+  // hold's psychologist only: with another psychologist chosen to move the hold to, it cannot be confirmed.
+  const confirmFit =
+    isHeld && heldService
+      ? followUpConfirmCheck(current, { heldService, psychologistId, schedule: hoursState === "ready" ? hours : null })
+      : null;
   const canConfirm = Boolean(confirmFit && confirmFit.fits);
   const customIso = custom ? custom.start.toISOString() : "";
   const pickedSlot =
@@ -182,15 +216,14 @@ export default function FollowUpBookingDialog({ followUp, psychologistNames = {}
   // Holding needs a checked time: the picked one, or the current hold kept with the chosen service.
   const canHold = verified && (pickedSlot ? fitFor(pickedSlot.slot_start).fits : Boolean(keepHoldFit && keepHoldFit.fits));
 
-  // Custom time on the chosen day: the whole session must fit working hours and leave. Clashes with bookings and
-  // holds are checked by the database when it is held (it also checks working hours and leave again).
+  // Custom time on the chosen day: the whole session must fit working hours and leave, and with its gap must not
+  // overlap a booking or another hold. The database checks all of this again when it is held.
   function checkCustom(time) {
     const start = new Date(`${activeDay.date}T${time}`);
     if (!time || Number.isNaN(start.getTime())) return { slot: null, error: "Enter a time." };
     if (hasPassed(start)) return { slot: null, error: "That time has already passed." };
     if (activeDay.remaining <= 0 && !isHeld) return { slot: null, error: "No follow-up slots left that day." };
     if (!service) return { slot: null, error: "Choose a service first." };
-    // The whole session must fit working hours and leave (clashes with bookings are checked when it is held).
     const fit = fitFor(start.toISOString());
     if (!fit.fits) return { slot: null, error: fit.message };
     return { slot: { start, end: new Date(start.getTime() + Number(service.duration_minutes) * 60000) }, error: "" };
@@ -210,6 +243,9 @@ export default function FollowUpBookingDialog({ followUp, psychologistNames = {}
       return saved;
     } catch (err) {
       setError(describeFollowUpError(err, "Could not save. Please try again."));
+      // The database refused or failed: load the slots, bookings and holds again, so a time taken meanwhile stops
+      // being offered.
+      setReload((value) => value + 1);
       return null;
     } finally {
       setBusy("");
@@ -221,7 +257,7 @@ export default function FollowUpBookingDialog({ followUp, psychologistNames = {}
     const startsAt = pickedSlot ? pickedSlot.slot_start : isHeld ? current.proposed_starts_at : null;
     if (!startsAt) return setError("Choose a slot first.");
     if (!serviceId) return setError("Choose a service.");
-    if (!verified) return setError("Working hours and leave are not checked yet. Try again in a moment.");
+    if (!verified) return setError(`${FIT_MESSAGES.unverified} Try again in a moment.`);
     const fit = fitFor(startsAt);
     if (!fit.fits) return setError(fit.message);
     return run(
@@ -235,7 +271,7 @@ export default function FollowUpBookingDialog({ followUp, psychologistNames = {}
   }
 
   async function clientConfirmed() {
-    if (!canConfirm) return setError(confirmFit ? confirmFit.message : "Working hours and leave are not checked yet. Try again in a moment.");
+    if (!canConfirm) return setError(confirmFit ? confirmFit.message : `${FIT_MESSAGES.unverified} Try again in a moment.`);
     const saved = await run("confirm", () => confirmFollowUpSlot(current.id), (row) => `Booked for ${formatDate(row.proposed_starts_at)}, ${formatTime(row.proposed_starts_at)}`);
     if (saved) setBooked(saved);
   }
@@ -338,7 +374,12 @@ export default function FollowUpBookingDialog({ followUp, psychologistNames = {}
                 Held: {formatDate(current.proposed_starts_at)}, {formatTime(current.proposed_starts_at)} · {current.status}
               </strong>
               The time stays held until the client answers.
-              {confirmFit && !confirmFit.fits && confirmFit.reason !== "unverified" && (
+              {confirmFit && confirmFit.reason === "otherPsychologist" && (
+                <p className="subtle-text" style={{ margin: "6px 0 0" }}>
+                  {confirmFit.message}
+                </p>
+              )}
+              {confirmFit && !confirmFit.fits && !["unverified", "otherPsychologist"].includes(confirmFit.reason) && (
                 <p className="field-error" style={{ margin: "6px 0 0" }}>
                   This held time no longer fits a {heldService.duration_minutes}-minute {heldService.name} session: {confirmFit.message} Choose a new time, or release it.
                 </p>
@@ -423,7 +464,7 @@ export default function FollowUpBookingDialog({ followUp, psychologistNames = {}
           <p className="subtle-text">Choose a service to see the times its session fits into.</p>
         )}
         {!loadingSlots && days.length > 0 && service && hoursState === "loading" && (
-          <p className="subtle-text">Checking working hours and leave…</p>
+          <p className="subtle-text">Checking working hours, leave and bookings…</p>
         )}
         {!loadingSlots && days.length > 0 && service && hoursState === "error" && (
           <div className="notice" role="alert">
@@ -466,7 +507,7 @@ export default function FollowUpBookingDialog({ followUp, psychologistNames = {}
               {formatDate(activeDay.date)}: {activeDay.remaining} follow-up slot{activeDay.remaining === 1 ? "" : "s"} left
               {activeDay.limited ? ` (daily limit ${activeDay.capacity}, ${activeDay.used} used)` : ""}.
               {service && Number(service.duration_minutes) + (Number(service.buffer_minutes) || 0) !== SLOT_MINUTES
-                ? ` Times are shown in standard ${SLOT_MINUTES}-minute steps; a ${service.duration_minutes}-minute session${Number(service.buffer_minutes) ? ` with a ${service.buffer_minutes}-minute gap` : ""} is checked when you save.`
+                ? ` Times are shown in standard ${SLOT_MINUTES}-minute steps; each is checked for a ${service.duration_minutes}-minute session${Number(service.buffer_minutes) ? ` with a ${service.buffer_minutes}-minute gap` : ""}.`
                 : ""}
             </p>
 
@@ -476,7 +517,7 @@ export default function FollowUpBookingDialog({ followUp, psychologistNames = {}
                 const canPick = selectable(slot, activeDay);
                 const fit = fitFor(slot.slot_start);
                 const tooLong = !fit.fits && (own || slot.slot_state === "Available");
-                const label = tooLong ? "Doesn't fit" : own ? "Held for this client" : slot.slot_state;
+                const label = tooLong ? (fit.reason === "clash" ? "Too close" : "Doesn't fit") : own ? "Held for this client" : slot.slot_state;
                 return (
                   <button
                     key={slot.slot_start}

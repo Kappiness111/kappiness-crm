@@ -3,15 +3,14 @@
 import { normalizePhone } from "./phone.js";
 
 // These values must match the leads_status_check constraint and the update_lead_with_history RPC
-// (supabase/migrations/20261123161850_lead_status_workflow_eight_statuses.sql; Previous Client added by
-// 20261216120000_lead_previous_client_follow_up_number.sql).
+// (supabase/migrations/20261216120000_lead_statuses_will_inform_previous_client.sql, which runs after Task 1's
+// 20261216110000_lead_previous_client_follow_up_number.sql).
 export const STATUSES = [
   "New Lead",
-  "Previous Client",
-  "Contacted",
+  "Will Inform",
   "Interested",
-  "Follow-up Required",
-  "Awaiting Confirmation",
+  "Yet to Confirm",
+  "Previous Client",
   "Confirmed",
   "Not Interested",
   "Lost Lead",
@@ -20,8 +19,9 @@ export const STATUSES = [
 export const CLOSED_STATUSES = ["Not Interested", "Lost Lead"];
 export const DEFAULT_STATUS = "New Lead";
 // Leads in these statuses have no confirmed appointment yet.
-export const UNCONFIRMED_STATUSES = ["New Lead", "Previous Client", "Contacted", "Interested", "Follow-up Required", "Awaiting Confirmation"];
+export const UNCONFIRMED_STATUSES = ["New Lead", "Will Inform", "Interested", "Yet to Confirm", "Previous Client"];
 export const CONFIRMED_STATUS = "Confirmed";
+export const YET_TO_CONFIRM_STATUS = "Yet to Confirm";
 // A returning client's enquiry. Open, like New Lead; it needs the number of follow-ups already taken.
 export const PREVIOUS_CLIENT_STATUS = "Previous Client";
 export const LOST_STATUS = "Lost Lead";
@@ -31,12 +31,11 @@ export const REASON_REQUIRED_STATUSES = ["Not Interested", "Lost Lead"];
 // Allowed lead status changes. Confirmed, Not Interested and Lost Lead are final. The database trigger
 // enforce_lead_workflow (migration 20261216120000) applies the same table, so this only keeps the menus honest.
 export const STATUS_TRANSITIONS = {
-  "New Lead": ["Previous Client", "Contacted", "Interested", "Follow-up Required", "Awaiting Confirmation", "Confirmed", "Not Interested", "Lost Lead"],
-  "Previous Client": ["Contacted", "Interested", "Follow-up Required", "Awaiting Confirmation", "Confirmed", "Not Interested", "Lost Lead"],
-  Contacted: ["Previous Client", "Interested", "Follow-up Required", "Awaiting Confirmation", "Confirmed", "Not Interested", "Lost Lead"],
-  Interested: ["Follow-up Required", "Awaiting Confirmation", "Confirmed", "Not Interested", "Lost Lead"],
-  "Follow-up Required": ["Contacted", "Interested", "Awaiting Confirmation", "Confirmed", "Not Interested", "Lost Lead"],
-  "Awaiting Confirmation": ["Follow-up Required", "Confirmed", "Not Interested", "Lost Lead"],
+  "New Lead": ["Will Inform", "Interested", "Yet to Confirm", "Previous Client", "Confirmed", "Not Interested", "Lost Lead"],
+  "Will Inform": ["Interested", "Yet to Confirm", "Previous Client", "Confirmed", "Not Interested", "Lost Lead"],
+  Interested: ["Will Inform", "Yet to Confirm", "Confirmed", "Not Interested", "Lost Lead"],
+  "Yet to Confirm": ["Will Inform", "Confirmed", "Not Interested", "Lost Lead"],
+  "Previous Client": ["Will Inform", "Interested", "Yet to Confirm", "Confirmed", "Not Interested", "Lost Lead"],
   Confirmed: [],
   "Not Interested": [],
   "Lost Lead": [],
@@ -70,7 +69,7 @@ export function canConvertLead(status) {
   return status !== CONFIRMED_STATUS && (STATUS_TRANSITIONS[status] || []).includes(CONFIRMED_STATUS);
 }
 
-/* ----- required fields of the 20261216120000 migration ----- */
+/* ----- required fields of Task 1 (migration 20261216110000) ----- */
 
 // A lead created as New Lead needs its next follow-up date (the database refuses it otherwise). Existing leads can
 // still clear it: the rule is only for creation.

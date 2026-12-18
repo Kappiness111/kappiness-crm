@@ -15,7 +15,9 @@ function toMinutes(value) {
 /* The service that sizes the schedule's slot grid (calendar dots, Schedule board, psychologist overview):
    the active service whose session plus gap is shortest, so every day shows a slot if anything fits.
    Ties go to the smaller gap, then the shorter session, then the name, so the list order never matters.
-   Individual counselling (60 + 0) is chosen over Career guidance (60 + 10). Returns null when there are none. */
+   With Individual counselling, Career guidance and Child & adolescent all at 60 + 10 they tie, so the grid steps
+   every 70 minutes (10:00, 11:10, 12:20 ...) and the name decides which one is returned. Returns null when there
+   are none. */
 export function slotServiceFor(services) {
   const minutes = (value) => Math.max(0, Number(value) || 0);
   return (services || [])

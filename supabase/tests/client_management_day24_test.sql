@@ -102,13 +102,14 @@ BEGIN
      OR NOT (SELECT prosecdef FROM pg_proc WHERE oid = 'public.record_communication(uuid,uuid,text,text,text,timestamptz)'::regprocedure) THEN
     RAISE EXCEPTION 'FAIL T0: function grants or security';
   END IF;
-  -- Day 21 / Day 23 contracts untouched, except the Previous Client / follow-up number change (20261216120000).
+  -- Day 21 / Day 23 contracts untouched, except the lead functions last replaced by 20261216120000 (Aavani's statuses,
+  -- after Task 1's 20261216110000).
   IF md5(replace((SELECT prosrc FROM pg_proc WHERE oid = 'public.convert_lead_to_appointment(uuid,text,uuid,uuid,timestamptz,text)'::regprocedure), E'\r', ''))
        <> 'd61213476b5d2537d729a08e91a008eb'
      OR md5(replace((SELECT prosrc FROM pg_proc WHERE oid = 'public.update_lead_with_history(uuid,text,jsonb,jsonb)'::regprocedure), E'\r', ''))
-       <> '9b2c305facdeaeea86d7c4996d3e2909'
+       <> '8d13a33471c995a1f30e7b5eea9fd845'
      OR md5(replace((SELECT prosrc FROM pg_proc WHERE oid = 'public.enforce_lead_workflow()'::regprocedure), E'\r', ''))
-       <> 'c09bfc4348d570b06fe33d117fdc9b3b' THEN
+       <> '4daa63c300aefda4cfea089c5ac2549b' THEN
     RAISE EXCEPTION 'FAIL T0: a Day 21 / Day 23 function changed';
   END IF;
   RAISE NOTICE 'PASS T0: catalog (phone number not unique, audit policy, grants)';
@@ -189,19 +190,23 @@ FROM unnest(ARRAY['00000000-0000-4000-b024-000000000001', '00000000-0000-4000-b0
 INSERT INTO public.leads (id, full_name, phone, source, status, assigned_psychologist_id, next_follow_up_at) VALUES
   ('00000000-0000-4000-c024-00000000000a', 'D24 A',       '98765 43210',       'Google Ad', 'Interested',            NULL, NULL),
   ('00000000-0000-4000-c024-00000000000b', 'D24 B',       '98765 43210',       'Meta Ad',   'Interested',            NULL, now() + interval '2 days'),
-  ('00000000-0000-4000-c024-00000000000c', 'D24 C',       '+91-98765-43210',   'Other',     'Awaiting Confirmation', '00000000-0000-4000-b024-000000000001', NULL),
+  ('00000000-0000-4000-c024-00000000000c', 'D24 C',       '+91-98765-43210',   'Other',     'Yet to Confirm',        '00000000-0000-4000-b024-000000000001', NULL),
   ('00000000-0000-4000-c024-00000000000d', 'D24 D',       '+44 98765 43210',   'Other',     'Interested',            NULL, NULL),
-  ('00000000-0000-4000-c024-00000000000e', 'D24 E',       '+91 90000 11111',   'Meta Ad',   'Contacted',             NULL, NULL),
+  ('00000000-0000-4000-c024-00000000000e', 'D24 E',       '+91 90000 11111',   'Meta Ad',   'Will Inform',           NULL, NULL),
   ('00000000-0000-4000-c024-00000000000f', 'D24 F',       '9876543210',        'Meta Ad',   'New Lead',              NULL, NULL),
-  ('00000000-0000-4000-c024-000000000010', 'D24 G',       '(0) 98765-43210',   'Meta Ad',   'Follow-up Required',    NULL, NULL),
+  ('00000000-0000-4000-c024-000000000010', 'D24 G',       '(0) 98765-43210',   'Meta Ad',   'Will Inform',           NULL, NULL),
   ('00000000-0000-4000-c024-000000000011', 'D24 H',       '+91 81234 56789',   'Google Ad', 'Interested',            NULL, NULL),
   ('00000000-0000-4000-c024-000000000012', 'D24 Parent',  '+91 98765-43210',   'Referral',  'Interested',            NULL, NULL),
-  ('00000000-0000-4000-c024-000000000013', 'D24 Sibling', '098765 43210',      'Meta Ad',   'Awaiting Confirmation', '00000000-0000-4000-b024-000000000001', NULL),
+  ('00000000-0000-4000-c024-000000000013', 'D24 Sibling', '098765 43210',      'Meta Ad',   'Yet to Confirm',        '00000000-0000-4000-b024-000000000001', NULL),
   ('00000000-0000-4000-c024-000000000014', 'D24 D2',      '(+44) 98765-43210', 'Other',     'Interested',            NULL, NULL);
+
+-- A 50+10 service of its own, so the hourly bookings below fit whatever the clinic's service lengths are
+-- (Individual counselling is 60+10 since 20261216120000). Rolled back with everything else.
+INSERT INTO public.services (name, duration_minutes, buffer_minutes, is_active) VALUES ('D24 test session', 50, 10, true);
 
 CREATE TEMP TABLE _d24t ON COMMIT DROP AS
 SELECT
-  (SELECT id FROM public.services WHERE name = 'Individual counselling') AS svc,
+  (SELECT id FROM public.services WHERE name = 'D24 test session') AS svc,
   ((date_trunc('day', now() AT TIME ZONE 'Asia/Kolkata') + interval '1 day 08 hours') AT TIME ZONE 'Asia/Kolkata') AS t0;
 GRANT SELECT ON _d24t TO authenticated;
 
@@ -242,7 +247,7 @@ BEGIN
   END IF;
 
   -- T2c: a third client through the ordinary status change (update_lead_with_history): three share X.
-  PERFORM public.update_lead_with_history('00000000-0000-4000-c024-000000000013', 'Awaiting Confirmation',
+  PERFORM public.update_lead_with_history('00000000-0000-4000-c024-000000000013', 'Yet to Confirm',
     '{"status":"Confirmed"}'::jsonb, '[{"type":"status","text":"to Confirmed"}]'::jsonb);
   SELECT count(*) INTO n_x FROM public.clients WHERE phone_normalized = '+919876543210';
   IF n_x <> 3 OR NOT EXISTS (SELECT 1 FROM public.clients WHERE lead_id = '00000000-0000-4000-c024-000000000013') THEN
@@ -391,7 +396,7 @@ BEGIN
 
   -- T3g: linking to the THIRD match; then the ordinary status change to Confirmed creates no client.
   PERFORM public.link_lead_to_client('00000000-0000-4000-c024-000000000010', cq, NULL);
-  PERFORM public.update_lead_with_history('00000000-0000-4000-c024-000000000010', 'Follow-up Required',
+  PERFORM public.update_lead_with_history('00000000-0000-4000-c024-000000000010', 'Will Inform',
     '{"status":"Confirmed","assigned_psychologist_id":"00000000-0000-4000-b024-000000000001"}'::jsonb,
     '[{"type":"status","text":"to Confirmed"}]'::jsonb);
   IF (SELECT client_id FROM public.lead_client_links WHERE lead_id = '00000000-0000-4000-c024-000000000010') <> cq
@@ -404,7 +409,7 @@ BEGIN
   -- T3h: the Day 23 RPC on a linked lead fails safely (nothing saved); the Day 24 RPC then converts it.
   PERFORM public.link_lead_to_client('00000000-0000-4000-c024-00000000000c', ca, NULL);
   BEGIN
-    PERFORM public.convert_lead_to_appointment('00000000-0000-4000-c024-00000000000c', 'Awaiting Confirmation',
+    PERFORM public.convert_lead_to_appointment('00000000-0000-4000-c024-00000000000c', 'Yet to Confirm',
               '00000000-0000-4000-b024-000000000001', f.svc, f.t0 + interval '5 hours', NULL);
     RAISE EXCEPTION 'FAIL T3h: Day 23 RPC created something for a linked lead';
   EXCEPTION WHEN OTHERS THEN
@@ -412,11 +417,11 @@ BEGIN
     IF v_msg LIKE 'FAIL%' THEN RAISE; END IF;
     IF v_state <> 'P0001' THEN RAISE EXCEPTION 'FAIL T3h: %', v_state; END IF;
   END;
-  IF (SELECT status FROM public.leads WHERE id = '00000000-0000-4000-c024-00000000000c') <> 'Awaiting Confirmation'
+  IF (SELECT status FROM public.leads WHERE id = '00000000-0000-4000-c024-00000000000c') <> 'Yet to Confirm'
      OR EXISTS (SELECT 1 FROM public.appointments WHERE starts_at = f.t0 + interval '5 hours') THEN
     RAISE EXCEPTION 'FAIL T3h: Day 23 RPC left changes behind';
   END IF;
-  v := public.convert_lead_to_existing_client('00000000-0000-4000-c024-00000000000c', 'Awaiting Confirmation', ca,
+  v := public.convert_lead_to_existing_client('00000000-0000-4000-c024-00000000000c', 'Yet to Confirm', ca,
          '00000000-0000-4000-b024-000000000001', f.svc, f.t0 + interval '5 hours', NULL, NULL);
   IF (v ->> 'link_created')::boolean OR (v ->> 'client_id')::uuid <> ca THEN RAISE EXCEPTION 'FAIL T3h: %', v; END IF;
 

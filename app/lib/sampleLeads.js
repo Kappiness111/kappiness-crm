@@ -58,7 +58,7 @@ export const sampleLeads = [
     email: "arjun@example.com",
     source: "Google Ads",
     assigned_staff: "",
-    status: "Contacted",
+    status: "Will Inform",
     next_follow_up_at: "",
     not_converted_reason: "",
     city: "Kollam",

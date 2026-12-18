@@ -87,7 +87,7 @@ INSERT INTO public.psychologists (id, full_name, is_active, auth_user_id)
 VALUES ('00000000-0000-4000-f100-000000000001', 'Notif P', true, '00000000-0000-4000-f000-000000000002');
 -- A lead whose call-back is due (an hour ago), assigned to the psychologist, plus its "Lead created" activity.
 INSERT INTO public.leads (id, full_name, phone, status, next_follow_up_at, assigned_psychologist_id)
-VALUES ('00000000-0000-4000-f200-000000000001', 'Notif lead', '+910000009101', 'Contacted', now() - interval '1 hour',
+VALUES ('00000000-0000-4000-f200-000000000001', 'Notif lead', '+910000009101', 'Will Inform', now() - interval '1 hour',
         '00000000-0000-4000-f100-000000000001');
 INSERT INTO public.lead_activities (lead_id, activity_type, staff_member, occurred_at)
 VALUES ('00000000-0000-4000-f200-000000000001', 'Lead created', 'Notif staff', now());
@@ -177,7 +177,7 @@ BEGIN
   GET DIAGNOSTICS n = ROW_COUNT;
   IF n <> 0 THEN RAISE EXCEPTION 'FAIL N6: psychologist updated a lead'; END IF;
   BEGIN
-    INSERT INTO public.leads (full_name, phone, status) VALUES ('Psy lead', '+910000009102', 'Contacted');
+    INSERT INTO public.leads (full_name, phone, status) VALUES ('Psy lead', '+910000009102', 'Will Inform');
   EXCEPTION WHEN insufficient_privilege THEN
     refused := true;
   END;
