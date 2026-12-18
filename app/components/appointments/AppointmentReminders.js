@@ -11,12 +11,15 @@ import { isCallReminder, isReminderDone, noAnswerTries, reminderLabel, reminderM
    1. WhatsApp on the 13th: tapping WhatsApp opens the message and records it as Sent. "Send all" goes through every
       unsent WhatsApp one after another (one tap each opens the chat and records it).
    2. Call on the 14th and 3. call 1 hour before: tapping Call only opens the dialler. Then tap "No answer" (stays on
-      the list to call again, tries are counted) or "Confirmed" / "Reschedule". */
+      the list to call again, tries are counted) or "Confirmed" / "Reschedule".
+   Reschedule: the client can't make it. Their answer is recorded and the reschedule form opens straight away for that
+   appointment (onReschedule). The new time is the one agreed on the call, so it is saved as Confirmed; the old
+   appointment is kept as Rescheduled and leaves this list. If the form is closed first, "Pick new time" reopens it. */
 
 const clock = (value) => new Date(value).toLocaleTimeString("en-GB", { hour: "numeric", minute: "2-digit", hour12: true });
 const day = (value) => new Date(value).toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
 
-export default function AppointmentReminders({ appointments, now, psychologistNames = {}, notify }) {
+export default function AppointmentReminders({ appointments, now, psychologistNames = {}, notify, onReschedule = null }) {
   const [state, setState] = useState({ status: "loading", rows: [], allowed: true });
   const [reload, setReload] = useState(0);
   const [busyId, setBusyId] = useState(null);
@@ -107,8 +110,14 @@ export default function AppointmentReminders({ appointments, now, psychologistNa
         if (row.delivery_status !== "Sent" && row.delivery_status !== "Delivered") await recordReminderDelivery(row.id, { status: "Sent" });
         return recordReminderResponse(row.id, { response });
       },
-      response === "Confirmed" ? `${row.appointment.client_name} confirmed` : `${row.appointment.client_name} wants to reschedule`
+      response === "Confirmed" ? `${row.appointment.client_name} confirmed` : null
     );
+
+  // The client can't come at this time: record it and open the reschedule form for this appointment.
+  async function wantsReschedule(row) {
+    if (row.client_response !== "Wants to Reschedule") await answered(row, "Wants to Reschedule");
+    onReschedule?.(row.appointment);
+  }
 
   const bulkRow = bulk ? rows.find((row) => row.id === bulk.ids[bulk.index]) || null : null;
   function bulkNext() {
@@ -213,9 +222,20 @@ export default function AppointmentReminders({ appointments, now, psychologistNa
                   </small>
                 </span>
 
-                {finished ? (
-                  <span className={`ar-state ${row.client_response === "Wants to Reschedule" ? "is-late" : "is-sent"}`}>
-                    <Icon name="checkCircle" /> {call ? (row.client_response === "Confirmed" ? "Confirmed" : "Wants to reschedule") : "Sent"}
+                {finished && call && row.client_response === "Wants to Reschedule" ? (
+                  <span className="ar-call">
+                    <span className="ar-state is-late">
+                      <Icon name="alert" /> Wants to reschedule
+                    </span>
+                    {onReschedule ? (
+                      <button type="button" className="appt-btn dark" onClick={() => onReschedule(row.appointment)}>
+                        <Icon name="calendar" /> Pick new time
+                      </button>
+                    ) : null}
+                  </span>
+                ) : finished ? (
+                  <span className="ar-state is-sent">
+                    <Icon name="checkCircle" /> {call ? "Confirmed" : "Sent"}
                   </span>
                 ) : tries > 0 ? (
                   <span className="ar-state is-late">No answer{tries > 1 ? ` ×${tries}` : ""} · call again</span>
@@ -249,8 +269,8 @@ export default function AppointmentReminders({ appointments, now, psychologistNa
                     <button type="button" className="appt-btn ar-ok" disabled={busy} onClick={() => void answered(row, "Confirmed")}>
                       <Icon name="check" /> Confirmed
                     </button>
-                    <button type="button" className="appt-btn" disabled={busy} onClick={() => void answered(row, "Wants to Reschedule")}>
-                      Reschedule
+                    <button type="button" className="appt-btn" disabled={busy} onClick={() => void wantsReschedule(row)}>
+                      <Icon name="calendar" /> Reschedule
                     </button>
                   </span>
                 ) : null}

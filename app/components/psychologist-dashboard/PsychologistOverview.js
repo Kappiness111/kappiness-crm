@@ -8,10 +8,13 @@ import IncentiveGoalCard from "../incentives/IncentiveGoalCard";
 import NextClientCard from "./NextClientCard";
 import IncentiveProgressCard from "../incentives/IncentiveProgressCard";
 import DailySessionCounts from "../sessions/DailySessionCounts";
+import LowSessionsAlert from "../ui/LowSessionsAlert";
+import useAppointmentChanges from "../../lib/useAppointmentChanges";
 import { Badge, FollowUpStateBadge, SessionKindTag } from "../ui/StatusBadges";
 import { ACTIVE_APPOINTMENT_STATUSES, describeAppointmentError, isMissingBackend, listAppointments } from "../../lib/appointmentsApi";
 import { periodsFor, slotsForDay } from "../../lib/appointmentSlots";
-import { dateKey, formatTimeOfDay } from "../../lib/calendar";
+import { dateKey, formatTimeOfDay, isoWeekday } from "../../lib/calendar";
+import { MIN_SESSIONS_PER_DAY, countSessions } from "../../lib/sessionTarget";
 import { listClients } from "../../lib/clientsApi";
 import { getGreeting, formatDate, formatTime } from "../../lib/leads";
 import { listAvailability } from "../../lib/psychologistsApi";
@@ -85,6 +88,9 @@ export default function PsychologistOverview({ psychologistId, name, now, onNavi
   const [slotData, setSlotData] = useState({ periods: [], services: [], blocks: [], blocksDay: "" });
   // Per appointment: its session, for the New / Follow-up tag. Optional: rows show without it.
   const [sessionInfo, setSessionInfo] = useState({ byAppointment: {} });
+  // Bumped when an appointment changes (for example a time moved after a late arrival), to reload the day.
+  const [changeTick, setChangeTick] = useState(0);
+  useAppointmentChanges(() => setChangeTick((value) => value + 1), Boolean(psychologistId));
 
   useEffect(() => {
     if (!psychologistId) return undefined;
@@ -110,7 +116,7 @@ export default function PsychologistOverview({ psychologistId, name, now, onNavi
     return () => {
       cancelled = true;
     };
-  }, [psychologistId, selectedDay]);
+  }, [psychologistId, selectedDay, changeTick]);
 
   useEffect(() => {
     if (!psychologistId) return undefined;
@@ -154,7 +160,7 @@ export default function PsychologistOverview({ psychologistId, name, now, onNavi
     return () => {
       cancelled = true;
     };
-  }, [psychologistId]);
+  }, [psychologistId, changeTick]);
 
   // Service plus a New / Follow-up tag (strict definition once the session is known).
   const kindSub = (item, byAppointment = sessionInfo.byAppointment) => {
@@ -306,6 +312,29 @@ export default function PsychologistOverview({ psychologistId, name, now, onNavi
     input.click();
   }
 
+  // Red alert when the selected working day (today or later) has fewer than MIN_SESSIONS_PER_DAY sessions.
+  const lowDay = (() => {
+    if (dayState.key !== selectedDay || dayState.error) return null;
+    const day = new Date(`${selectedDay}T00:00`);
+    const todayKey = dateKey(now);
+    if (selectedDay < todayKey) return null;
+    const working = periodsFor(slotData.periods, psychologistId).filter((p) => Number(p.day_of_week) === isoWeekday(day));
+    if (!working.length) return null;
+    const dayEnd = new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1);
+    const onLeave = slotData.blocks.some((b) => new Date(b.starts_at) <= day && new Date(b.ends_at) >= dayEnd);
+    if (onLeave) return null;
+    const booked = countSessions(dayState.appointments);
+    if (booked >= MIN_SESSIONS_PER_DAY) return null;
+    const tomorrowKey = dateKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1));
+    const label =
+      selectedDay === todayKey
+        ? "today"
+        : selectedDay === tomorrowKey
+          ? "tomorrow"
+          : `on ${day.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}`;
+    return { booked, label };
+  })();
+
   return (
     <div className="dash">
       <section className="dash-hero" aria-label="Your day at a glance">
@@ -354,6 +383,13 @@ export default function PsychologistOverview({ psychologistId, name, now, onNavi
               .join(" · ")}
           </p>
           {dayState.error && <p className="field-error" role="alert">{dayState.error}</p>}
+          {lowDay && (
+            <LowSessionsAlert
+              self
+              items={[{ id: psychologistId, name, booked: lowDay.booked }]}
+              dayLabel={lowDay.label}
+            />
+          )}
         </div>
         <NextClientCard psychologistId={psychologistId} onOpenClient={onOpenClient} onOpenAppointment={onOpenAppointment} />
         <div className="dash-hero-daily">

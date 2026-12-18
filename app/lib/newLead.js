@@ -10,6 +10,7 @@ import {
   CONFIRMED_STATUS,
   CONFIRM_NEEDS_PSYCHOLOGIST,
   DEFAULT_STATUS,
+  followUpNumberValue,
   formatDateTime,
   isReasonRequired,
   parseDate,
@@ -79,6 +80,8 @@ export function newLeadPayload(values, id) {
       ? { not_converted_reason: buildLostReason(values.lost_reason, values.lost_detail) }
       : {}),
     ...(values.assigned_psychologist_id ? { assigned_psychologist_id: values.assigned_psychologist_id } : {}),
+    // Only previous clients carry a follow-up number (leads.follow_up_number).
+    ...(followUpNumberValue(status, values.follow_up_number) ? { follow_up_number: followUpNumberValue(status, values.follow_up_number) } : {}),
   };
 }
 

@@ -18,7 +18,11 @@ import {
   LOST_REASON_OTHER,
   NOTES_LIMIT,
   CONTACT_METHODS,
+  NEXT_FOLLOW_UP_REQUIRED,
+  PREVIOUS_CLIENT_STATUS,
+  followUpNumberError,
   isReasonRequired,
+  needsNextFollowUp,
   reasonLabel,
   SERVICES,
   SOURCES,
@@ -70,6 +74,7 @@ function makeInitialValues(staffName = "") {
     separate_client_key: "",
     lost_reason: "",
     lost_detail: "",
+    follow_up_number: "",
   };
 }
 
@@ -82,6 +87,7 @@ const FIELD_ORDER = [
   "assigned_psychologist_id",
   "lost_reason",
   "lost_detail",
+  "follow_up_number",
   "notes",
   "next_follow_up_at",
 ];
@@ -132,7 +138,12 @@ function validate(values, leads, matches, psychologists, appointment = null) {
     errors.notes = `Keep notes under ${NOTES_LIMIT} characters.`;
   }
 
-  if (values.next_follow_up_at) {
+  const numberError = followUpNumberError(values.status, values.follow_up_number);
+  if (numberError) errors.follow_up_number = numberError;
+
+  if (!values.next_follow_up_at && needsNextFollowUp(values.status)) {
+    errors.next_follow_up_at = NEXT_FOLLOW_UP_REQUIRED;
+  } else if (values.next_follow_up_at) {
     const date = parseDate(values.next_follow_up_at);
     if (!date) errors.next_follow_up_at = "Enter a valid date and time.";
     else if (date.getTime() < Date.now() - 60000) errors.next_follow_up_at = "Pick a time in the future.";
@@ -210,6 +221,7 @@ export default function AddLeadModal({
     () => (errors.phone ? null : phoneNotice(values.phone, leads, matches)),
     [errors.phone, values.phone, leads, matches]
   );
+  const separateChosen = Boolean(existingNotice) && values.separate_client_key === matchKey(existingNotice.clients);
   const errorCount = Object.keys(errors).length;
   const isDirty = JSON.stringify(values) !== JSON.stringify(initialValues);
   // An earlier save must be dealt with before anything can be saved from this form (app/lib/leadSaver.js).
@@ -478,33 +490,45 @@ export default function AddLeadModal({
                   )}
                   {existingNotice.earlier.length > 0 &&
                     `Earlier enquiries: ${existingNotice.earlier.map((lead) => `${lead.lead_code} (${lead.status})`).join(", ")}. `}
-                  {existingNotice.clients.length && startsConfirmed
+                  {separateChosen
+                    ? null
+                    : existingNotice.clients.length && startsConfirmed
                     ? "Saving as Confirmed always creates a new, separate client profile, and it can't be linked to another client afterwards. If this is one of these clients, choose New Lead instead, then link the enquiry from the lead drawer before confirming it."
                     : existingNotice.clients.length
                     ? "You can still save this enquiry. If it is from one of these clients, link it to them from the lead drawer; if it is someone else (for example a family member), it can become a separate client."
                     : "You can still save this new enquiry."}
                   {startsConfirmed && !appointment && existingNotice.clients.length > 0 && (
-                    <>
-                      <label className="check-row" style={{ marginTop: 8 }}>
-                        <input
-                          {...props("separate_client")}
-                          type="checkbox"
-                          checked={values.separate_client_key === matchKey(existingNotice.clients)}
-                          onChange={(event) =>
-                            setField("separate_client_key", event.target.checked ? matchKey(existingNotice.clients) : "")
-                          }
-                        />
-                        <div>
-                          <strong>This is a different person: create a separate client profile</strong>
-                          <span>For example, a family member who shares this number.</span>
-                        </div>
-                      </label>
-                      {visibleError("separate_client") && (
-                        <p className="field-error" id="add-separate_client-error" role="alert">
-                          {visibleError("separate_client")}
-                        </p>
-                      )}
-                    </>
+                    separateChosen ? (
+                      // Chosen: the option is hidden and only the choice is shown, with a way to undo it.
+                      <p className="al-choice-made">
+                        <Icon name="checkCircle" /> Saving as a separate client profile.{" "}
+                        <button type="button" className="link-btn" onClick={() => setField("separate_client_key", "")}>
+                          Change
+                        </button>
+                      </p>
+                    ) : (
+                      <>
+                        <label className="check-row" style={{ marginTop: 8 }}>
+                          <input
+                            {...props("separate_client")}
+                            type="checkbox"
+                            checked={false}
+                            onChange={(event) =>
+                              setField("separate_client_key", event.target.checked ? matchKey(existingNotice.clients) : "")
+                            }
+                          />
+                          <div>
+                            <strong>This is a different person: create a separate client profile</strong>
+                            <span>For example, a family member who shares this number.</span>
+                          </div>
+                        </label>
+                        {visibleError("separate_client") && (
+                          <p className="field-error" id="add-separate_client-error" role="alert">
+                            {visibleError("separate_client")}
+                          </p>
+                        )}
+                      </>
+                    )
                   )}
                 </div>
               </div>
@@ -577,6 +601,29 @@ export default function AddLeadModal({
                       <option key={status} value={status}>{status}</option>
                     ))}
                   </select>
+                </Box>
+              )}
+
+              {values.status === PREVIOUS_CLIENT_STATUS && (
+                <Box
+                  id="add-follow_up_number"
+                  label="Follow-up number"
+                  required
+                  error={visibleError("follow_up_number")}
+                  hint="Which follow-up session this is, for example 3."
+                >
+                  <input
+                    {...props("follow_up_number", "Which follow-up session this is, for example 3.")}
+                    type="number"
+                    inputMode="numeric"
+                    min={1}
+                    max={999}
+                    step={1}
+                    value={values.follow_up_number}
+                    onChange={onChange("follow_up_number")}
+                    onBlur={onBlur("follow_up_number")}
+                    placeholder="e.g. 3"
+                  />
                 </Box>
               )}
 
@@ -653,7 +700,12 @@ export default function AddLeadModal({
                 error={visibleError("assigned_psychologist_id")}
               />
 
-              <Box id="add-next_follow_up_at" label="Next follow up" error={visibleError("next_follow_up_at")}>
+              <Box
+                id="add-next_follow_up_at"
+                label="Next follow up"
+                required={needsNextFollowUp(values.status)}
+                error={visibleError("next_follow_up_at")}
+              >
                 <input
                   {...props("next_follow_up_at")}
                   type="datetime-local"

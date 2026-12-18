@@ -28,7 +28,7 @@ const draftFor = (lead, overrides = {}) => ({ status: lead.status, ...reasonFiel
 test("both closed statuses require a reason; nothing else does", () => {
   assert.deepEqual(REASON_REQUIRED_STATUSES, ["Not Interested", "Lost Lead"]);
   for (const status of REASON_REQUIRED_STATUSES) assert.equal(isReasonRequired(status), true);
-  for (const status of ["New Lead", "Contacted", "Interested", "Follow-up Required", "Awaiting Confirmation", "Confirmed"]) {
+  for (const status of ["New Lead", "Will Inform", "Interested", "Yet to Confirm", "Previous Client", "Confirmed"]) {
     assert.equal(isReasonRequired(status), false, status);
   }
 });
@@ -47,7 +47,7 @@ for (const status of REASON_REQUIRED_STATUSES) {
   });
 
   test(`${status}: selecting it with a valid reason saves the reason and names the status in history`, () => {
-    const lead = { status: "Awaiting Confirmation", not_converted_reason: null };
+    const lead = { status: "Yet to Confirm", not_converted_reason: null };
     const draft = draftFor(lead, { status, lost_reason: "No response", lost_detail: "" });
     assert.deepEqual(closedReasonErrors(draft, lead), {});
     assert.equal(closedReasonFor(draft, lead), "No response");
@@ -55,7 +55,7 @@ for (const status of REASON_REQUIRED_STATUSES) {
     assert.equal(missingReasonMessage(lead, { status, not_converted_reason: "No response" }), "");
     assert.equal(
       statusChangeText(lead.status, status, "No response"),
-      `Status changed from Awaiting Confirmation to ${status}. Reason: No response`
+      `Status changed from Yet to Confirm to ${status}. Reason: No response`
     );
   });
 
@@ -90,19 +90,19 @@ for (const status of REASON_REQUIRED_STATUSES) {
 }
 
 test("leaving a closed status clears the reason; other moves do not touch it", () => {
-  assert.deepEqual(reasonChangeFor("Lost Lead", "Contacted", ""), { not_converted_reason: "" });
-  assert.deepEqual(reasonChangeFor("Not Interested", "Contacted", ""), { not_converted_reason: "" });
-  assert.deepEqual(reasonChangeFor("Contacted", "Interested", ""), {});
+  assert.deepEqual(reasonChangeFor("Lost Lead", "Will Inform", ""), { not_converted_reason: "" });
+  assert.deepEqual(reasonChangeFor("Not Interested", "Will Inform", ""), { not_converted_reason: "" });
+  assert.deepEqual(reasonChangeFor("Will Inform", "Interested", ""), {});
   const lead = { status: "Not Interested", not_converted_reason: "No response" };
-  assert.equal(closedReasonFor(draftFor(lead, { status: "Contacted" }), lead), "");
-  assert.deepEqual(closedReasonErrors(draftFor(lead, { status: "Contacted", lost_reason: "", lost_detail: "" }), lead), {});
+  assert.equal(closedReasonFor(draftFor(lead, { status: "Will Inform" }), lead), "");
+  assert.deepEqual(closedReasonErrors(draftFor(lead, { status: "Will Inform", lost_reason: "", lost_detail: "" }), lead), {});
 });
 
 test("non-closed status changes need no reason and keep the plain history text", () => {
   const lead = { status: "New Lead", not_converted_reason: null };
-  assert.equal(missingReasonMessage(lead, { status: "Contacted" }), "");
-  assert.deepEqual(closedReasonErrors(draftFor(lead, { status: "Contacted" }), lead), {});
-  assert.equal(statusChangeText("New Lead", "Contacted"), "Status changed from New Lead to Contacted");
+  assert.equal(missingReasonMessage(lead, { status: "Will Inform" }), "");
+  assert.deepEqual(closedReasonErrors(draftFor(lead, { status: "Will Inform" }), lead), {});
+  assert.equal(statusChangeText("New Lead", "Will Inform"), "Status changed from New Lead to Will Inform");
 });
 
 test("existing Lost Lead behaviour is unchanged", () => {
@@ -132,13 +132,13 @@ const groups = (current) => {
 };
 
 test("StatusOptions grouping: both closed statuses sit under Close the lead for every open status", () => {
-  for (const status of ["New Lead", "Contacted", "Interested", "Follow-up Required", "Awaiting Confirmation"]) {
+  for (const status of ["New Lead", "Will Inform", "Interested", "Yet to Confirm", "Previous Client"]) {
     const { active, closing } = groups(status);
     assert.deepEqual(closing, ["Not Interested", "Lost Lead"], status);
     assert.ok(active.includes(status), `${status} keeps its own status in the active group`);
     assert.ok(active.every((s) => !REASON_REQUIRED_STATUSES.includes(s)));
   }
-  assert.deepEqual(groups("Interested").active, ["Interested", "Follow-up Required", "Awaiting Confirmation", "Confirmed"]);
+  assert.deepEqual(groups("Interested").active, ["Will Inform", "Interested", "Yet to Confirm", "Confirmed"]);
 });
 
 test("StatusOptions grouping: final statuses offer only themselves", () => {
@@ -148,9 +148,9 @@ test("StatusOptions grouping: final statuses offer only themselves", () => {
 });
 
 test("confirmPathHint reflects the direct-confirm status transitions", () => {
-  for (const status of ["New Lead", "Contacted", "Interested", "Follow-up Required", "Awaiting Confirmation", "Confirmed", "Not Interested", "Lost Lead"]) {
+  for (const status of ["New Lead", "Will Inform", "Interested", "Yet to Confirm", "Previous Client", "Confirmed", "Not Interested", "Lost Lead"]) {
     assert.equal(confirmPathHint(status), "", status);
   }
-  for (const old of ["Enquiry", "Yet to Confirm", "Will Inform", "Lost"]) assert.equal(confirmPathHint(old), "");
+  for (const old of ["Enquiry", "Contacted", "Awaiting Confirmation", "Lost"]) assert.equal(confirmPathHint(old), "");
   assert.equal(STATUSES.length, 8);
 });
