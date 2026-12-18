@@ -10,6 +10,7 @@ import Notice from "../../components/psychologists/Notice";
 import PsychologistForm from "../../components/psychologists/PsychologistForm";
 import PsychologistProfile from "../../components/psychologists/PsychologistProfile";
 import PsychologistWorkload from "../../components/psychologists/PsychologistWorkload";
+import PsychologistReports from "../../components/psychologists/PsychologistReports";
 import BlockedPeriods from "../../components/scheduling/BlockedPeriods";
 import FollowUpCapacitySetting from "../../components/followups/FollowUpCapacitySetting";
 import PsychologistShell from "../../components/psychologists/PsychologistShell";
@@ -245,6 +246,8 @@ function PsychologistProfileView() {
           />
 
           <PsychologistWorkload psychologistId={psychologist.id} />
+
+          <PsychologistReports psychologistId={psychologist.id} />
 
           <AvailabilitySchedule
             periods={periods}

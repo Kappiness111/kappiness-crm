@@ -17,6 +17,7 @@ import {
   LOST_REASON_OTHER,
   LOST_STATUS,
   NOTES_LIMIT,
+  PREVIOUS_CLIENT_STATUS,
   SERVICES,
   SOURCES,
   buildLostReason,
@@ -439,6 +440,7 @@ export default function LeadDetailsModal({
   // Not Interested and Lost Lead need a reason first, so choosing either in the quick status menu opens a small
   // form instead of saving.
   const [lostPrompt, setLostPrompt] = useState(null); // null | { status, reason, detail, submitted }
+  const [numberPrompt, setNumberPrompt] = useState(null); // null | { number, submitted }: moving to Previous Client
   // Psychologist assignment on the Overview tab.
   const [assignDraft, setAssignDraft] = useState(() =>
     lead.assigned_psychologist_id ? String(lead.assigned_psychologist_id) : ""
@@ -618,36 +620,49 @@ export default function LeadDetailsModal({
     }
     if (isReasonRequired(newStatus)) {
       setBookingInline(null);
+      setNumberPrompt(null);
       setLostPrompt({ status: newStatus, reason: "", detail: "", submitted: false });
       return;
     }
     setLostPrompt(null);
-    // Previous Client needs the number of follow-ups already taken: open the Edit tab with the status chosen.
+    // Previous Client needs the number of follow-ups already taken before the status is saved.
     if (isPreviousClient(newStatus)) {
       setBookingInline(null);
-      setDraft({ ...makeDraft(lead), status: newStatus });
-      setSubmitted(false);
-      setEditSaveError("");
-      setTab("edit");
-      setTimeout(() => document.getElementById("edit-follow_up_number")?.focus(), 0);
+      setNumberPrompt({ number: makeDraft(lead).follow_up_number, submitted: false });
       return;
     }
+    setNumberPrompt(null);
     void saveStatus(newStatus, "");
+  }
+
+  async function confirmPreviousClient(event) {
+    event.preventDefault();
+    if (!numberPrompt || statusSavingRef.current) return;
+    if (followUpNumberError(numberPrompt.number, PREVIOUS_CLIENT_STATUS)) {
+      setNumberPrompt({ ...numberPrompt, submitted: true });
+      document.getElementById("previous-follow_up_number")?.focus();
+      return;
+    }
+    const saved = await saveStatus(PREVIOUS_CLIENT_STATUS, "", { follow_up_number: numberPrompt.number.trim() });
+    if (saved) setNumberPrompt(null);
   }
 
   // Saves a status change. Moving into Not Interested / Lost Lead saves the reason; leaving one of them (only if the
   // workflow ever allows it) clears the old reason, and the timeline keeps it.
-  async function saveStatus(newStatus, reason) {
+  async function saveStatus(newStatus, reason, extra = {}) {
     statusSavingRef.current = true;
     setStatusSaving(true);
     setStatusError("");
 
-    const changes = { status: newStatus, ...reasonChangeFor(lead.status, newStatus, reason) };
-    const text = statusChangeText(lead.status, newStatus, reason);
+    const changes = { status: newStatus, ...reasonChangeFor(lead.status, newStatus, reason), ...extra };
+    const events = [{ type: "status", text: statusChangeText(lead.status, newStatus, reason) }];
+    const numberText =
+      "follow_up_number" in extra ? followUpNumberChangeText(makeDraft(lead).follow_up_number, extra.follow_up_number) : "";
+    if (numberText) events.push({ type: "update", text: numberText });
 
     let result = null;
     try {
-      result = await onSave(lead.id, changes, [{ type: "status", text }]);
+      result = await onSave(lead.id, changes, events);
     } catch {
       result = null;
     }
@@ -1004,7 +1019,9 @@ export default function LeadDetailsModal({
                 <Field id="overview-status" label="Lead status">
                   <select
                     id="overview-status"
-                    value={lostPrompt ? lostPrompt.status : bookingInline === "convert" ? CONFIRMED_STATUS : lead.status}
+                    value={
+                      lostPrompt ? lostPrompt.status : numberPrompt ? PREVIOUS_CLIENT_STATUS : bookingInline === "convert" ? CONFIRMED_STATUS : lead.status
+                    }
                     disabled={statusSaving || bookingLoading || Boolean(bookingInline) || !canUpdateStatus || statusOptions(lead.status).length <= 1}
                     aria-describedby={statusError ? "overview-status-error" : undefined}
                     onChange={(event) => changeStatus(event.target.value)}
@@ -1057,7 +1074,53 @@ export default function LeadDetailsModal({
                   </form>
                 )}
 
-                {statusSaving && !lostPrompt && (
+                {numberPrompt && (
+                  <form className="lost-prompt" noValidate onSubmit={confirmPreviousClient} aria-label="Mark lead as Previous Client">
+                    <Field
+                      id="previous-follow_up_number"
+                      label="Follow-ups already taken"
+                      required
+                      error={numberPrompt.submitted ? followUpNumberError(numberPrompt.number, PREVIOUS_CLIENT_STATUS) || undefined : undefined}
+                      hint="How many follow-up sessions this client has had before."
+                    >
+                      <input
+                        {...fieldProps(
+                          "previous-follow_up_number",
+                          numberPrompt.submitted ? followUpNumberError(numberPrompt.number, PREVIOUS_CLIENT_STATUS) : "",
+                          "hint"
+                        )}
+                        type="number"
+                        inputMode="numeric"
+                        min={FOLLOW_UP_NUMBER_MIN}
+                        max={FOLLOW_UP_NUMBER_MAX}
+                        step={1}
+                        autoFocus
+                        value={numberPrompt.number}
+                        disabled={statusSaving}
+                        onChange={(event) => setNumberPrompt((current) => ({ ...current, number: event.target.value }))}
+                        placeholder="e.g. 3"
+                      />
+                    </Field>
+                    <div className="lost-prompt-actions">
+                      <button type="submit" className="primary-button" disabled={statusSaving}>
+                        {statusSaving ? "Saving…" : "Save as previous client"}
+                      </button>
+                      <button
+                        type="button"
+                        className="secondary-button"
+                        disabled={statusSaving}
+                        onClick={() => {
+                          setNumberPrompt(null);
+                          setStatusError("");
+                        }}
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  </form>
+                )}
+
+                {statusSaving && !lostPrompt && !numberPrompt && (
                   <p className="subtle-text" role="status">
                     Saving…
                   </p>

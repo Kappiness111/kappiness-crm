@@ -29,7 +29,7 @@ export const LOST_STATUS = "Lost Lead";
 export const REASON_REQUIRED_STATUSES = ["Not Interested", "Lost Lead"];
 
 // Allowed lead status changes. Confirmed, Not Interested and Lost Lead are final. The database trigger
-// enforce_lead_workflow (migration 20261123150448) applies the same table, so this only keeps the menus honest.
+// enforce_lead_workflow (migration 20261216120000) applies the same table, so this only keeps the menus honest.
 export const STATUS_TRANSITIONS = {
   "New Lead": ["Previous Client", "Contacted", "Interested", "Follow-up Required", "Awaiting Confirmation", "Confirmed", "Not Interested", "Lost Lead"],
   "Previous Client": ["Contacted", "Interested", "Follow-up Required", "Awaiting Confirmation", "Confirmed", "Not Interested", "Lost Lead"],
@@ -64,7 +64,7 @@ export function canMoveStatus(from, to) {
 }
 
 // Day 23: a lead can be converted (Confirmed + client + first appointment, one transaction) only from a status that
-// may move straight to Confirmed: Interested, Follow-up Required or Awaiting Confirmation. The database
+// may move straight to Confirmed (every open status). The database
 // (convert_lead_to_appointment -> enforce_lead_workflow) applies the same rule.
 export function canConvertLead(status) {
   return status !== CONFIRMED_STATUS && (STATUS_TRANSITIONS[status] || []).includes(CONFIRMED_STATUS);

@@ -218,6 +218,7 @@ export default function AddLeadModal({
     () => (errors.phone ? null : phoneNotice(values.phone, leads, matches)),
     [errors.phone, values.phone, leads, matches]
   );
+  const separateChosen = Boolean(existingNotice) && values.separate_client_key === matchKey(existingNotice.clients);
   const errorCount = Object.keys(errors).length;
   const isDirty = JSON.stringify(values) !== JSON.stringify(initialValues);
   // An earlier save must be dealt with before anything can be saved from this form (app/lib/leadSaver.js).
@@ -486,33 +487,45 @@ export default function AddLeadModal({
                   )}
                   {existingNotice.earlier.length > 0 &&
                     `Earlier enquiries: ${existingNotice.earlier.map((lead) => `${lead.lead_code} (${lead.status})`).join(", ")}. `}
-                  {existingNotice.clients.length && startsConfirmed
+                  {separateChosen
+                    ? null
+                    : existingNotice.clients.length && startsConfirmed
                     ? "Saving as Confirmed always creates a new, separate client profile, and it can't be linked to another client afterwards. If this is one of these clients, choose New Lead instead, then link the enquiry from the lead drawer before confirming it."
                     : existingNotice.clients.length
                     ? "You can still save this enquiry. If it is from one of these clients, link it to them from the lead drawer; if it is someone else (for example a family member), it can become a separate client."
                     : "You can still save this new enquiry."}
                   {startsConfirmed && !appointment && existingNotice.clients.length > 0 && (
-                    <>
-                      <label className="check-row" style={{ marginTop: 8 }}>
-                        <input
-                          {...props("separate_client")}
-                          type="checkbox"
-                          checked={values.separate_client_key === matchKey(existingNotice.clients)}
-                          onChange={(event) =>
-                            setField("separate_client_key", event.target.checked ? matchKey(existingNotice.clients) : "")
-                          }
-                        />
-                        <div>
-                          <strong>This is a different person: create a separate client profile</strong>
-                          <span>For example, a family member who shares this number.</span>
-                        </div>
-                      </label>
-                      {visibleError("separate_client") && (
-                        <p className="field-error" id="add-separate_client-error" role="alert">
-                          {visibleError("separate_client")}
-                        </p>
-                      )}
-                    </>
+                    separateChosen ? (
+                      // Chosen: the option is hidden and only the choice is shown, with a way to undo it.
+                      <p className="al-choice-made">
+                        <Icon name="checkCircle" /> Saving as a separate client profile.{" "}
+                        <button type="button" className="link-btn" onClick={() => setField("separate_client_key", "")}>
+                          Change
+                        </button>
+                      </p>
+                    ) : (
+                      <>
+                        <label className="check-row" style={{ marginTop: 8 }}>
+                          <input
+                            {...props("separate_client")}
+                            type="checkbox"
+                            checked={false}
+                            onChange={(event) =>
+                              setField("separate_client_key", event.target.checked ? matchKey(existingNotice.clients) : "")
+                            }
+                          />
+                          <div>
+                            <strong>This is a different person: create a separate client profile</strong>
+                            <span>For example, a family member who shares this number.</span>
+                          </div>
+                        </label>
+                        {visibleError("separate_client") && (
+                          <p className="field-error" id="add-separate_client-error" role="alert">
+                            {visibleError("separate_client")}
+                          </p>
+                        )}
+                      </>
+                    )
                   )}
                 </div>
               </div>

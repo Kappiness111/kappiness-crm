@@ -27,6 +27,7 @@ import MyIncentives from "../components/incentives/MyIncentives";
 import SessionsToolbar, { DEFAULT_SESSION_FILTERS } from "../components/sessions/SessionsToolbar";
 import { PSYCHOLOGIST_NAV } from "../lib/navigation";
 import { addDays, addMonthsClamped, dateKey, followUpHoldItem, getVisibleRange, startOfDay } from "../lib/calendar";
+import useAppointmentChanges from "../lib/useAppointmentChanges";
 import { listFollowUpCalendarEntries } from "../lib/followUpsApi";
 import { describeError } from "../lib/psychologists";
 import { getPsychologist, getPsychologistByAuthUser, listAvailability } from "../lib/psychologistsApi";
@@ -81,6 +82,10 @@ function PsychologistDashboard() {
 
   const psychologist = auth.psychologist;
   const psychologistId = psychologist ? psychologist.id : null;
+  // Refresh the calendar when an appointment changes (for example a time moved after a late arrival).
+  // A separate counter, so the dashboard (keyed by apptTick) is not remounted; it refreshes itself.
+  const [liveTick, setLiveTick] = useState(0);
+  useAppointmentChanges(() => setLiveTick((value) => value + 1), Boolean(psychologistId));
   const localToday = dateKey(now);
   const selectedFollowUpDateLabel = followUpRecordsDate
     ? new Date(`${followUpRecordsDate}T00:00:00`).toLocaleDateString(undefined, {
@@ -210,7 +215,7 @@ function PsychologistDashboard() {
     return { start: visible.start, end: visible.end };
   }, [effectiveView, anchor]);
 
-  const apptKey = psychologistId ? `${psychologistId}|${+fetchRange.start}|${+fetchRange.end}|${apptTick}` : "";
+  const apptKey = psychologistId ? `${psychologistId}|${+fetchRange.start}|${+fetchRange.end}|${apptTick}|${liveTick}` : "";
 
   useEffect(() => {
     if (!psychologistId) return undefined;

@@ -28,7 +28,7 @@ const draftFor = (lead, overrides = {}) => ({ status: lead.status, ...reasonFiel
 test("both closed statuses require a reason; nothing else does", () => {
   assert.deepEqual(REASON_REQUIRED_STATUSES, ["Not Interested", "Lost Lead"]);
   for (const status of REASON_REQUIRED_STATUSES) assert.equal(isReasonRequired(status), true);
-  for (const status of ["New Lead", "Contacted", "Interested", "Follow-up Required", "Awaiting Confirmation", "Confirmed"]) {
+  for (const status of ["New Lead", "Previous Client", "Contacted", "Interested", "Follow-up Required", "Awaiting Confirmation", "Confirmed"]) {
     assert.equal(isReasonRequired(status), false, status);
   }
 });
@@ -132,7 +132,7 @@ const groups = (current) => {
 };
 
 test("StatusOptions grouping: both closed statuses sit under Close the lead for every open status", () => {
-  for (const status of ["New Lead", "Contacted", "Interested", "Follow-up Required", "Awaiting Confirmation"]) {
+  for (const status of ["New Lead", "Previous Client", "Contacted", "Interested", "Follow-up Required", "Awaiting Confirmation"]) {
     const { active, closing } = groups(status);
     assert.deepEqual(closing, ["Not Interested", "Lost Lead"], status);
     assert.ok(active.includes(status), `${status} keeps its own status in the active group`);

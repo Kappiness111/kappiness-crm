@@ -43,7 +43,8 @@ import { listBlocks, listServices } from "./lib/schedulingApi";
 import ReasonDialog from "./components/ReasonDialog";
 import { useRouter } from "next/navigation";
 import { dayHasFreeSlot, periodsFor, slotServiceFor } from "./lib/appointmentSlots";
-import { isSameDay, startOfDay } from "./lib/calendar";
+import { dateKey, isSameDay, startOfDay } from "./lib/calendar";
+import useAppointmentChanges from "./lib/useAppointmentChanges";
 import { getPsychologistByAuthUser, listAllAvailability, listPsychologists } from "./lib/psychologistsApi";
 import BookingModal from "./components/BookingModal";
 import MonthGrid from "./components/MonthGrid";
@@ -184,6 +185,8 @@ function describeSaveError(error) {
 
 // Leads shown per status, in pipeline order, with the colour tone used by their badge.
 
+const monthStartOf = (date) => new Date(date.getFullYear(), date.getMonth(), 1);
+
 export default function DashboardPage() {
   const [activePage, setActivePage] = useState("Dashboard");
   const [leads, setLeads] = useState([]);
@@ -192,6 +195,11 @@ export default function DashboardPage() {
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState("All");
   const [sourceFilter, setSourceFilter] = useState("All");
+  // Leads page date filter: which date to look at, the chosen day, and whether the month calendar is open.
+  const [leadDateField, setLeadDateField] = useState("created_at"); // created_at | next_follow_up_at
+  const [leadDay, setLeadDay] = useState(null);
+  const [leadCalOpen, setLeadCalOpen] = useState(false);
+  const [leadCalAnchor, setLeadCalAnchor] = useState(null);
   const [showForm, setShowForm] = useState(false);
   const [selectedLeadId, setSelectedLeadId] = useState(null);
   const [selectedLeadRecord, setSelectedLeadRecord] = useState(null);
@@ -605,6 +613,8 @@ export default function DashboardPage() {
 
   // Appointments (13 months back, all future), services and blocked periods from Supabase.
   const [schedulingReload, setSchedulingReload] = useState(0);
+  // Appointment times changed elsewhere (another user, or moved automatically): reload so the calendar is current.
+  useAppointmentChanges(() => setSchedulingReload((value) => value + 1));
   useEffect(() => {
     let cancelled = false;
     async function load() {
@@ -911,14 +921,32 @@ const filteredLeads = useMemo(() => {
 
       const matchesMine = !onlyMine || myLeadIds.has(lead.id);
       const matchesSource = sourceFilter === "All" || lead.source === sourceFilter;
+      const matchesDay = !leadDay || (lead[leadDateField] && isSameDay(new Date(lead[leadDateField]), leadDay));
 
-      return matchesSearch && matchesStatus && matchesMine && matchesSource;
+      return matchesSearch && matchesStatus && matchesMine && matchesSource && matchesDay;
     })
     .sort(
       (a, b) =>
         new Date(b.created_at) - new Date(a.created_at)
     );
-}, [leads, search, statusFilter, sourceFilter, onlyMine, myLeadIds]);
+}, [leads, search, statusFilter, sourceFilter, onlyMine, myLeadIds, leadDay, leadDateField]);
+
+  // Leads per day for the Leads calendar (by the chosen date), with the other filters applied.
+  const leadDayCounts = useMemo(() => {
+    const counts = new Map();
+    if (!leadCalOpen) return counts;
+    leads.forEach((lead) => {
+      const value = lead[leadDateField];
+      if (!value) return;
+      if (!leadMatchesSearch(lead, search)) return;
+      if (statusFilter !== "All" && lead.status !== statusFilter) return;
+      if (sourceFilter !== "All" && lead.source !== sourceFilter) return;
+      if (onlyMine && !myLeadIds.has(lead.id)) return;
+      const key = startOfDay(new Date(value)).getTime();
+      counts.set(key, (counts.get(key) || 0) + 1);
+    });
+    return counts;
+  }, [leadCalOpen, leads, leadDateField, search, statusFilter, sourceFilter, onlyMine, myLeadIds]);
 
   /* ----- actions ----- */
 
@@ -1488,6 +1516,18 @@ const filteredLeads = useMemo(() => {
     setBookingDialog({ mode: "reschedule", appointment });
   }
 
+  // From a reminder call: the client can't make it and picks another time on the phone. The new time is saved as
+  // Confirmed (they agreed to it on the call), and the reason is filled in.
+  function openReminderReschedule(appointment) {
+    closeLeadDetails();
+    setBookingDialog({
+      mode: "reschedule",
+      appointment,
+      confirmAfter: true,
+      preset: { reason: "Client can't make it (reminder call)" },
+    });
+  }
+
   function storeAppointment(saved) {
     setAppointments((current) => {
       const exists = current.some((item) => item.id === saved.id);
@@ -1565,8 +1605,24 @@ const filteredLeads = useMemo(() => {
         // The original keeps its time and becomes Rescheduled: reload it so the history shows that.
         const original = await getAppointment(dialog.appointment.id);
         if (original) storeAppointment(original);
+        // Rescheduled during a reminder call: the client agreed to the new time, so it is confirmed now.
+        let confirmed = false;
+        if (dialog.confirmAfter) {
+          try {
+            saved = await confirmAppointment(saved.id);
+            confirmed = true;
+          } catch (error) {
+            console.error("Rescheduled, but the new time could not be confirmed:", error);
+          }
+        }
         pushNotification(`${saved.client_name}: appointment moved to ${formatDateTime(saved.starts_at)} with ${doctor}`);
-        flash(`Appointment rescheduled for ${saved.client_name}`);
+        flash(
+          dialog.confirmAfter
+            ? confirmed
+              ? `${saved.client_name} moved to ${formatDateTime(saved.starts_at)} and confirmed`
+              : `${saved.client_name} moved to ${formatDateTime(saved.starts_at)}. Confirm it from the appointment list.`
+            : `Appointment rescheduled for ${saved.client_name}`
+        );
       } else {
         saved = await bookAppointment({
           clientId: values.client_id,
@@ -2364,6 +2420,22 @@ const filteredLeads = useMemo(() => {
           }
         )
       : [];
+  // Tomorrow, for the "fewer than 4 sessions" alert on the staff dashboard.
+  const tomorrowDays =
+    now && schedulingState === "ready"
+      ? scheduleForDay(
+          psychologists.filter((item) => item.active),
+          new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1),
+          {
+            availability,
+            appointments,
+            blocks,
+            slotMinutes: slotDefaults.durationMinutes,
+            bufferMinutes: slotDefaults.bufferMinutes,
+            now,
+          }
+        )
+      : [];
   const today = daySummary(todayDays);
   const leaveNames = todayDays
     .filter((day) => day.onLeave)
@@ -2430,6 +2502,7 @@ const filteredLeads = useMemo(() => {
           appointments={appointments}
           schedulingReady={schedulingState === "ready" && Boolean(now)}
           todayDays={todayDays}
+          tomorrowDays={tomorrowDays}
           activityLog={activityLog}
           canBook={canScheduleAppointments}
           onAddLead={openAddForm}
@@ -2508,11 +2581,53 @@ const filteredLeads = useMemo(() => {
                   Mine <span className="tab-count">{myLeadIds.size}</span>
                 </button>
               </div>
+              <div className="lead-date-filter">
+                <select value={leadDateField} onChange={(event) => setLeadDateField(event.target.value)} aria-label="Which date">
+                  <option value="created_at">Added on</option>
+                  <option value="next_follow_up_at">Follow-up on</option>
+                </select>
+                <input
+                  type="date"
+                  aria-label="Date"
+                  value={leadDay ? dateKey(leadDay) : ""}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    setLeadDay(value ? new Date(`${value}T00:00`) : null);
+                  }}
+                />
+                {leadDay && (
+                  <button type="button" className="link-btn" onClick={() => setLeadDay(null)}>
+                    Clear
+                  </button>
+                )}
+                <button
+                  type="button"
+                  className={`btn btn-sm ${leadCalOpen ? "btn-primary" : ""}`}
+                  aria-pressed={leadCalOpen}
+                  onClick={() => setLeadCalOpen((open) => !open)}
+                >
+                  <Icon name="calendar" /> Calendar
+                </button>
+              </div>
               <span className="spacer" />
               <span className="count" aria-live="polite">
                 {filteredLeads.length === totalLeads ? `${totalLeads} leads` : `${filteredLeads.length} of ${totalLeads}`}
               </span>
             </div>
+
+            {leadCalOpen && (
+              <div className="lead-cal">
+                <MonthGrid
+                  anchor={leadCalAnchor || monthStartOf(leadDay || now || new Date(2026, 0, 1))}
+                  onAnchorChange={setLeadCalAnchor}
+                  selected={leadDay}
+                  today={now ? startOfDay(now) : null}
+                  getMeta={(day) => ({ count: leadDayCounts.get(day.getTime()) || 0 })}
+                  onSelect={(day) => setLeadDay((current) => (current && isSameDay(current, day) ? null : day))}
+                  legend={leadDateField === "created_at" ? "Leads added that day" : "Follow-ups due that day"}
+                />
+              </div>
+            )}
 
             {renderLeadsTable(filteredLeads)}
           </section>
@@ -2782,7 +2897,13 @@ const filteredLeads = useMemo(() => {
           </div>
 
           {!isPsychologistUser && (
-            <AppointmentReminders appointments={appointments} now={now} psychologistNames={psychologistNames} notify={flash} />
+            <AppointmentReminders
+              appointments={appointments}
+              now={now}
+              psychologistNames={psychologistNames}
+              notify={flash}
+              onReschedule={canScheduleAppointments ? openReminderReschedule : null}
+            />
           )}
         </div>
       )}

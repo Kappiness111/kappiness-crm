@@ -11,6 +11,8 @@ import { listRecommendations } from "../../lib/sessionsApi";
 import { APPOINTMENT_STATUS_LABEL } from "../../lib/statusLabels";
 import { CLOSED_STATUSES, CONFIRMED_STATUS, whatsappLink } from "../../lib/leads";
 import { CountUp, Ring, SlotBar } from "../ui/MiniCharts";
+import LowSessionsAlert from "../ui/LowSessionsAlert";
+import { lowSessionDays } from "../../lib/sessionTarget";
 
 /* Staff dashboard: what needs attention today.
    Search · five summary cards · lead follow-up calls · psychologist availability · today's appointments ·
@@ -337,6 +339,7 @@ export default function ClinicDashboard({
   appointments,
   schedulingReady,
   todayDays,
+  tomorrowDays = [],
   activityLog,
   canBook,
   onAddLead,
@@ -529,6 +532,23 @@ export default function ClinicDashboard({
         </div>
         <WeekBars appointments={appointments} now={now} />
       </section>
+
+      {schedulingReady && (
+        <>
+          <LowSessionsAlert
+            items={lowSessionDays(todayDays)}
+            dayLabel="today"
+            actionLabel={canBook ? "Book a session" : "View schedule"}
+            onAction={canBook ? onBook : onSeeCalendar}
+          />
+          <LowSessionsAlert
+            items={lowSessionDays(tomorrowDays)}
+            dayLabel="tomorrow"
+            actionLabel={canBook ? "Book a session" : "View schedule"}
+            onAction={canBook ? onBook : onSeeCalendar}
+          />
+        </>
+      )}
 
       <div className="cd-kpis">
         {kpis.map((k) => (

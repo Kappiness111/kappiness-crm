@@ -3262,7 +3262,7 @@ a.cd-mini svg { width: 14px; height: 14px; }
 .ar-state { font-size: 12px; color: var(--text-2); display: inline-flex; align-items: center; gap: 4px; }
 .ar-state .ui-svg { width: 14px; height: 14px; }
 .ar-state.is-sent { color: var(--ok, #1a8a4a); }
-.ar-state.is-late { color: var(--danger, #c0392b); font-weight: 600; }
+.ar-state.is-late { color: var(--danger-dot); font-weight: 600; }
 .ar-send { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
 .ar-send .ui-svg { width: 14px; height: 14px; }
 .ap-filters { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
@@ -3343,7 +3343,7 @@ a.cd-mini svg { width: 14px; height: 14px; }
 .sw-state { margin: 0; display: inline-flex; align-items: center; gap: 6px; align-self: flex-start; font-size: 13.5px; font-weight: 600; color: var(--text-2); padding: 6px 12px; border-radius: 999px; background: var(--surface-2); }
 .sw-state .ui-svg { width: 16px; height: 16px; }
 .sw-state.is-ok { color: var(--ok, #1a8a4a); background: color-mix(in srgb, var(--ok, #1a8a4a) 12%, var(--surface)); }
-.sw-state.is-bad { color: var(--danger, #c0392b); background: color-mix(in srgb, var(--danger, #c0392b) 10%, var(--surface)); }
+.sw-state.is-bad { color: var(--danger-dot); background: color-mix(in srgb, var(--danger-dot) 10%, var(--surface)); }
 .sw-notes { border-radius: 10px; padding: 12px; font: inherit; font-size: 14px; }
 .sw-saved { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; font-weight: 600; color: var(--ok, #1a8a4a); }
 .sw-saved .ui-svg { width: 15px; height: 15px; }
@@ -3387,7 +3387,7 @@ a.cd-mini svg { width: 14px; height: 14px; }
 .pw-stat b { font-size: 15px; color: var(--text); }
 .pw-stat small { font-size: 10.5px; color: var(--text-3); white-space: nowrap; }
 .pw-stat.is-ok b { color: var(--ok, #1a8a4a); }
-.pw-stat.is-bad b { color: var(--danger, #c0392b); }
+.pw-stat.is-bad b { color: var(--danger-dot); }
 
 /* Custom time (off-grid starts like 3:45) next to the slot buttons */
 .ct-open { margin-top: 10px; display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 14px; border-radius: 10px; border: 1px dashed var(--border-strong); background: transparent; color: var(--brand); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; }
@@ -3453,3 +3453,29 @@ a.cd-mini svg { width: 14px; height: 14px; }
 .time-input-ampm button.is-on { background: var(--brand); color: var(--brand-contrast); }
 .time-input-ampm button:disabled { opacity: .5; cursor: not-allowed; }
 .time-input.is-invalid select { border-color: var(--danger, #dc2626); }
+
+/* Leads page: date filter and month calendar */
+.lead-date-filter { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.lead-date-filter select { min-width: 0; }
+.lead-date-filter input[type="date"] { height: 34px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; font-size: 13px; }
+.lead-date-filter .btn .ui-svg { width: 15px; height: 15px; }
+.lead-cal { max-width: 420px; padding: 12px 14px; border-bottom: 1px solid var(--divider); }
+.al-choice-made { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 8px 0 0; font-size: 13px; color: var(--text); }
+.al-choice-made .ui-svg { width: 16px; height: 16px; color: var(--success-dot); }
+.booking-inline > .al-choice-made { margin: 12px 16px 0; }
+
+/* Red alert: fewer than 4 sessions on a day (staff and psychologist) */
+.low-sessions { display: flex; align-items: flex-start; gap: 10px; padding: 12px 14px; margin: 0 0 14px; border: 1px solid color-mix(in srgb, var(--danger-dot) 45%, transparent); border-left: 4px solid var(--danger-dot); border-radius: var(--radius); background: var(--danger-bg); color: var(--danger-text); }
+.low-sessions > .ui-svg { flex: none; width: 20px; height: 20px; margin-top: 1px; color: var(--danger-dot); }
+.low-sessions-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
+.low-sessions-body strong { font-size: 14px; }
+.low-sessions-body ul { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 0; padding: 0; list-style: none; }
+.low-sessions-body li b { font-weight: 650; margin-left: 4px; }
+.low-sessions-btn { flex: none; align-self: center; height: 32px; padding: 0 12px; border: 1px solid currentColor; border-radius: 999px; background: transparent; color: inherit; font: inherit; font-size: 12.5px; font-weight: 600; cursor: pointer; }
+.low-sessions-btn:hover { background: color-mix(in srgb, var(--danger-dot) 10%, transparent); }
+
+/* Psychologist profile: leads and reports */
+.report-controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.report-nav { display: flex; align-items: center; gap: 6px; }
+.report-nav strong { min-width: 150px; text-align: center; font-size: 13px; font-weight: 600; }
+.report-sub { margin: 14px 0 8px; font-size: 12px; font-weight: 600; color: var(--text-3); text-transform: uppercase; letter-spacing: .05em; }

@@ -96,7 +96,7 @@ export function BookingForm({
   const [slotStart, setSlotStart] = useState(() => (preset && preset.slotStart ? new Date(preset.slotStart).toISOString() : null)); // ISO string
   const [customSlot, setCustomSlot] = useState(null); // a checked off-grid time (e.g. 3:45), see CustomTimePicker
   const [notes, setNotes] = useState(reschedule ? appointment.notes || "" : "");
-  const [reason, setReason] = useState("");
+  const [reason, setReason] = useState(() => (preset && preset.reason) || "");
   // Day 24: "" = not chosen yet, a client id = book for that existing client, "new" = separate client profile.
   const [clientChoice, setClientChoice] = useState(() => (linkedClient ? String(linkedClient.id) : phoneMatches.length ? "" : "new"));
   const [submitted, setSubmitted] = useState(false);
@@ -262,7 +262,16 @@ export function BookingForm({
               </div>
             </div>
           )}
-          {convert && !linkedClient && phoneMatches.length > 0 && (
+          {convert && !linkedClient && phoneMatches.length > 0 && clientChoice === "new" && (
+            // "Someone else" chosen: the list is hidden and only the choice is shown, with a way to change it.
+            <p className="al-choice-made" role="status">
+              <Icon name="checkCircle" /> Someone else: a separate client profile will be created.{" "}
+              <button type="button" className="link-btn" onClick={() => setClientChoice("")}>
+                Change
+              </button>
+            </p>
+          )}
+          {convert && !linkedClient && phoneMatches.length > 0 && clientChoice !== "new" && (
             <fieldset className={`notice warn`} style={{ display: "block" }} aria-describedby={visible("clientChoice") ? "booking-choice-error" : undefined}>
               <legend className="field-label" style={{ padding: 0 }}>
                 {phoneMatches.length === 1 ? "1 existing client has" : `${phoneMatches.length} existing clients have`} this phone number. Who is this
