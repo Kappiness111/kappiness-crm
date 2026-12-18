@@ -3,13 +3,17 @@
 import { useEffect, useState } from "react";
 import Icon from "../Icon";
 import { createClient } from "../../../utils/supabase/client";
+import { slotServiceFor } from "../../lib/appointmentSlots";
 import { describeAppointmentError, listAppointments } from "../../lib/appointmentsApi";
-import { addDays, startOfWeek } from "../../lib/calendar";
-import { MIN_SESSIONS_PER_DAY, countSessions } from "../../lib/sessionTarget";
+import { listAvailability } from "../../lib/psychologistsApi";
+import { clinicDayLabel, reportDays, reportPeriod } from "../../lib/psychologistReport";
+import { listBlocks, listServices } from "../../lib/schedulingApi";
+import { MIN_SESSIONS_PER_DAY, countSessions, sessionCountText } from "../../lib/sessionTarget";
 
 /* Psychologist profile: lead numbers and a weekly or monthly report, from the CRM records.
    Leads are the ones assigned to this psychologist (leads.assigned_psychologist_id), counted by the day they were
-   added; sessions are this psychologist's appointments in the period. */
+   added; sessions are this psychologist's appointments in the period. Weeks, months and days are clinic days
+   (Asia/Kolkata); the per-day counts and the below-target rule are in app/lib/psychologistReport.js. */
 
 const LEAD_TILES = [
   { status: "New Lead", label: "New leads" },
@@ -32,25 +36,26 @@ const VIEWS = [
   { id: "all", label: "All time" },
 ];
 
-// [start, end) for the chosen view; offset moves back (-1) or forward (+1) by one week or month.
-function periodFor(view, offset, today) {
-  if (view === "week") {
-    const start = addDays(startOfWeek(today), offset * 7);
-    return { start, end: addDays(start, 7) };
+// Weekly hours, blocked periods (leave) and the slot length, for "was this a working day". The report still loads
+// without them; then no day is flagged.
+async function loadSchedule(psychologistId, period) {
+  try {
+    const [availability, blocks, services] = await Promise.all([
+      listAvailability(psychologistId),
+      listBlocks({ psychologistId, from: period.start }),
+      listServices({ activeOnly: true }),
+    ]);
+    const service = slotServiceFor(services);
+    return {
+      availability,
+      blocks,
+      slotMinutes: service ? service.duration_minutes : 60,
+      bufferMinutes: service ? service.buffer_minutes : 0,
+    };
+  } catch (error) {
+    console.error("Failed to load working hours for the psychologist report:", error);
+    return null;
   }
-  if (view === "month") {
-    const start = new Date(today.getFullYear(), today.getMonth() + offset, 1);
-    return { start, end: new Date(start.getFullYear(), start.getMonth() + 1, 1) };
-  }
-  return { start: null, end: null };
-}
-
-function periodLabel(view, period) {
-  if (view === "all") return "All time";
-  if (view === "month") return period.start.toLocaleDateString("en-GB", { month: "long", year: "numeric" });
-  const last = addDays(period.end, -1);
-  const opts = { day: "numeric", month: "short" };
-  return `${period.start.toLocaleDateString("en-GB", opts)} – ${last.toLocaleDateString("en-GB", { ...opts, year: "numeric" })}`;
 }
 
 async function loadLeads(psychologistId, period) {
@@ -66,25 +71,27 @@ export default function PsychologistReports({ psychologistId }) {
   const [view, setView] = useState("month");
   const [offset, setOffset] = useState(0);
   const [today] = useState(() => new Date());
-  const period = periodFor(view, offset, today);
+  const period = reportPeriod(view, offset, today);
   const key = `${psychologistId}|${view}|${offset}`;
-  const [state, setState] = useState({ key: "", leads: [], appointments: [], error: "" });
+  const [state, setState] = useState({ key: "", leads: [], appointments: [], schedule: null, error: "" });
   const [reload, setReload] = useState(0);
 
   useEffect(() => {
     if (!psychologistId) return undefined;
     let cancelled = false;
-    const range = periodFor(view, offset, today);
+    const range = reportPeriod(view, offset, today);
     Promise.all([
       loadLeads(psychologistId, range),
       listAppointments({ psychologistId, ...(range.start ? { from: range.start, to: range.end } : {}) }),
+      loadSchedule(psychologistId, range),
     ])
-      .then(([leads, appointments]) => {
-        if (!cancelled) setState({ key, leads, appointments, error: "" });
+      .then(([leads, appointments, schedule]) => {
+        if (!cancelled) setState({ key, leads, appointments, schedule, error: "" });
       })
       .catch((error) => {
         console.error("Failed to load the psychologist report:", error);
-        if (!cancelled) setState({ key, leads: [], appointments: [], error: describeAppointmentError(error, "The report could not be loaded.") });
+        if (!cancelled)
+          setState({ key, leads: [], appointments: [], schedule: null, error: describeAppointmentError(error, "The report could not be loaded.") });
       });
     return () => {
       cancelled = true;
@@ -96,15 +103,26 @@ export default function PsychologistReports({ psychologistId }) {
   const sessionCount = (key) =>
     key === "booked" ? countSessions(state.appointments) : state.appointments.filter((item) => item.status === key).length;
 
-  // Working days in the period with fewer than the daily target (days that had at least one session).
-  const perDay = new Map();
-  state.appointments.forEach((item) => {
-    if (!["Scheduled", "Confirmed", "Completed", "Missed"].includes(item.status)) return;
-    const day = new Date(item.starts_at).toDateString();
-    perDay.set(day, (perDay.get(day) || 0) + 1);
-  });
-  const lowDays = [...perDay.values()].filter((count) => count < MIN_SESSIONS_PER_DAY).length;
+  // Sessions per clinic day; working days up to today with fewer than the daily target, zero included.
+  const days = loading
+    ? []
+    : reportDays({
+        psychologistId,
+        appointments: state.appointments,
+        schedule: state.schedule,
+        firstDay: period.firstDay,
+        lastDay: period.lastDay,
+        now: today,
+      });
+  const lowDays = days.filter((day) => day.below).length;
   const value = (n) => (loading ? "…" : n);
+  const dayNote = (day) => {
+    if (day.future) return "Upcoming";
+    if (day.working === null) return "";
+    if (!day.working) return "Not working";
+    if (day.onLeave) return "On leave";
+    return day.below ? `Below ${MIN_SESSIONS_PER_DAY}` : "On target";
+  };
 
   return (
     <section className="section" aria-labelledby="reports-title">
@@ -134,7 +152,7 @@ export default function PsychologistReports({ psychologistId }) {
               <button type="button" className="icon-btn" aria-label={`Previous ${view}`} onClick={() => setOffset((value) => value - 1)}>
                 <Icon name="chevronLeft" />
               </button>
-              <strong>{periodLabel(view, period)}</strong>
+              <strong>{period.label}</strong>
               <button type="button" className="icon-btn" aria-label={`Next ${view}`} onClick={() => setOffset((value) => value + 1)}>
                 <Icon name="chevronRight" />
               </button>
@@ -177,10 +195,40 @@ export default function PsychologistReports({ psychologistId }) {
             ))}
             <div className="kpi">
               <span className="kpi-label">Days under {MIN_SESSIONS_PER_DAY} sessions</span>
-              <span className="kpi-value">{value(lowDays)}</span>
-              <span className={`kpi-meta ${lowDays && !loading ? "warn" : ""}`}>Days with sessions, below target</span>
+              <span className="kpi-value">{value(state.schedule || loading ? lowDays : "—")}</span>
+              <span className={`kpi-meta ${lowDays && !loading ? "warn" : ""}`}>
+                {state.schedule || loading ? "Working days to today, below target" : "Working hours could not be loaded"}
+              </span>
             </div>
           </section>
+
+          {view !== "all" && !loading && (
+            <>
+              <h3 className="report-sub">Sessions per day</h3>
+              <div className="panel table-wrap">
+                <table className="table" aria-label="Sessions per day">
+                  <thead>
+                    <tr>
+                      <th scope="col">Date</th>
+                      <th scope="col" className="right">Sessions</th>
+                      <th scope="col">Target</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {days.map((day) => (
+                      <tr key={day.day}>
+                        <td>{clinicDayLabel(day.day)}</td>
+                        <td className="right">{day.count}</td>
+                        <td className={day.below ? "kpi-meta warn" : "subtle-text"}>
+                          {day.below ? <strong>{`${dayNote(day)} (${sessionCountText(day.count)})`}</strong> : dayNote(day)}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
+          )}
         </>
       )}
     </section>
