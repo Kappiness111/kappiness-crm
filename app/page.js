@@ -50,7 +50,8 @@ import BookingModal from "./components/BookingModal";
 import MonthGrid from "./components/MonthGrid";
 import AppointmentReminders from "./components/appointments/AppointmentReminders";
 import { APPOINTMENT_STATUS_LABEL } from "./lib/statusLabels";
-import { listChecklists, updateChecklist } from "./lib/checklistApi";
+import { applyLateArrivalShift, listChecklists, updateChecklist } from "./lib/checklistApi";
+import { lateArrivalMessage } from "./lib/lateArrival";
 import { listSessions } from "./lib/sessionsApi";
 import AppointmentTable, { Avatar, initialsOf } from "./components/AppointmentTable";
 import { ArcGauge, BarList, GroupedBars, Legend, LineChart, ProgressMeter, RangeTabs, RingGauge, StatusColumns } from "./components/dashboard/Charts";
@@ -731,7 +732,16 @@ export default function DashboardPage() {
     try {
       const saved = await updateChecklist(item.id, { client_arrived: true });
       setDayChecklists((current) => ({ ...current, map: { ...current.map, [item.id]: saved } }));
-      flash(`${item.client_name} arrived. ${psychologistNames[item.psychologist_id] || "The psychologist"} can see it now.`);
+      const arrived = `${item.client_name} arrived. ${psychologistNames[item.psychologist_id] || "The psychologist"} can see it now.`;
+      // Late: move the psychologist's later appointments today (all or none). The arrival is saved either way.
+      try {
+        const shift = await applyLateArrivalShift(item.id);
+        flash([arrived, lateArrivalMessage(shift)].filter(Boolean).join(" "));
+        if (shift && shift.status === "shifted") setSchedulingReload((value) => value + 1);
+      } catch (shiftError) {
+        console.error("Could not move the later appointments:", shiftError);
+        flash(`${arrived} ${describeAppointmentError(shiftError, "The later appointments could not be moved.")}`, "error");
+      }
     } catch (error) {
       console.error("Could not mark the client as arrived:", error);
       flash(describeAppointmentError(error, "Could not mark the client as arrived. Please try again."), "error");
