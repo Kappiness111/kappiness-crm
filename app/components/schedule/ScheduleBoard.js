@@ -19,6 +19,7 @@ import { listClients } from "../../lib/clientsApi";
 import { listAllAvailability, listPsychologists } from "../../lib/psychologistsApi";
 import { addBlock, blockConflicts, listBlocks, listServices, removeBlock } from "../../lib/schedulingApi";
 import { listFollowUpCalendarEntries } from "../../lib/followUpsApi";
+import { slotServiceFor } from "../../lib/appointmentSlots";
 import { formatClock24 } from "../../lib/calendar";
 import FollowUpBookingDialog from "../followups/FollowUpBookingDialog";
 import { daySummary, formatSlotTime, monthOverview, scheduleForDay, slotNumbers } from "../../lib/scheduleCapacity";
@@ -100,7 +101,7 @@ export default function ScheduleBoard({ viewer, notify, onOpenClient, compact = 
     ])
       .then(([psychologists, availability, services, blocks, appointments, followUps]) => {
         if (cancelled) return;
-        const shortest = services.reduce((best, s) => (!best || s.duration_minutes < best.duration_minutes ? s : best), null);
+        const shortest = slotServiceFor(services);
         setData({
           key: loadKey,
           status: "ready",

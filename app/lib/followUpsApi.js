@@ -235,7 +235,8 @@ export async function listFollowUpCalendarEntries({ psychologistId = null, from,
   };
   const timed = (held.data || []).map((row) => {
     const start = new Date(row.proposed_starts_at);
-    const end = row.proposed_ends_at ? new Date(row.proposed_ends_at) : new Date(start.getTime() + 50 * 60000);
+    // Holds always store their end; the fallback is the standard 60-minute slot.
+    const end = row.proposed_ends_at ? new Date(row.proposed_ends_at) : new Date(start.getTime() + 60 * 60000);
     return entry(row, start, end, false);
   });
   const allDay = (dated.data || [])
@@ -413,8 +414,13 @@ export function closeFollowUp(followUpId, status, note) {
 export const SLOT_STATES = ["Available", "Tentative", "Booked", "Confirmed"];
 
 /* Slots of the next 28 days from follow_up_slot_status (working hours, not past, not on leave), with the slot
-   state and the remaining follow-up slots of that day. The grid uses the default 50 + 10 minute slot;
-   propose_follow_up_slot checks the real service length again.
+   state and the remaining follow-up slots of that day. The grid is built from a fixed 50 + 10 minutes for every
+   service: it steps every 60 minutes, but its last slot in a working period and its leave check only allow for 50
+   minutes, and it checks bookings and holds against [start, start + 60 minutes) only, so it can list a time a
+   60 + 10 session (Individual counselling and the other 60-minute services) does not fit, or whose gap runs into
+   the next booking. The booking dialog therefore re-checks each slot for the chosen service against working hours,
+   leave, bookings and holds (followUpSlotCheck in followUpBooking.js), and propose_follow_up_slot checks the real
+   service length and gap again.
    filters: { psychologistId (required), dateFrom?, dateTo? ('YYYY-MM-DD') } */
 export async function listSlotStatus(filters) {
   const supabase = createClient();

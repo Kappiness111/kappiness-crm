@@ -59,12 +59,15 @@ export function mapAppointment(row) {
   };
 }
 
-// filters: { from?: Date, to?: Date, psychologistId?, clientId?, statuses?: [], followUpsOnly?: boolean }
+// filters: { from?: Date, to?: Date, blockedAfter?: Date, psychologistId?, clientId?, statuses?: [], followUpsOnly?: boolean }
+// from / to compare starts_at. blockedAfter keeps only appointments still holding time after that moment
+// (blocked_until > blockedAfter: the session or its gap), whenever they started.
 export async function listAppointments(filters = {}) {
   const supabase = createClient();
   let query = supabase.from("appointments").select(SELECT).order("starts_at", { ascending: true });
   if (filters.from) query = query.gte("starts_at", new Date(filters.from).toISOString());
   if (filters.to) query = query.lt("starts_at", new Date(filters.to).toISOString());
+  if (filters.blockedAfter) query = query.gt("blocked_until", new Date(filters.blockedAfter).toISOString());
   if (filters.psychologistId) query = query.eq("psychologist_id", filters.psychologistId);
   if (filters.clientId) query = query.eq("client_id", filters.clientId);
   if (filters.statuses && filters.statuses.length) query = query.in("status", filters.statuses);

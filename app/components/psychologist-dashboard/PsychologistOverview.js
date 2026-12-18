@@ -12,7 +12,7 @@ import LowSessionsAlert from "../ui/LowSessionsAlert";
 import useAppointmentChanges from "../../lib/useAppointmentChanges";
 import { Badge, FollowUpStateBadge, SessionKindTag } from "../ui/StatusBadges";
 import { ACTIVE_APPOINTMENT_STATUSES, describeAppointmentError, isMissingBackend, listAppointments } from "../../lib/appointmentsApi";
-import { periodsFor, slotsForDay } from "../../lib/appointmentSlots";
+import { periodsFor, slotServiceFor, slotsForDay } from "../../lib/appointmentSlots";
 import { dateKey, formatTimeOfDay, isoWeekday } from "../../lib/calendar";
 import { MIN_SESSIONS_PER_DAY, countSessions } from "../../lib/sessionTarget";
 import { listClients } from "../../lib/clientsApi";
@@ -203,8 +203,8 @@ export default function PsychologistOverview({ psychologistId, name, now, onNavi
       if (item.status === "Completed") week.completed += 1;
     });
 
-    // Open slots on the selected day, using the shortest active session length (the same rule as booking).
-    const shortest = slotData.services.reduce((best, item) => (!best || item.duration_minutes < best.duration_minutes ? item : best), null);
+    // Open slots on the selected day, using the shortest active session plus gap (the same rule as the schedule).
+    const shortest = slotServiceFor(slotData.services);
     const openSlots =
       shortest && slotData.periods.length
         ? slotsForDay(periodsFor(slotData.periods, psychologistId), today, appointments, {

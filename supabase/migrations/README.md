@@ -11,6 +11,13 @@ under the same version, and production has no other versions. The Supabase GitHu
 - A migration applied through a tool that stamps its own version (for example the Supabase MCP `apply_migration`)
   is recorded under the time it ran. Change that row's version to the file's version.
 
+**Exceptions (18 Dec 2026), until the lead-status PR merges into `main`:**
+- `20261216110000_lead_previous_client_follow_up_number.sql` (Task 1) is applied to production but not recorded
+  there. Record it (without running it) just before that merge.
+- `20261218140000_lead_follow_up_number_allow_zero.sql` is not applied yet. The merge applies and records it.
+
+See "Lead statuses and follow-up number" at the end.
+
 The older status table below is kept for history; it predates the 7 Dec repair.
 
 ## Migration status on the MAIN (production) project
@@ -369,3 +376,57 @@ ran (checked against `supabase migration fetch --remote`); do not edit it, fix f
   `psychologist_attendance_permissions_test.sql`.
 - `proposed/20261206120000_follow_up_lifecycle_m2_part1.sql` pins the exact `sessions` / `appointments` trigger lists in
   its self-check, so it must be updated for the two triggers above before it can be applied.
+
+## Lead statuses and follow-up number: 20261216110000, 20261216120000, 20261218140000
+
+Three migrations, run in this order on production and on a fresh database (here file-name order is production
+order):
+
+| Version | File | Author | Production |
+|---------|------|--------|------------|
+| `20261216110000` | `lead_previous_client_follow_up_number.sql` (Task 1) | Aswathy | Applied by hand in the SQL Editor on 18 Dec 2026. **Not in migration history yet** |
+| `20261216120000` | `lead_statuses_will_inform_previous_client.sql` | Aavani | Applied on 18 Dec 2026 when PR #47 merged; recorded as `20261216120000` |
+| `20261218140000` | `lead_follow_up_number_allow_zero.sql` | Aswathy | Not applied: runs once, through the normal pipeline (Supabase GitHub integration), when the PR merges into `main` |
+
+- **Task 1** adds the `Previous Client` status, `leads.follow_up_number` (`leads_follow_up_number_range` 0–999 and
+  `leads_previous_client_follow_up_number`: required while Previous Client), the `leads_follow_up_fields` trigger (the
+  number is set or changed only in Previous Client and kept when the lead moves on; a New Lead created by a signed-in
+  user needs its next follow-up date), `list_leads_by_date` and an index on `created_at`. It was written as
+  `20261216120000` (texts inside its SQL still say so) and filed as `20261216110000` so that it runs before Aavani's
+  file, as on production; only its header comments changed. **Never run it on production again** (its guard refuses
+  anyway). Its header's ROLLBACK is for the database before `20261216120000` and must not be used on production.
+- **Aavani's file** (unchanged from `main`) sets the eight statuses used by the app: New Lead, Will Inform, Interested,
+  Yet to Confirm, Previous Client, Confirmed, Not Interested, Lost Lead (Contacted renamed Will Inform, Awaiting
+  Confirmation renamed Yet to Confirm, Follow-up Required removed; existing leads are moved). It replaces
+  `enforce_lead_workflow` (the transition table the app copies in `app/lib/leads.js`) and `update_lead_with_history`,
+  adds a second follow-up number check `leads_follow_up_number_check` (1–999), puts `appointments` in the realtime
+  publication and sets Individual counselling to 60 minutes (gap stays 10). With Task 1 already in place it keeps Task
+  1's column, checks, trigger and RPC. Its version of `update_lead_with_history` does not give Task 1's own message for
+  a Previous Client without a number; the CHECK refuses it (23514) and the app checks first ("Enter how many follow-ups
+  this previous client has taken.").
+- **20261218140000** drops only `leads_follow_up_number_check`, so 0 is allowed again (0–999 from Task 1's check). It
+  is one guarded statement: it refuses to run unless the 0–999 check and the Previous Client check exist with their
+  exact definitions, no other constraint mentions `follow_up_number`, and the 1–999 check has its exact definition;
+  if the 1–999 check is already gone it changes nothing. Afterwards it checks that every other constraint and trigger
+  on `leads` is unchanged. Rollback (only while no lead has 0) is in its header.
+
+Production before `20261218140000` (checked read-only on 18 Dec 2026): all three follow-up number checks present
+exactly as the guard expects; every `follow_up_number` NULL; no lead in an old status.
+
+**Just before the PR merges into `main`**, record Task 1 in production's history without running it. This is a
+separate, approved step, run from a checkout of the PR branch with the Supabase CLI linked to the production project:
+
+1. Check the link: `supabase/.temp/project-ref` and `npx supabase@latest projects list` show the production project.
+2. `npx supabase@latest migration list`: `20261216110000` and `20261218140000` are local only; nothing is remote only.
+3. `npx supabase@latest migration repair --status applied 20261216110000` (writes the history row; runs no SQL).
+4. `migration list` again: only `20261218140000` is local only. Undo, if needed:
+   `npx supabase@latest migration repair --status reverted 20261216110000`.
+5. Merge the PR. The integration applies `20261218140000` only. Check read-only afterwards that
+   `leads_follow_up_number_check` is gone and that both `20261216110000` and `20261218140000` are in the history.
+
+If the PR merged without step 3, the integration would try to run Task 1: its guard refuses (nothing changes) and the
+deployment fails until the repair is done. Never use `supabase db push` or `--include-all` for any of this.
+
+Tests (disposable Postgres only): `supabase/tests/lead_management_task1_test.sql`,
+`supabase/tests/lead_follow_up_number_allow_zero_test.sql`, `supabase/tests/lead_status_workflow_test.sql`;
+frontend `tests/lead-follow-up-number.test.mjs`, `tests/lead-status-rules.test.mjs`, `tests/lead-closed-reasons.test.mjs`.

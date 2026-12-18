@@ -10,10 +10,15 @@ import {
   CONFIRMED_STATUS,
   CONFIRM_NEEDS_PSYCHOLOGIST,
   DEFAULT_STATUS,
-  followUpNumberValue,
+  followUpNumberError,
   formatDateTime,
+  isPreviousClient,
   isReasonRequired,
+  NEW_LEAD_NEEDS_FOLLOW_UP,
+  needsFollowUpDateOnCreate,
   parseDate,
+  parseFollowUpNumber,
+  PREVIOUS_CLIENT_STATUS,
   STATUSES,
 } from "./leads.js";
 import { normalizePhone } from "./phone.js";
@@ -60,6 +65,18 @@ export function confirmedLeadErrors(values, { psychologists = [], matches = [] }
   return errors;
 }
 
+// Fields a new lead needs for its starting status (Task 1 migration 20261216110000, which enforces the same rules):
+// a New Lead needs its next follow-up date, a Previous Client its follow-up number.
+export function newLeadFieldErrors(values) {
+  const errors = {};
+  if (needsFollowUpDateOnCreate(values.status) && !String(values.next_follow_up_at || "").trim()) {
+    errors.next_follow_up_at = NEW_LEAD_NEEDS_FOLLOW_UP;
+  }
+  const numberError = followUpNumberError(values.follow_up_number, values.status || DEFAULT_STATUS);
+  if (numberError) errors.follow_up_number = numberError;
+  return errors;
+}
+
 // The row inserted into leads. `id` stays the same when a failed save is retried, so a save whose response was lost
 // cannot create a second lead (and with it a second client).
 export function newLeadPayload(values, id) {
@@ -80,8 +97,8 @@ export function newLeadPayload(values, id) {
       ? { not_converted_reason: buildLostReason(values.lost_reason, values.lost_detail) }
       : {}),
     ...(values.assigned_psychologist_id ? { assigned_psychologist_id: values.assigned_psychologist_id } : {}),
-    // Only previous clients carry a follow-up number (leads.follow_up_number).
-    ...(followUpNumberValue(status, values.follow_up_number) ? { follow_up_number: followUpNumberValue(status, values.follow_up_number) } : {}),
+    // Only a Previous Client lead may have a follow-up number (the database refuses it for other statuses).
+    ...(isPreviousClient(status) ? { follow_up_number: parseFollowUpNumber(values.follow_up_number) } : {}),
   };
 }
 
@@ -107,7 +124,9 @@ export function newLeadEvents(lead, psychologistName = "") {
       text:
         lead.status === CONFIRMED_STATUS
           ? `${created} as ${CONFIRMED_STATUS}. Psychologist assigned: ${psychologistName || "selected psychologist"}`
-          : created,
+          : isPreviousClient(lead.status)
+            ? `${created} as ${PREVIOUS_CLIENT_STATUS}. Follow-ups already taken: ${lead.follow_up_number ?? "not given"}`
+            : created,
     },
   ];
   if (lead.next_follow_up_at) {

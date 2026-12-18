@@ -48,7 +48,8 @@ DECLARE
 BEGIN
   SELECT string_agg(t.tgname::text || ':' || t.tgenabled::text, ',' ORDER BY t.tgname) INTO v_text
   FROM pg_trigger AS t WHERE t.tgrelid = 'public.leads'::regclass AND NOT t.tgisinternal;
-  IF v_text IS DISTINCT FROM 'leads_enforce_workflow:O,leads_sync_client:O,set_lead_code:O' THEN
+  -- 20261210120000 added leads_assigned_psychologist_active; Task 1 (20261216110000) added leads_follow_up_fields.
+  IF v_text IS DISTINCT FROM 'leads_assigned_psychologist_active:O,leads_enforce_workflow:O,leads_follow_up_fields:O,leads_sync_client:O,set_lead_code:O' THEN
     RAISE EXCEPTION 'FAIL T0: triggers on leads are %', v_text;
   END IF;
   SELECT pg_get_triggerdef(oid) INTO v_text FROM pg_trigger
@@ -61,7 +62,7 @@ BEGIN
   IF v_text IS DISTINCT FROM 'CREATE TRIGGER leads_enforce_workflow BEFORE INSERT OR UPDATE OF status, assigned_psychologist_id, not_converted_reason ON public.leads FOR EACH ROW EXECUTE FUNCTION enforce_lead_workflow()' THEN
     RAISE EXCEPTION 'FAIL T0: %', v_text;
   END IF;
-  IF md5(replace((SELECT prosrc FROM pg_proc WHERE oid = 'public.enforce_lead_workflow()'::regprocedure), E'\r', '')) <> '7c9f820ac5dd11e57e6b4a11b2785a6b'
+  IF md5(replace((SELECT prosrc FROM pg_proc WHERE oid = 'public.enforce_lead_workflow()'::regprocedure), E'\r', '')) <> '4daa63c300aefda4cfea089c5ac2549b' -- 20261216120000's version
      OR md5(replace((SELECT prosrc FROM pg_proc WHERE oid = 'public.sync_client_from_lead()'::regprocedure), E'\r', '')) <> '913c7560fceaa9e09468c3e6cb298a83' THEN
     RAISE EXCEPTION 'FAIL T0: a trigger function is not the reviewed version';
   END IF;
@@ -111,15 +112,17 @@ DO $$
 DECLARE
   ld public.leads%ROWTYPE;
 BEGIN
-  -- As the form sends it.
-  INSERT INTO public.leads (id, full_name, phone, source, contact_method, status)
-  VALUES ('00000000-0000-4000-c029-000000000001', 'DC Default', '+91 90000 29001', 'Google Ad', 'Call', 'New Lead')
+  -- As the form sends it (since Task 1, 20261216110000, a New Lead created by a signed-in user needs its next follow-up).
+  INSERT INTO public.leads (id, full_name, phone, source, contact_method, status, next_follow_up_at)
+  VALUES ('00000000-0000-4000-c029-000000000001', 'DC Default', '+91 90000 29001', 'Google Ad', 'Call', 'New Lead',
+          now() + interval '1 day')
   RETURNING * INTO ld;
   IF ld.status <> 'New Lead' OR ld.assigned_psychologist_id IS NOT NULL OR ld.lead_code !~ '^KAP-[0-9]+$' THEN
     RAISE EXCEPTION 'FAIL T1: lead %', to_jsonb(ld);
   END IF;
   -- Without a status (column default) and without an id, as before this feature.
-  INSERT INTO public.leads (full_name, phone, source) VALUES ('DC Default 2', '+91 90000 29002', 'Other') RETURNING * INTO ld;
+  INSERT INTO public.leads (full_name, phone, source, next_follow_up_at)
+  VALUES ('DC Default 2', '+91 90000 29002', 'Other', now() + interval '1 day') RETURNING * INTO ld;
   IF ld.status <> 'New Lead' OR ld.id IS NULL THEN RAISE EXCEPTION 'FAIL T1: column defaults'; END IF;
   IF EXISTS (SELECT 1 FROM public.clients) THEN RAISE EXCEPTION 'FAIL T1: a New Lead created a client'; END IF;
   RAISE NOTICE 'PASS T1: default status unchanged (New Lead, no client)';

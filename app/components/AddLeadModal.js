@@ -9,7 +9,7 @@ import PsychologistPicker from "./PsychologistPicker";
 import { normalizePhone, phoneInputError } from "../lib/phone";
 import { FilterChips } from "./ui/Controls";
 import { clientIdLabel } from "../lib/clientsApi";
-import { INITIAL_STATUSES, clientsWithPhone, confirmedLeadErrors, matchKey } from "../lib/newLead";
+import { INITIAL_STATUSES, clientsWithPhone, confirmedLeadErrors, matchKey, newLeadFieldErrors } from "../lib/newLead";
 import {
   CONFIRMED_STATUS,
   DEFAULT_STATUS,
@@ -18,11 +18,11 @@ import {
   LOST_REASON_OTHER,
   NOTES_LIMIT,
   CONTACT_METHODS,
-  NEXT_FOLLOW_UP_REQUIRED,
-  PREVIOUS_CLIENT_STATUS,
-  followUpNumberError,
+  FOLLOW_UP_NUMBER_MAX,
+  FOLLOW_UP_NUMBER_MIN,
+  isPreviousClient,
   isReasonRequired,
-  needsNextFollowUp,
+  needsFollowUpDateOnCreate,
   reasonLabel,
   SERVICES,
   SOURCES,
@@ -74,6 +74,7 @@ function makeInitialValues(staffName = "") {
     separate_client_key: "",
     lost_reason: "",
     lost_detail: "",
+    // Previous Client only: how many follow-ups the client has already taken.
     follow_up_number: "",
   };
 }
@@ -99,7 +100,8 @@ function matchingClients(phone, clients, phoneMatches) {
 }
 
 function validate(values, leads, matches, psychologists, appointment = null) {
-  const errors = confirmedLeadErrors(values, { psychologists, matches });
+  // A New Lead needs its next follow-up date, a Previous Client its follow-up number (also enforced by the database).
+  const errors = { ...newLeadFieldErrors(values), ...confirmedLeadErrors(values, { psychologists, matches }) };
   // With a booked time the client is chosen in the booking calendar, as in the lead drawer.
   if (appointment) delete errors.separate_client;
   if (isReasonRequired(values.status)) {
@@ -138,12 +140,7 @@ function validate(values, leads, matches, psychologists, appointment = null) {
     errors.notes = `Keep notes under ${NOTES_LIMIT} characters.`;
   }
 
-  const numberError = followUpNumberError(values.status, values.follow_up_number);
-  if (numberError) errors.follow_up_number = numberError;
-
-  if (!values.next_follow_up_at && needsNextFollowUp(values.status)) {
-    errors.next_follow_up_at = NEXT_FOLLOW_UP_REQUIRED;
-  } else if (values.next_follow_up_at) {
+  if (values.next_follow_up_at) {
     const date = parseDate(values.next_follow_up_at);
     if (!date) errors.next_follow_up_at = "Enter a valid date and time.";
     else if (date.getTime() < Date.now() - 60000) errors.next_follow_up_at = "Pick a time in the future.";
@@ -604,29 +601,6 @@ export default function AddLeadModal({
                 </Box>
               )}
 
-              {values.status === PREVIOUS_CLIENT_STATUS && (
-                <Box
-                  id="add-follow_up_number"
-                  label="Follow-up number"
-                  required
-                  error={visibleError("follow_up_number")}
-                  hint="Which follow-up session this is, for example 3."
-                >
-                  <input
-                    {...props("follow_up_number", "Which follow-up session this is, for example 3.")}
-                    type="number"
-                    inputMode="numeric"
-                    min={1}
-                    max={999}
-                    step={1}
-                    value={values.follow_up_number}
-                    onChange={onChange("follow_up_number")}
-                    onBlur={onBlur("follow_up_number")}
-                    placeholder="e.g. 3"
-                  />
-                </Box>
-              )}
-
               {closedStatus && (
                 <>
                   <Box id="add-lost_reason" label={reasonLabel(values.status)} required error={visibleError("lost_reason")}>
@@ -656,6 +630,28 @@ export default function AddLeadModal({
                     </Box>
                   )}
                 </>
+              )}
+
+              {isPreviousClient(values.status) && (
+                <Box
+                  id="add-follow_up_number"
+                  label="Follow-ups already taken"
+                  required
+                  error={visibleError("follow_up_number")}
+                  hint="How many follow-up sessions this client has had before."
+                >
+                  <input
+                    {...props("follow_up_number", "hint")}
+                    type="number"
+                    inputMode="numeric"
+                    min={FOLLOW_UP_NUMBER_MIN}
+                    max={FOLLOW_UP_NUMBER_MAX}
+                    step={1}
+                    value={values.follow_up_number}
+                    onChange={onChange("follow_up_number")}
+                    onBlur={onBlur("follow_up_number")}
+                  />
+                </Box>
               )}
 
               {booking && !closedStatus && (
@@ -703,7 +699,7 @@ export default function AddLeadModal({
               <Box
                 id="add-next_follow_up_at"
                 label="Next follow up"
-                required={needsNextFollowUp(values.status)}
+                required={needsFollowUpDateOnCreate(values.status)}
                 error={visibleError("next_follow_up_at")}
               >
                 <input

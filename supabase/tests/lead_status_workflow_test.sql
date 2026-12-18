@@ -1,5 +1,7 @@
--- Kappiness CRM (Day 21): tests for the eight lead statuses and the new lead workflow
--- (migration 20261123161850_lead_status_workflow_eight_statuses.sql).
+-- Kappiness CRM (Day 21): tests for the eight lead statuses and the lead workflow
+-- (migration 20261123161850_lead_status_workflow_eight_statuses.sql; the statuses and the transition table are now
+-- those of 20261216120000_lead_statuses_will_inform_previous_client.sql: New Lead, Will Inform, Interested,
+-- Yet to Confirm, Previous Client, Confirmed, Not Interested, Lost Lead).
 -- Owner: Aswathy (backend / database).
 --
 -- RUN ONLY ON A DISPOSABLE DATABASE (fresh local stack, Supabase branch or in-memory PGlite). NEVER ON THE LIVE PROJECT.
@@ -11,8 +13,8 @@
 -- One transaction, ending in ROLLBACK. Any failed assertion raises an exception.
 --
 -- PRECONDITIONS
---   The production path from supabase/test-bootstrap/README.md (bootstrap + 202611030002 + 202611040001 +
---   202611130001 + 202611130002), then 20261123150448 and 20261210120000.
+--   The production path from supabase/test-bootstrap/README.md, then every file in supabase/migrations in production
+--   order (including 20261216110000 Task 1, 20261216120000 and 20261218140000).
 --
 -- WHAT IS COVERED
 --   T0  catalog: constraint, default, triggers, function settings/grants, RLS + membership policies, backup table
@@ -51,7 +53,7 @@ BEGIN
   SELECT pg_get_constraintdef(oid) INTO v_text
   FROM pg_constraint WHERE conrelid = 'public.leads'::regclass AND conname = 'leads_status_check';
   IF v_text IS DISTINCT FROM
-     'CHECK ((status = ANY (ARRAY[''New Lead''::text, ''Contacted''::text, ''Interested''::text, ''Follow-up Required''::text, ''Awaiting Confirmation''::text, ''Confirmed''::text, ''Not Interested''::text, ''Lost Lead''::text])))' THEN
+     'CHECK ((status = ANY (ARRAY[''New Lead''::text, ''Will Inform''::text, ''Interested''::text, ''Yet to Confirm''::text, ''Previous Client''::text, ''Confirmed''::text, ''Not Interested''::text, ''Lost Lead''::text])))' THEN
     RAISE EXCEPTION 'FAIL T0: leads_status_check is %', v_text;
   END IF;
 
@@ -67,7 +69,7 @@ BEGIN
 
   SELECT string_agg(t.tgname::text || ':' || t.tgenabled::text, ',' ORDER BY t.tgname) INTO v_text
   FROM pg_trigger AS t WHERE t.tgrelid = 'public.leads'::regclass AND NOT t.tgisinternal;
-  IF v_text IS DISTINCT FROM 'leads_assigned_psychologist_active:O,leads_enforce_workflow:O,leads_sync_client:O,set_lead_code:O' THEN
+  IF v_text IS DISTINCT FROM 'leads_assigned_psychologist_active:O,leads_enforce_workflow:O,leads_follow_up_fields:O,leads_sync_client:O,set_lead_code:O' THEN
     RAISE EXCEPTION 'FAIL T0: triggers on leads are %', v_text;
   END IF;
   IF NOT coalesce((SELECT prosecdef FROM pg_proc
@@ -137,22 +139,21 @@ INSERT INTO public.psychologists (id, full_name, phone, is_active, auth_user_id)
 -- The specification, written independently of the function.
 CREATE TEMP TABLE _d21t_status (status text PRIMARY KEY, ord integer NOT NULL) ON COMMIT DROP;
 INSERT INTO _d21t_status VALUES
-  ('New Lead', 1), ('Contacted', 2), ('Interested', 3), ('Follow-up Required', 4),
-  ('Awaiting Confirmation', 5), ('Confirmed', 6), ('Not Interested', 7), ('Lost Lead', 8);
+  ('New Lead', 1), ('Will Inform', 2), ('Interested', 3), ('Yet to Confirm', 4),
+  ('Previous Client', 5), ('Confirmed', 6), ('Not Interested', 7), ('Lost Lead', 8);
 
 CREATE TEMP TABLE _d21t_allowed (from_status text, to_status text, PRIMARY KEY (from_status, to_status)) ON COMMIT DROP;
 INSERT INTO _d21t_allowed VALUES
-  ('New Lead', 'Contacted'), ('New Lead', 'Interested'), ('New Lead', 'Follow-up Required'),
-  ('New Lead', 'Awaiting Confirmation'), ('New Lead', 'Confirmed'), ('New Lead', 'Not Interested'), ('New Lead', 'Lost Lead'),
-  ('Contacted', 'Interested'), ('Contacted', 'Follow-up Required'), ('Contacted', 'Awaiting Confirmation'),
-  ('Contacted', 'Confirmed'), ('Contacted', 'Not Interested'), ('Contacted', 'Lost Lead'),
-  ('Interested', 'Follow-up Required'), ('Interested', 'Awaiting Confirmation'), ('Interested', 'Confirmed'),
+  ('New Lead', 'Will Inform'), ('New Lead', 'Interested'), ('New Lead', 'Yet to Confirm'), ('New Lead', 'Previous Client'),
+  ('New Lead', 'Confirmed'), ('New Lead', 'Not Interested'), ('New Lead', 'Lost Lead'),
+  ('Will Inform', 'Interested'), ('Will Inform', 'Yet to Confirm'), ('Will Inform', 'Previous Client'),
+  ('Will Inform', 'Confirmed'), ('Will Inform', 'Not Interested'), ('Will Inform', 'Lost Lead'),
+  ('Interested', 'Will Inform'), ('Interested', 'Yet to Confirm'), ('Interested', 'Confirmed'),
   ('Interested', 'Not Interested'), ('Interested', 'Lost Lead'),
-  ('Follow-up Required', 'Contacted'), ('Follow-up Required', 'Interested'),
-  ('Follow-up Required', 'Awaiting Confirmation'), ('Follow-up Required', 'Confirmed'),
-  ('Follow-up Required', 'Not Interested'), ('Follow-up Required', 'Lost Lead'),
-  ('Awaiting Confirmation', 'Follow-up Required'), ('Awaiting Confirmation', 'Confirmed'),
-  ('Awaiting Confirmation', 'Not Interested'), ('Awaiting Confirmation', 'Lost Lead');
+  ('Yet to Confirm', 'Will Inform'), ('Yet to Confirm', 'Confirmed'),
+  ('Yet to Confirm', 'Not Interested'), ('Yet to Confirm', 'Lost Lead'),
+  ('Previous Client', 'Will Inform'), ('Previous Client', 'Interested'), ('Previous Client', 'Yet to Confirm'),
+  ('Previous Client', 'Confirmed'), ('Previous Client', 'Not Interested'), ('Previous Client', 'Lost Lead');
 
 CREATE TEMP TABLE _d21t_forbidden ON COMMIT DROP AS
 SELECT f.status AS from_status, t.status AS to_status
@@ -168,8 +169,8 @@ BEGIN
     RAISE EXCEPTION 'FAIL fixtures: expected 28 allowed and 28 forbidden transitions';
   END IF;
   IF (SELECT count(*) FROM _d21t_forbidden WHERE (from_status, to_status) IN (
-        ('Lost Lead', 'Confirmed'), ('Confirmed', 'Contacted'), ('Not Interested', 'Interested'),
-        ('Lost Lead', 'New Lead'))) <> 4 THEN
+        ('Lost Lead', 'Confirmed'), ('Confirmed', 'Will Inform'), ('Not Interested', 'Interested'),
+        ('Lost Lead', 'New Lead'), ('Interested', 'Previous Client'), ('Yet to Confirm', 'Interested'))) <> 6 THEN
     RAISE EXCEPTION 'FAIL fixtures: a required forbidden example is missing';
   END IF;
 END
@@ -177,13 +178,15 @@ $$;
 
 -- One lead per transition and path: ids are md5 of '<path>:<from>><to>', so each test finds its own lead.
 --   r = through the function (T1), d = direct UPDATE (T1b), f = forbidden (T2).
-INSERT INTO public.leads (id, full_name, phone, status, assigned_psychologist_id, not_converted_reason)
+-- A Previous Client lead needs its follow-up number (Task 1, 20261216110000).
+INSERT INTO public.leads (id, full_name, phone, status, assigned_psychologist_id, not_converted_reason, follow_up_number)
 SELECT md5(x.path || ':' || x.from_status || '>' || x.to_status)::uuid,
        'D21 ' || x.path || ' ' || x.from_status || ' > ' || x.to_status,
        '+9199' || substr(md5(x.path || x.from_status || x.to_status), 1, 8),
        x.from_status,
        CASE WHEN x.from_status = 'Confirmed' THEN '00000000-0000-4000-b000-000000000001'::uuid END,
-       CASE WHEN x.from_status IN ('Not Interested', 'Lost Lead') THEN 'D21 seed reason' END
+       CASE WHEN x.from_status IN ('Not Interested', 'Lost Lead') THEN 'D21 seed reason' END,
+       CASE WHEN x.from_status = 'Previous Client' THEN 0 END
 FROM (SELECT from_status, to_status, 'r' AS path FROM _d21t_allowed
       UNION ALL SELECT from_status, to_status, 'd' FROM _d21t_allowed
       UNION ALL SELECT from_status, to_status, 'f' FROM _d21t_forbidden) AS x;
@@ -191,17 +194,17 @@ FROM (SELECT from_status, to_status, 'r' AS path FROM _d21t_allowed
 -- Named leads for the remaining tests (suffix: 3* reasons, 4* psychologist, 5* history, 6* authorization, 7* regression).
 INSERT INTO public.leads (id, full_name, phone, status, assigned_psychologist_id, not_converted_reason, next_follow_up_at) VALUES
   ('00000000-0000-4000-c100-000000000031', 'D21 r1', '+910000003001', 'Interested',            NULL, NULL, NULL),
-  ('00000000-0000-4000-c100-000000000032', 'D21 r2', '+910000003002', 'Awaiting Confirmation', NULL, NULL, now() + interval '2 days'),
-  ('00000000-0000-4000-c100-000000000033', 'D21 r3', '+910000003003', 'Contacted',             NULL, NULL, now() + interval '2 days'),
-  ('00000000-0000-4000-c100-000000000034', 'D21 r4', '+910000003004', 'Contacted',             NULL, NULL, NULL),
+  ('00000000-0000-4000-c100-000000000032', 'D21 r2', '+910000003002', 'Yet to Confirm',        NULL, NULL, now() + interval '2 days'),
+  ('00000000-0000-4000-c100-000000000033', 'D21 r3', '+910000003003', 'Will Inform',           NULL, NULL, now() + interval '2 days'),
+  ('00000000-0000-4000-c100-000000000034', 'D21 r4', '+910000003004', 'Will Inform',           NULL, NULL, NULL),
   ('00000000-0000-4000-c100-000000000035', 'D21 r5', '+910000003005', 'Not Interested',        NULL, 'Not interested', NULL),
   ('00000000-0000-4000-c100-000000000041', 'D21 p1', '+910000004001', 'Interested',            NULL, NULL, NULL),
-  ('00000000-0000-4000-c100-000000000042', 'D21 p2', '+910000004002', 'Awaiting Confirmation', NULL, 'old note', now() + interval '3 days'),
-  ('00000000-0000-4000-c100-000000000051', 'D21 h1', '+910000005001', 'Contacted',             NULL, NULL, NULL),
+  ('00000000-0000-4000-c100-000000000042', 'D21 p2', '+910000004002', 'Yet to Confirm',        NULL, 'old note', now() + interval '3 days'),
+  ('00000000-0000-4000-c100-000000000051', 'D21 h1', '+910000005001', 'Will Inform',           NULL, NULL, NULL),
   ('00000000-0000-4000-c100-000000000061', 'D21 x1', '+910000006001', 'New Lead',              NULL, NULL, NULL),
-  ('00000000-0000-4000-c100-000000000071', 'D21 g1', '+910000007001', 'Follow-up Required',    NULL, NULL, NULL),
+  ('00000000-0000-4000-c100-000000000071', 'D21 g1', '+910000007001', 'Will Inform',           NULL, NULL, NULL),
   ('00000000-0000-4000-c100-000000000081', 'D21 c1', '+910000008001', 'Interested',            NULL, NULL, now() + interval '4 days'),
-  ('00000000-0000-4000-c100-000000000082', 'D21 c2', '+910000008002', 'Awaiting Confirmation', NULL, NULL, now() + interval '4 days'),
+  ('00000000-0000-4000-c100-000000000082', 'D21 c2', '+910000008002', 'Yet to Confirm',        NULL, NULL, now() + interval '4 days'),
   ('00000000-0000-4000-c100-000000000083', 'D21 c3', '+910000008003', 'Not Interested',        NULL, 'Budget constraints', NULL),
   ('00000000-0000-4000-c100-000000000084', 'D21 c4', '+910000008004', 'Lost Lead',             NULL, 'Other: Moved abroad', NULL);
 
@@ -238,6 +241,9 @@ BEGIN
     END IF;
     IF c.to_status = 'Confirmed' THEN
       v_changes := v_changes || '{"assigned_psychologist_id":"00000000-0000-4000-b000-000000000001"}';
+    END IF;
+    IF c.to_status = 'Previous Client' THEN
+      v_changes := v_changes || '{"follow_up_number":3}';
     END IF;
     BEGIN
       v_saved := public.update_lead_with_history(v_id, c.from_status, v_changes,
@@ -287,7 +293,8 @@ BEGIN
         SET status = c.to_status,
             not_converted_reason = CASE WHEN c.to_status IN ('Not Interested', 'Lost Lead') THEN 'D21 reason' END,
             assigned_psychologist_id = CASE WHEN c.to_status = 'Confirmed'
-                                            THEN '00000000-0000-4000-b000-000000000001'::uuid END
+                                            THEN '00000000-0000-4000-b000-000000000001'::uuid END,
+            follow_up_number = CASE WHEN c.to_status = 'Previous Client' THEN 3 ELSE follow_up_number END
         WHERE id = v_id;
       SELECT status INTO v_status FROM public.leads WHERE id = v_id;
       IF v_status IS DISTINCT FROM c.to_status THEN
@@ -323,7 +330,8 @@ BEGIN
     BEGIN
       PERFORM public.update_lead_with_history(v_id, c.from_status,
         jsonb_build_object('status', c.to_status, 'not_converted_reason', 'D21 reason',
-                           'assigned_psychologist_id', '00000000-0000-4000-b000-000000000001'),
+                           'assigned_psychologist_id', '00000000-0000-4000-b000-000000000001')
+          || CASE WHEN c.to_status = 'Previous Client' THEN '{"follow_up_number":3}'::jsonb ELSE '{}'::jsonb END,
         '[{"type":"status","text":"D21 forbidden"}]'::jsonb);
     EXCEPTION WHEN raise_exception OR data_exception OR check_violation OR insufficient_privilege THEN
       refused := true;
@@ -335,7 +343,8 @@ BEGIN
     BEGIN
       UPDATE public.leads
         SET status = c.to_status, not_converted_reason = 'D21 reason',
-            assigned_psychologist_id = '00000000-0000-4000-b000-000000000001'
+            assigned_psychologist_id = '00000000-0000-4000-b000-000000000001',
+            follow_up_number = CASE WHEN c.to_status = 'Previous Client' THEN 3 ELSE follow_up_number END
         WHERE id = v_id;
     EXCEPTION WHEN raise_exception OR data_exception OR check_violation OR insufficient_privilege THEN
       refused := true;
@@ -351,7 +360,7 @@ BEGIN
     END IF;
   END LOOP;
   IF failures <> '' THEN RAISE EXCEPTION 'FAIL T2: forbidden transitions%', failures; END IF;
-  RAISE NOTICE 'PASS T2: all 28 forbidden transitions refused (function and direct UPDATE), incl. Lost Lead->Confirmed, Confirmed->Contacted, Not Interested->Interested, Lost Lead->New Lead; no change, no history';
+  RAISE NOTICE 'PASS T2: all 28 forbidden transitions refused (function and direct UPDATE), incl. Lost Lead->Confirmed, Confirmed->Will Inform, Not Interested->Interested, Lost Lead->New Lead, Interested->Previous Client; no change, no history';
 END
 $$;
 
@@ -419,13 +428,13 @@ BEGIN
   END IF;
 
   -- 3d. With a valid reason both succeed; the reason is kept and the follow-up date is cleared.
-  PERFORM public.update_lead_with_history('00000000-0000-4000-c100-000000000032', 'Awaiting Confirmation',
+  PERFORM public.update_lead_with_history('00000000-0000-4000-c100-000000000032', 'Yet to Confirm',
     '{"status":"Not Interested","not_converted_reason":"Not interested"}'::jsonb, '[{"type":"status","text":"D21 r2"}]'::jsonb);
   SELECT status, not_converted_reason, next_follow_up_at INTO v_lead FROM public.leads WHERE id = '00000000-0000-4000-c100-000000000032';
   IF v_lead.status <> 'Not Interested' OR v_lead.not_converted_reason <> 'Not interested' OR v_lead.next_follow_up_at IS NOT NULL THEN
     failures := failures || format(E'\n  Not Interested with reason: %s', to_jsonb(v_lead));
   END IF;
-  PERFORM public.update_lead_with_history('00000000-0000-4000-c100-000000000033', 'Contacted',
+  PERFORM public.update_lead_with_history('00000000-0000-4000-c100-000000000033', 'Will Inform',
     '{"status":"Lost Lead","not_converted_reason":"No response"}'::jsonb, '[{"type":"status","text":"D21 r3"}]'::jsonb);
   SELECT status, not_converted_reason, next_follow_up_at INTO v_lead FROM public.leads WHERE id = '00000000-0000-4000-c100-000000000033';
   IF v_lead.status <> 'Lost Lead' OR v_lead.not_converted_reason <> 'No response' OR v_lead.next_follow_up_at IS NOT NULL THEN
@@ -433,12 +442,12 @@ BEGIN
   END IF;
 
   -- 3e. Moving to an allowed non-closed status needs no reason.
-  PERFORM public.update_lead_with_history('00000000-0000-4000-c100-000000000034', 'Contacted',
-    '{"status":"Follow-up Required"}'::jsonb, '[{"type":"status","text":"D21 r4"}]'::jsonb);
-  PERFORM public.update_lead_with_history('00000000-0000-4000-c100-000000000034', 'Follow-up Required',
-    '{"status":"Interested"}'::jsonb, '[{"type":"status","text":"D21 r4b"}]'::jsonb);
+  PERFORM public.update_lead_with_history('00000000-0000-4000-c100-000000000034', 'Will Inform',
+    '{"status":"Interested"}'::jsonb, '[{"type":"status","text":"D21 r4"}]'::jsonb);
+  PERFORM public.update_lead_with_history('00000000-0000-4000-c100-000000000034', 'Interested',
+    '{"status":"Yet to Confirm"}'::jsonb, '[{"type":"status","text":"D21 r4b"}]'::jsonb);
   SELECT status, not_converted_reason INTO v_lead FROM public.leads WHERE id = '00000000-0000-4000-c100-000000000034';
-  IF v_lead.status <> 'Interested' OR v_lead.not_converted_reason IS NOT NULL THEN
+  IF v_lead.status <> 'Yet to Confirm' OR v_lead.not_converted_reason IS NOT NULL THEN
     failures := failures || format(E'\n  non-closed moves: %s', to_jsonb(v_lead));
   END IF;
 
@@ -477,7 +486,8 @@ BEGIN
   BEGIN
     UPDATE public.leads SET status = 'Confirmed', assigned_psychologist_id = '00000000-0000-4000-b000-000000000004'
     WHERE id = '00000000-0000-4000-c100-000000000041';
-  EXCEPTION WHEN raise_exception THEN refused := true;
+  -- Since 20261210120000 the inactive-psychologist trigger refuses first (check_violation).
+  EXCEPTION WHEN raise_exception OR check_violation THEN refused := true;
   END;
   IF NOT refused THEN failures := failures || E'\n  direct UPDATE: Confirmed with inactive psychologist allowed'; END IF;
   refused := false;
@@ -514,7 +524,7 @@ BEGIN
   END IF;
 
   -- Active psychologist: succeeds, one client; Confirmed keeps the follow-up date and the existing note (as before).
-  PERFORM public.update_lead_with_history('00000000-0000-4000-c100-000000000042', 'Awaiting Confirmation',
+  PERFORM public.update_lead_with_history('00000000-0000-4000-c100-000000000042', 'Yet to Confirm',
     '{"status":"Confirmed","assigned_psychologist_id":"00000000-0000-4000-b000-000000000001"}'::jsonb,
     '[{"type":"status","text":"D21 p2"}]'::jsonb);
   SELECT status, not_converted_reason, next_follow_up_at INTO v_lead FROM public.leads WHERE id = '00000000-0000-4000-c100-000000000042';
@@ -532,7 +542,8 @@ BEGIN
   BEGIN
     PERFORM public.update_lead_with_history('00000000-0000-4000-c100-000000000042', 'Confirmed',
       '{"assigned_psychologist_id":"00000000-0000-4000-b000-000000000004"}'::jsonb, '[{"type":"update","text":"x"}]'::jsonb);
-  EXCEPTION WHEN raise_exception THEN refused := true;
+  -- Since 20261210120000 the inactive-psychologist trigger refuses first (check_violation).
+  EXCEPTION WHEN raise_exception OR check_violation THEN refused := true;
   END;
   IF NOT refused THEN failures := failures || E'\n  reassigning a Confirmed lead to an inactive psychologist allowed'; END IF;
 
@@ -554,13 +565,13 @@ BEGIN
   SELECT count(*) INTO v_before FROM public.lead_activities WHERE lead_id = '00000000-0000-4000-c100-000000000051';
 
   -- Success: one row per event, with the right types and texts.
-  PERFORM public.update_lead_with_history('00000000-0000-4000-c100-000000000051', 'Contacted',
+  PERFORM public.update_lead_with_history('00000000-0000-4000-c100-000000000051', 'Will Inform',
     '{"status":"Interested","next_follow_up_at":"2030-02-01T10:00:00+05:30","notes":"D21 notes"}'::jsonb,
-    '[{"type":"status","text":"Status: Contacted -> Interested"},{"type":"followup","text":"Follow-up set"},{"type":"update","text":"Notes edited"}]'::jsonb);
+    '[{"type":"status","text":"Status: Will Inform -> Interested"},{"type":"followup","text":"Follow-up set"},{"type":"update","text":"Notes edited"}]'::jsonb);
   SELECT count(*) INTO v_after FROM public.lead_activities WHERE lead_id = '00000000-0000-4000-c100-000000000051';
   IF v_after - v_before <> 3
      OR NOT EXISTS (SELECT 1 FROM public.lead_activities WHERE lead_id = '00000000-0000-4000-c100-000000000051'
-                    AND activity_type = 'Status change' AND notes = 'Status: Contacted -> Interested')
+                    AND activity_type = 'Status change' AND notes = 'Status: Will Inform -> Interested')
      OR NOT EXISTS (SELECT 1 FROM public.lead_activities WHERE lead_id = '00000000-0000-4000-c100-000000000051'
                     AND activity_type = 'Follow-up' AND notes = 'Follow-up set')
      OR NOT EXISTS (SELECT 1 FROM public.lead_activities WHERE lead_id = '00000000-0000-4000-c100-000000000051'
@@ -577,7 +588,7 @@ BEGIN
   END;
   BEGIN
     PERFORM public.update_lead_with_history('00000000-0000-4000-c100-000000000051', 'Interested',
-      '{"status":"Follow-up Required"}'::jsonb, '[{"type":"update","text":"misleading"}]'::jsonb);
+      '{"status":"Yet to Confirm"}'::jsonb, '[{"type":"update","text":"misleading"}]'::jsonb);
   EXCEPTION WHEN raise_exception OR data_exception OR check_violation THEN NULL;
   END;
   SELECT count(*) INTO v_after FROM public.lead_activities WHERE lead_id = '00000000-0000-4000-c100-000000000051';
@@ -605,12 +616,12 @@ DECLARE
 BEGIN
   BEGIN
     PERFORM public.update_lead_with_history('00000000-0000-4000-c100-000000000061', 'New Lead',
-      '{"status":"Contacted"}'::jsonb, '[{"type":"status","text":"anon"}]'::jsonb);
+      '{"status":"Will Inform"}'::jsonb, '[{"type":"status","text":"anon"}]'::jsonb);
   EXCEPTION WHEN insufficient_privilege THEN refused := true;
   END;
   IF NOT refused THEN RAISE EXCEPTION 'FAIL T6: anon executed update_lead_with_history'; END IF;
   BEGIN
-    UPDATE public.leads SET status = 'Contacted' WHERE id = '00000000-0000-4000-c100-000000000061';
+    UPDATE public.leads SET status = 'Will Inform' WHERE id = '00000000-0000-4000-c100-000000000061';
   EXCEPTION WHEN insufficient_privilege THEN NULL; -- no privilege at all is also a refusal
   END;
 END
@@ -636,12 +647,12 @@ BEGIN
     refused := false;
     BEGIN
       PERFORM public.update_lead_with_history('00000000-0000-4000-c100-000000000061', 'New Lead',
-        '{"status":"Contacted"}'::jsonb, '[{"type":"status","text":"unauthorized"}]'::jsonb);
+        '{"status":"Will Inform"}'::jsonb, '[{"type":"status","text":"unauthorized"}]'::jsonb);
     EXCEPTION WHEN raise_exception OR insufficient_privilege THEN refused := true;
     END;
     IF NOT refused THEN failures := failures || format(E'\n  %s: function succeeded', c.label); END IF;
     BEGIN
-      UPDATE public.leads SET status = 'Contacted' WHERE id = '00000000-0000-4000-c100-000000000061';
+      UPDATE public.leads SET status = 'Will Inform' WHERE id = '00000000-0000-4000-c100-000000000061';
     EXCEPTION WHEN raise_exception OR insufficient_privilege THEN NULL;
     END;
   END LOOP;
@@ -657,7 +668,7 @@ DECLARE
   refused boolean := false;
 BEGIN
   BEGIN
-    UPDATE public.leads SET status = 'Contacted' WHERE id = '00000000-0000-4000-c100-000000000061';
+    UPDATE public.leads SET status = 'Will Inform' WHERE id = '00000000-0000-4000-c100-000000000061';
   EXCEPTION WHEN insufficient_privilege THEN refused := true;
   END;
   IF NOT refused THEN RAISE EXCEPTION 'FAIL T6: the trigger staff check did not fire for a signed-in non-member'; END IF;
@@ -691,9 +702,10 @@ DECLARE
   c record;
   failures text := '';
 BEGIN
-  -- Lead code generation and the new default (the app's insert path, as staff under RLS).
-  INSERT INTO public.leads (full_name, phone, assigned_psychologist_id)
-  VALUES ('D21 new', '+910000007099', '00000000-0000-4000-b000-000000000001')
+  -- Lead code generation and the new default (the app's insert path, as staff under RLS; since Task 1, 20261216110000,
+  -- a New Lead created by a signed-in user needs its next follow-up).
+  INSERT INTO public.leads (full_name, phone, assigned_psychologist_id, next_follow_up_at)
+  VALUES ('D21 new', '+910000007099', '00000000-0000-4000-b000-000000000001', now() + interval '1 day')
   RETURNING lead_code, status, assigned_psychologist_id INTO v_code, v_status, v_psych;
   IF v_code IS NULL OR v_code NOT LIKE 'KAP-%' OR v_status <> 'New Lead' THEN
     failures := failures || format(E'\n  insert: lead_code=%s status=%s', v_code, v_status);
@@ -703,10 +715,10 @@ BEGIN
   END IF;
 
   -- Old statuses are gone on every path.
-  FOR c IN SELECT * FROM (VALUES ('Enquiry'), ('Yet to Confirm'), ('Will Inform'), ('Lost'), ('New')) AS t(s) LOOP
+  FOR c IN SELECT * FROM (VALUES ('Enquiry'), ('Contacted'), ('Follow-up Required'), ('Awaiting Confirmation'), ('Lost'), ('New')) AS t(s) LOOP
     refused := false;
     BEGIN
-      PERFORM public.update_lead_with_history('00000000-0000-4000-c100-000000000071', 'Follow-up Required',
+      PERFORM public.update_lead_with_history('00000000-0000-4000-c100-000000000071', 'Will Inform',
         jsonb_build_object('status', c.s, 'not_converted_reason', 'x'), '[{"type":"status","text":"old"}]'::jsonb);
     EXCEPTION WHEN data_exception OR raise_exception OR check_violation THEN refused := true;
     END;
@@ -723,19 +735,19 @@ BEGIN
   -- each request is refused AND leaves the lead and its history unchanged.
   FOR c IN
     SELECT * FROM (VALUES
-      ('stale expected status', 'New Lead', '{"status":"Contacted"}'::jsonb, '[{"type":"status","text":"x"}]'::jsonb),
-      ('unsupported field', 'Follow-up Required', '{"phone":"+910000009999"}', '[{"type":"update","text":"x"}]'),
-      ('six events', 'Follow-up Required', '{"notes":"x"}',
+      ('stale expected status', 'New Lead', '{"status":"Will Inform"}'::jsonb, '[{"type":"status","text":"x"}]'::jsonb),
+      ('unsupported field', 'Will Inform', '{"phone":"+910000009999"}', '[{"type":"update","text":"x"}]'),
+      ('six events', 'Will Inform', '{"notes":"x"}',
          '[{"type":"update","text":"1"},{"type":"update","text":"2"},{"type":"update","text":"3"},{"type":"update","text":"4"},{"type":"update","text":"5"},{"type":"update","text":"6"}]'),
-      ('status event without change', 'Follow-up Required', '{"notes":"x"}', '[{"type":"status","text":"x"}]'),
-      ('unsupported event', 'Follow-up Required', '{"notes":"x"}', '[{"type":"hack","text":"x"}]'),
-      ('status change without status event', 'Follow-up Required', '{"status":"Interested"}', '[{"type":"update","text":"x"}]'),
-      ('two status events', 'Follow-up Required', '{"status":"Interested"}',
+      ('status event without change', 'Will Inform', '{"notes":"x"}', '[{"type":"status","text":"x"}]'),
+      ('unsupported event', 'Will Inform', '{"notes":"x"}', '[{"type":"hack","text":"x"}]'),
+      ('status change without status event', 'Will Inform', '{"status":"Interested"}', '[{"type":"update","text":"x"}]'),
+      ('two status events', 'Will Inform', '{"status":"Interested"}',
          '[{"type":"status","text":"x"},{"type":"status","text":"y"}]'),
-      ('events not an array', 'Follow-up Required', '{"notes":"x"}', '{"type":"update"}'),
-      ('changes not an object', 'Follow-up Required', '["status"]', '[]'),
-      ('invalid follow-up date', 'Follow-up Required', '{"next_follow_up_at":"not a date"}', '[]'),
-      ('blank follow-up date (the app sends null instead)', 'Follow-up Required', '{"next_follow_up_at":"  "}', '[]')
+      ('events not an array', 'Will Inform', '{"notes":"x"}', '{"type":"update"}'),
+      ('changes not an object', 'Will Inform', '["status"]', '[]'),
+      ('invalid follow-up date', 'Will Inform', '{"next_follow_up_at":"not a date"}', '[]'),
+      ('blank follow-up date (the app sends null instead)', 'Will Inform', '{"next_follow_up_at":"  "}', '[]')
     ) AS t(label, expected, changes, events)
   LOOP
     SELECT to_jsonb(l) INTO v_before FROM public.leads AS l WHERE l.id = '00000000-0000-4000-c100-000000000071';
@@ -753,7 +765,7 @@ BEGIN
   END LOOP;
 
   -- Five events accepted; a follow-up date is saved and JSON null clears it.
-  PERFORM public.update_lead_with_history('00000000-0000-4000-c100-000000000071', 'Follow-up Required',
+  PERFORM public.update_lead_with_history('00000000-0000-4000-c100-000000000071', 'Will Inform',
     '{"next_follow_up_at":"2030-01-15T10:30:00+05:30"}'::jsonb,
     '[{"type":"update","text":"1"},{"type":"followup","text":"2"},{"type":"update","text":"3"},{"type":"update","text":"4"},{"type":"update","text":"5"}]'::jsonb);
   IF (SELECT next_follow_up_at FROM public.leads WHERE id = '00000000-0000-4000-c100-000000000071')
@@ -761,7 +773,7 @@ BEGIN
      OR (SELECT count(*) FROM public.lead_activities WHERE lead_id = '00000000-0000-4000-c100-000000000071') <> 5 THEN
     failures := failures || E'\n  five-event update with follow-up date not saved';
   END IF;
-  PERFORM public.update_lead_with_history('00000000-0000-4000-c100-000000000071', 'Follow-up Required',
+  PERFORM public.update_lead_with_history('00000000-0000-4000-c100-000000000071', 'Will Inform',
     '{"next_follow_up_at":null}'::jsonb, '[{"type":"followup","text":"cleared"}]'::jsonb);
   IF (SELECT next_follow_up_at FROM public.leads WHERE id = '00000000-0000-4000-c100-000000000071') IS NOT NULL THEN
     failures := failures || E'\n  JSON null did not clear the follow-up date';
@@ -787,7 +799,7 @@ BEGIN
   FOR c IN
     SELECT * FROM (VALUES
       ('00000000-0000-4000-c100-000000000081'::uuid, 'Interested',            'Not Interested', 'Not interested'),
-      ('00000000-0000-4000-c100-000000000082'::uuid, 'Awaiting Confirmation', 'Lost Lead',      'Other: Chose a clinic nearer home')
+      ('00000000-0000-4000-c100-000000000082'::uuid, 'Yet to Confirm', 'Lost Lead',      'Other: Chose a clinic nearer home')
     ) AS t(lead_id, from_status, to_status, reason)
   LOOP
     -- Selected without a reason (what the page check also blocks): refused, nothing written.

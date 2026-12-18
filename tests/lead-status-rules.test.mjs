@@ -3,12 +3,14 @@ import assert from "node:assert/strict";
 import {
   STATUSES,
   STATUS_TRANSITIONS,
+  FOLLOW_UP_NUMBER_REQUIRED,
   followUpNumberError,
-  followUpNumberValue,
-  needsNextFollowUp,
+  needsFollowUpDateOnCreate,
+  parseFollowUpNumber,
 } from "../app/lib/leads.js";
 import { lowSessionDays, countSessions, MIN_SESSIONS_PER_DAY } from "../app/lib/sessionTarget.js";
 
+// The eight statuses production accepts (leads_status_check, 20261216120000_lead_statuses_will_inform_previous_client).
 test("lead statuses: renamed, Follow-up Required removed, Previous Client added", () => {
   assert.deepEqual(STATUSES, [
     "New Lead",
@@ -27,20 +29,21 @@ test("lead statuses: renamed, Follow-up Required removed, Previous Client added"
   assert.ok(STATUS_TRANSITIONS["Previous Client"].includes("Confirmed"));
 });
 
-test("a New Lead needs its next follow-up; other statuses do not", () => {
-  assert.equal(needsNextFollowUp("New Lead"), true);
-  for (const status of STATUSES.filter((s) => s !== "New Lead")) assert.equal(needsNextFollowUp(status), false, status);
+test("a lead created as New Lead needs its next follow-up; other starting statuses do not", () => {
+  assert.equal(needsFollowUpDateOnCreate("New Lead"), true);
+  for (const status of STATUSES.filter((s) => s !== "New Lead")) assert.equal(needsFollowUpDateOnCreate(status), false, status);
 });
 
-test("previous clients need a follow-up number from 1 to 999", () => {
-  assert.equal(followUpNumberError("Previous Client", ""), "Enter the follow-up number.");
-  assert.match(followUpNumberError("Previous Client", "0"), /1 to 999/);
-  assert.match(followUpNumberError("Previous Client", "2.5"), /1 to 999/);
-  assert.match(followUpNumberError("Previous Client", "1000"), /1 to 999/);
-  assert.equal(followUpNumberError("Previous Client", " 3 "), "");
-  assert.equal(followUpNumberError("New Lead", ""), "");
-  assert.equal(followUpNumberValue("Previous Client", "3"), 3);
-  assert.equal(followUpNumberValue("Will Inform", "3"), null);
+test("previous clients need the number of follow-ups already taken, 0 to 999", () => {
+  assert.equal(followUpNumberError("", "Previous Client"), FOLLOW_UP_NUMBER_REQUIRED);
+  assert.equal(followUpNumberError("0", "Previous Client"), "");
+  assert.notEqual(followUpNumberError("2.5", "Previous Client"), "");
+  assert.match(followUpNumberError("1000", "Previous Client"), /0 to 999/);
+  assert.equal(followUpNumberError(" 3 ", "Previous Client"), "");
+  assert.equal(followUpNumberError("", "New Lead"), "");
+  assert.equal(parseFollowUpNumber("3"), 3);
+  assert.equal(parseFollowUpNumber("0"), 0);
+  assert.equal(parseFollowUpNumber(""), null);
 });
 
 test("fewer than 4 sessions on a working day is flagged", () => {
