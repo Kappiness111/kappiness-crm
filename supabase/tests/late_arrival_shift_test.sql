@@ -1,4 +1,4 @@
--- Kappiness CRM: tests for Task 3, late arrival (supabase/proposed/20261218150000_late_arrival_shift.sql).
+-- Kappiness CRM: tests for Task 3, late arrival (supabase/migrations/20261218150000_late_arrival_shift.sql).
 -- Owner: Aswathy (backend / database).
 --
 -- RUN ONLY ON A DISPOSABLE DATABASE. NEVER ON THE LIVE PROJECT.
@@ -6,7 +6,7 @@
 --
 -- PRECONDITIONS
 --   The production path (supabase/test-bootstrap/README.md, then every file in supabase/migrations in production
---   order: 202612040001 after 20261205120000), then supabase/proposed/20261218150000_late_arrival_shift.sql.
+--   order: 202612040001 after 20261205120000), which includes 20261218150000_late_arrival_shift.sql.
 --
 -- One transaction, ending in ROLLBACK. Any failed assertion raises an exception ("FAIL ...").
 -- Every scenario uses its own clinic day (2-10 days ahead), so the appointments are always in the future.
