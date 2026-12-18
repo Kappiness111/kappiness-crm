@@ -42,7 +42,7 @@ import { createEntryStore, createLeadSaver } from "./lib/leadSaver";
 import { listBlocks, listServices } from "./lib/schedulingApi";
 import ReasonDialog from "./components/ReasonDialog";
 import { useRouter } from "next/navigation";
-import { dayHasFreeSlot, periodsFor } from "./lib/appointmentSlots";
+import { dayHasFreeSlot, periodsFor, slotServiceFor } from "./lib/appointmentSlots";
 import { isSameDay, startOfDay } from "./lib/calendar";
 import { getPsychologistByAuthUser, listAllAvailability, listPsychologists } from "./lib/psychologistsApi";
 import BookingModal from "./components/BookingModal";
@@ -73,8 +73,10 @@ import {
   formatTime,
   getFollowUpState,
   getGreeting,
+  missingFollowUpNumberMessage,
   missingReasonMessage,
   parseDate,
+  parseFollowUpNumber,
   parseLostReason,
   relativeTime,
   toInputValue,
@@ -158,6 +160,7 @@ const leadSaver = createLeadSaver({ store: createEntryStore(() => window.localSt
 // Converts a value from the UI into what the leads table stores.
 function toDbValue(key, value) {
   if (key === "next_follow_up_at") return value ? parseDate(value)?.toISOString() || null : null;
+  if (key === "follow_up_number") return parseFollowUpNumber(value);
   if (["assigned_staff", "not_converted_reason", "notes", "contact_method", PSYCHOLOGIST_COLUMN].includes(key)) {
     return value ? value : null;
   }
@@ -589,10 +592,9 @@ export default function DashboardPage() {
     return map;
   }, [clients, linkedClientByLead]);
 
-  // Calendar availability dots use the shortest active service, so a day shows as free if anything fits.
+  // Calendar availability dots use the shortest active session plus gap, so a day shows as free if anything fits.
   const slotDefaults = useMemo(() => {
-    const active = services.filter((item) => item.is_active);
-    const shortest = active.reduce((best, item) => (!best || item.duration_minutes < best.duration_minutes ? item : best), null);
+    const shortest = slotServiceFor(services.filter((item) => item.is_active));
     return {
       now: now || undefined, // never read the clock during render (prerendering)
       durationMinutes: shortest ? shortest.duration_minutes : 60,
@@ -1298,6 +1300,9 @@ const filteredLeads = useMemo(() => {
     // Every closed status (REASON_REQUIRED_STATUSES: Not Interested, Lost Lead) needs a reason.
     const reasonMessage = missingReasonMessage(lead, changes);
     if (reasonMessage) return { ok: false, message: reasonMessage };
+    // Previous Client needs its follow-up number (20261216120000).
+    const numberMessage = missingFollowUpNumberMessage(lead, changes);
+    if (numberMessage) return { ok: false, message: numberMessage };
 
     const result = await persistLeadUpdate(lead, changes, entries);
     if (!result.ok) return result;

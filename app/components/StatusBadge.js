@@ -5,6 +5,7 @@
 
 export const STATUS_TONE = {
   "New Lead": "neutral",
+  "Previous Client": "neutral",
   Contacted: "info",
   Interested: "info",
   "Follow-up Required": "warning",

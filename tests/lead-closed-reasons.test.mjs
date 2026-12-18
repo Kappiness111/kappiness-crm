@@ -148,9 +148,9 @@ test("StatusOptions grouping: final statuses offer only themselves", () => {
 });
 
 test("confirmPathHint reflects the direct-confirm status transitions", () => {
-  for (const status of ["New Lead", "Contacted", "Interested", "Follow-up Required", "Awaiting Confirmation", "Confirmed", "Not Interested", "Lost Lead"]) {
+  for (const status of ["New Lead", "Previous Client", "Contacted", "Interested", "Follow-up Required", "Awaiting Confirmation", "Confirmed", "Not Interested", "Lost Lead"]) {
     assert.equal(confirmPathHint(status), "", status);
   }
   for (const old of ["Enquiry", "Yet to Confirm", "Will Inform", "Lost"]) assert.equal(confirmPathHint(old), "");
-  assert.equal(STATUSES.length, 8);
+  assert.equal(STATUSES.length, 9); // Previous Client added by 20261216120000
 });

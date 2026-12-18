@@ -10,6 +10,8 @@ import {
   CONFIRMED_STATUS,
   CONFIRM_NEEDS_PSYCHOLOGIST,
   CONTACT_METHODS,
+  FOLLOW_UP_NUMBER_MAX,
+  FOLLOW_UP_NUMBER_MIN,
   LOST_DETAIL_LIMIT,
   LOST_REASONS,
   LOST_REASON_OTHER,
@@ -30,6 +32,9 @@ import {
   getFollowUpState,
   closedReasonErrors,
   closedReasonFor,
+  followUpNumberChangeText,
+  followUpNumberError,
+  isPreviousClient,
   isReasonRequired,
   reasonChangeFor,
   reasonFieldsFor,
@@ -166,6 +171,7 @@ function makeDraft(lead) {
     assigned_staff: lead.assigned_staff || "",
     service_interest: lead.service_interest || SERVICES[0],
     notes: lead.notes || "",
+    follow_up_number: lead.follow_up_number === null || lead.follow_up_number === undefined ? "" : String(lead.follow_up_number),
   };
 }
 
@@ -215,6 +221,9 @@ function validateDraft(draft, lead) {
     errors.assigned_psychologist_id = CONFIRM_NEEDS_PSYCHOLOGIST;
   }
   Object.assign(errors, closedReasonErrors(draft, lead));
+  // Previous Client needs its follow-up number (20261216120000); other statuses never edit it.
+  const numberError = followUpNumberError(draft.follow_up_number, draft.status);
+  if (numberError) errors.follow_up_number = numberError;
   return errors;
 }
 
@@ -235,6 +244,9 @@ function describeChanges(lead, draft, psychologistNames = {}) {
   if (base.assigned_psychologist_id !== draft.assigned_psychologist_id) {
     entries.push({ type: "update", text: describePsychologistChange(draft.assigned_psychologist_id, psychologistNames) });
   }
+
+  const numberText = isPreviousClient(draft.status) ? followUpNumberChangeText(base.follow_up_number, draft.follow_up_number) : "";
+  if (numberText) entries.push({ type: "update", text: numberText });
 
   if (base.next_follow_up_at !== followUp) {
     entries.push({
@@ -610,6 +622,16 @@ export default function LeadDetailsModal({
       return;
     }
     setLostPrompt(null);
+    // Previous Client needs the number of follow-ups already taken: open the Edit tab with the status chosen.
+    if (isPreviousClient(newStatus)) {
+      setBookingInline(null);
+      setDraft({ ...makeDraft(lead), status: newStatus });
+      setSubmitted(false);
+      setEditSaveError("");
+      setTab("edit");
+      setTimeout(() => document.getElementById("edit-follow_up_number")?.focus(), 0);
+      return;
+    }
     void saveStatus(newStatus, "");
   }
 
@@ -715,6 +737,7 @@ export default function LeadDetailsModal({
       "assigned_psychologist_id",
       "lost_reason",
       "lost_detail",
+      "follow_up_number",
       "source",
       "contact_method",
       "next_follow_up_at",
@@ -755,6 +778,8 @@ export default function LeadDetailsModal({
         next_follow_up_at: draft.next_follow_up_at,
         service_interest: draft.service_interest,
         notes: draft.notes.trim(),
+        // Sent only while the lead is (or becomes) Previous Client: the number is kept, unchanged, afterwards.
+        ...(isPreviousClient(draft.status) ? { follow_up_number: draft.follow_up_number.trim() } : {}),
       },
       entries
     );
@@ -1132,6 +1157,16 @@ export default function LeadDetailsModal({
                 )}
               </section>
 
+              {lead.follow_up_number !== null && lead.follow_up_number !== undefined && lead.follow_up_number !== "" && (
+                <section className="info-section">
+                  <h4>Follow-ups already taken</h4>
+                  <p>
+                    {lead.follow_up_number}
+                    {isPreviousClient(lead.status) ? "" : " (recorded as Previous Client)"}
+                  </p>
+                </section>
+              )}
+
               {/* A confirmed lead has its appointment booked, so no follow-up call is needed. */}
               {lead.status !== CONFIRMED_STATUS && (
               <section className="info-section">
@@ -1501,6 +1536,33 @@ export default function LeadDetailsModal({
                       errors={{ lost_reason: visibleError("lost_reason"), lost_detail: visibleError("lost_detail") }}
                     />
                   </div>
+                )}
+
+                {isPreviousClient(draft.status) ? (
+                  <Field
+                    id="edit-follow_up_number"
+                    label="Follow-ups already taken"
+                    required
+                    error={visibleError("follow_up_number")}
+                    hint="How many follow-up sessions this client has had before."
+                  >
+                    <input
+                      {...fieldProps("edit-follow_up_number", visibleError("follow_up_number"), "hint")}
+                      type="number"
+                      inputMode="numeric"
+                      min={FOLLOW_UP_NUMBER_MIN}
+                      max={FOLLOW_UP_NUMBER_MAX}
+                      step={1}
+                      value={draft.follow_up_number}
+                      onChange={onChange("follow_up_number")}
+                    />
+                  </Field>
+                ) : (
+                  draft.follow_up_number !== "" && (
+                    <p className="field-hint span-2">
+                      Follow-ups already taken (recorded as Previous Client): {draft.follow_up_number}
+                    </p>
+                  )
                 )}
 
                 <div className="field span-2">

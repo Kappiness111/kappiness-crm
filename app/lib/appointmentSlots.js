@@ -2,7 +2,7 @@
    and removes anything already booked, blocked or in the past. The database checks the same rules again
    when the booking is saved (book_appointment / reschedule_appointment). */
 
-import { isoWeekday, startOfDay } from "./calendar";
+import { isoWeekday, startOfDay } from "./calendar.js";
 
 export const SLOT_MINUTES = 60; // fallback when no service is chosen
 const ACTIVE = ["Scheduled", "Confirmed"];
@@ -10,6 +10,25 @@ const ACTIVE = ["Scheduled", "Confirmed"];
 function toMinutes(value) {
   const match = /^(\d{1,2}):(\d{2})/.exec(String(value || ""));
   return match ? Number(match[1]) * 60 + Number(match[2]) : null;
+}
+
+/* The service that sizes the schedule's slot grid (calendar dots, Schedule board, psychologist overview):
+   the active service whose session plus gap is shortest, so every day shows a slot if anything fits.
+   Ties go to the smaller gap, then the shorter session, then the name, so the list order never matters.
+   Individual counselling (60 + 0) is chosen over Career guidance (60 + 10). Returns null when there are none. */
+export function slotServiceFor(services) {
+  const minutes = (value) => Math.max(0, Number(value) || 0);
+  return (services || [])
+    .filter((item) => item && item.is_active !== false && minutes(item.duration_minutes) > 0)
+    .reduce((best, item) => {
+      if (!best) return item;
+      const cycle = minutes(item.duration_minutes) + minutes(item.buffer_minutes);
+      const bestCycle = minutes(best.duration_minutes) + minutes(best.buffer_minutes);
+      if (cycle !== bestCycle) return cycle < bestCycle ? item : best;
+      if (minutes(item.buffer_minutes) !== minutes(best.buffer_minutes)) return minutes(item.buffer_minutes) < minutes(best.buffer_minutes) ? item : best;
+      if (minutes(item.duration_minutes) !== minutes(best.duration_minutes)) return minutes(item.duration_minutes) < minutes(best.duration_minutes) ? item : best;
+      return String(item.name || "").localeCompare(String(best.name || "")) < 0 ? item : best;
+    }, null);
 }
 
 // Active availability periods of one psychologist.

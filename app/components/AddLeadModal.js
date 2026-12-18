@@ -9,7 +9,7 @@ import PsychologistPicker from "./PsychologistPicker";
 import { normalizePhone, phoneInputError } from "../lib/phone";
 import { FilterChips } from "./ui/Controls";
 import { clientIdLabel } from "../lib/clientsApi";
-import { INITIAL_STATUSES, clientsWithPhone, confirmedLeadErrors, matchKey } from "../lib/newLead";
+import { INITIAL_STATUSES, clientsWithPhone, confirmedLeadErrors, matchKey, newLeadFieldErrors } from "../lib/newLead";
 import {
   CONFIRMED_STATUS,
   DEFAULT_STATUS,
@@ -18,7 +18,11 @@ import {
   LOST_REASON_OTHER,
   NOTES_LIMIT,
   CONTACT_METHODS,
+  FOLLOW_UP_NUMBER_MAX,
+  FOLLOW_UP_NUMBER_MIN,
+  isPreviousClient,
   isReasonRequired,
+  needsFollowUpDateOnCreate,
   reasonLabel,
   SERVICES,
   SOURCES,
@@ -70,6 +74,8 @@ function makeInitialValues(staffName = "") {
     separate_client_key: "",
     lost_reason: "",
     lost_detail: "",
+    // Previous Client only: how many follow-ups the client has already taken.
+    follow_up_number: "",
   };
 }
 
@@ -82,6 +88,7 @@ const FIELD_ORDER = [
   "assigned_psychologist_id",
   "lost_reason",
   "lost_detail",
+  "follow_up_number",
   "notes",
   "next_follow_up_at",
 ];
@@ -93,7 +100,8 @@ function matchingClients(phone, clients, phoneMatches) {
 }
 
 function validate(values, leads, matches, psychologists, appointment = null) {
-  const errors = confirmedLeadErrors(values, { psychologists, matches });
+  // A New Lead needs its next follow-up date, a Previous Client its follow-up number (also enforced by the database).
+  const errors = { ...newLeadFieldErrors(values), ...confirmedLeadErrors(values, { psychologists, matches }) };
   // With a booked time the client is chosen in the booking calendar, as in the lead drawer.
   if (appointment) delete errors.separate_client;
   if (isReasonRequired(values.status)) {
@@ -611,6 +619,28 @@ export default function AddLeadModal({
                 </>
               )}
 
+              {isPreviousClient(values.status) && (
+                <Box
+                  id="add-follow_up_number"
+                  label="Follow-ups already taken"
+                  required
+                  error={visibleError("follow_up_number")}
+                  hint="How many follow-up sessions this client has had before."
+                >
+                  <input
+                    {...props("follow_up_number", "hint")}
+                    type="number"
+                    inputMode="numeric"
+                    min={FOLLOW_UP_NUMBER_MIN}
+                    max={FOLLOW_UP_NUMBER_MAX}
+                    step={1}
+                    value={values.follow_up_number}
+                    onChange={onChange("follow_up_number")}
+                    onBlur={onBlur("follow_up_number")}
+                  />
+                </Box>
+              )}
+
               {booking && !closedStatus && (
                 <div className="al-booking">
                   {appointment ? (
@@ -653,7 +683,12 @@ export default function AddLeadModal({
                 error={visibleError("assigned_psychologist_id")}
               />
 
-              <Box id="add-next_follow_up_at" label="Next follow up" error={visibleError("next_follow_up_at")}>
+              <Box
+                id="add-next_follow_up_at"
+                label="Next follow up"
+                required={needsFollowUpDateOnCreate(values.status)}
+                error={visibleError("next_follow_up_at")}
+              >
                 <input
                   {...props("next_follow_up_at")}
                   type="datetime-local"

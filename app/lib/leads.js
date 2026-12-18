@@ -3,9 +3,11 @@
 import { normalizePhone } from "./phone.js";
 
 // These values must match the leads_status_check constraint and the update_lead_with_history RPC
-// (supabase/migrations/20261123150448_lead_status_workflow_eight_statuses.sql).
+// (supabase/migrations/20261123161850_lead_status_workflow_eight_statuses.sql; Previous Client added by
+// 20261216120000_lead_previous_client_follow_up_number.sql).
 export const STATUSES = [
   "New Lead",
+  "Previous Client",
   "Contacted",
   "Interested",
   "Follow-up Required",
@@ -18,8 +20,10 @@ export const STATUSES = [
 export const CLOSED_STATUSES = ["Not Interested", "Lost Lead"];
 export const DEFAULT_STATUS = "New Lead";
 // Leads in these statuses have no confirmed appointment yet.
-export const UNCONFIRMED_STATUSES = ["New Lead", "Contacted", "Interested", "Follow-up Required", "Awaiting Confirmation"];
+export const UNCONFIRMED_STATUSES = ["New Lead", "Previous Client", "Contacted", "Interested", "Follow-up Required", "Awaiting Confirmation"];
 export const CONFIRMED_STATUS = "Confirmed";
+// A returning client's enquiry. Open, like New Lead; it needs the number of follow-ups already taken.
+export const PREVIOUS_CLIENT_STATUS = "Previous Client";
 export const LOST_STATUS = "Lost Lead";
 // Both closed statuses need a reason (leads.not_converted_reason); the database refuses them without one.
 export const REASON_REQUIRED_STATUSES = ["Not Interested", "Lost Lead"];
@@ -27,8 +31,9 @@ export const REASON_REQUIRED_STATUSES = ["Not Interested", "Lost Lead"];
 // Allowed lead status changes. Confirmed, Not Interested and Lost Lead are final. The database trigger
 // enforce_lead_workflow (migration 20261123150448) applies the same table, so this only keeps the menus honest.
 export const STATUS_TRANSITIONS = {
-  "New Lead": ["Contacted", "Interested", "Follow-up Required", "Awaiting Confirmation", "Confirmed", "Not Interested", "Lost Lead"],
-  Contacted: ["Interested", "Follow-up Required", "Awaiting Confirmation", "Confirmed", "Not Interested", "Lost Lead"],
+  "New Lead": ["Previous Client", "Contacted", "Interested", "Follow-up Required", "Awaiting Confirmation", "Confirmed", "Not Interested", "Lost Lead"],
+  "Previous Client": ["Contacted", "Interested", "Follow-up Required", "Awaiting Confirmation", "Confirmed", "Not Interested", "Lost Lead"],
+  Contacted: ["Previous Client", "Interested", "Follow-up Required", "Awaiting Confirmation", "Confirmed", "Not Interested", "Lost Lead"],
   Interested: ["Follow-up Required", "Awaiting Confirmation", "Confirmed", "Not Interested", "Lost Lead"],
   "Follow-up Required": ["Contacted", "Interested", "Awaiting Confirmation", "Confirmed", "Not Interested", "Lost Lead"],
   "Awaiting Confirmation": ["Follow-up Required", "Confirmed", "Not Interested", "Lost Lead"],
@@ -63,6 +68,66 @@ export function canMoveStatus(from, to) {
 // (convert_lead_to_appointment -> enforce_lead_workflow) applies the same rule.
 export function canConvertLead(status) {
   return status !== CONFIRMED_STATUS && (STATUS_TRANSITIONS[status] || []).includes(CONFIRMED_STATUS);
+}
+
+/* ----- required fields of the 20261216120000 migration ----- */
+
+// A lead created as New Lead needs its next follow-up date (the database refuses it otherwise). Existing leads can
+// still clear it: the rule is only for creation.
+export const NEW_LEAD_NEEDS_FOLLOW_UP = "Add a next follow-up date for a new lead.";
+export function needsFollowUpDateOnCreate(status) {
+  return (status || DEFAULT_STATUS) === DEFAULT_STATUS;
+}
+
+// leads.follow_up_number: how many follow-ups a Previous Client has already taken. A whole number 0-999, required
+// while the lead is Previous Client and only set or changed in that status; a lead that moves on keeps it.
+export const FOLLOW_UP_NUMBER_MIN = 0;
+export const FOLLOW_UP_NUMBER_MAX = 999;
+export const FOLLOW_UP_NUMBER_REQUIRED = "Enter how many follow-ups this previous client has taken.";
+
+export function isPreviousClient(status) {
+  return status === PREVIOUS_CLIENT_STATUS;
+}
+
+// "" for an empty field, otherwise the trimmed text the user typed.
+function followUpNumberText(value) {
+  return value === null || value === undefined ? "" : String(value).trim();
+}
+
+// The saved value for a form field: an integer, or null when empty.
+export function parseFollowUpNumber(value) {
+  const text = followUpNumberText(value);
+  return /^\d+$/.test(text) ? Number(text) : null;
+}
+
+// Error message for the follow-up number of a lead in `status`, or "" when it is fine (or not used).
+export function followUpNumberError(value, status) {
+  if (!isPreviousClient(status)) return "";
+  const text = followUpNumberText(value);
+  if (!text) return FOLLOW_UP_NUMBER_REQUIRED;
+  if (!/^\d+$/.test(text)) return "Enter a whole number, for example 3.";
+  const number = Number(text);
+  if (number < FOLLOW_UP_NUMBER_MIN || number > FOLLOW_UP_NUMBER_MAX) {
+    return `Enter a number from ${FOLLOW_UP_NUMBER_MIN} to ${FOLLOW_UP_NUMBER_MAX}.`;
+  }
+  return "";
+}
+
+// History text for a changed number ("" when it did not change).
+export function followUpNumberChangeText(before, after) {
+  const from = parseFollowUpNumber(before);
+  const to = parseFollowUpNumber(after);
+  if (from === to) return "";
+  return from === null ? `Follow-up number set to ${to}` : `Follow-up number changed from ${from} to ${to}`;
+}
+
+// The page-level check before a save, like missingReasonMessage: a lead moving into or staying in Previous Client
+// needs its number. Returns "" when fine.
+export function missingFollowUpNumberMessage(lead, changes) {
+  const status = changes.status || lead.status;
+  if (!isPreviousClient(status)) return "";
+  const number = "follow_up_number" in changes ? changes.follow_up_number : lead.follow_up_number;
+  return followUpNumberError(number, status);
 }
 
 /* ----- psychologist assignment ----- */

@@ -51,7 +51,8 @@ BEGIN
   SELECT pg_get_constraintdef(oid) INTO v_text
   FROM pg_constraint WHERE conrelid = 'public.leads'::regclass AND conname = 'leads_status_check';
   IF v_text IS DISTINCT FROM
-     'CHECK ((status = ANY (ARRAY[''New Lead''::text, ''Contacted''::text, ''Interested''::text, ''Follow-up Required''::text, ''Awaiting Confirmation''::text, ''Confirmed''::text, ''Not Interested''::text, ''Lost Lead''::text])))' THEN
+     'CHECK ((status = ANY (ARRAY[''New Lead''::text, ''Previous Client''::text, ''Contacted''::text, ''Interested''::text, ''Follow-up Required''::text, ''Awaiting Confirmation''::text, ''Confirmed''::text, ''Not Interested''::text, ''Lost Lead''::text])))' THEN
+    -- 20261216120000 added Previous Client (its transitions are tested in lead_management_task1_test.sql).
     RAISE EXCEPTION 'FAIL T0: leads_status_check is %', v_text;
   END IF;
 
@@ -67,7 +68,7 @@ BEGIN
 
   SELECT string_agg(t.tgname::text || ':' || t.tgenabled::text, ',' ORDER BY t.tgname) INTO v_text
   FROM pg_trigger AS t WHERE t.tgrelid = 'public.leads'::regclass AND NOT t.tgisinternal;
-  IF v_text IS DISTINCT FROM 'leads_assigned_psychologist_active:O,leads_enforce_workflow:O,leads_sync_client:O,set_lead_code:O' THEN
+  IF v_text IS DISTINCT FROM 'leads_assigned_psychologist_active:O,leads_enforce_workflow:O,leads_follow_up_fields:O,leads_sync_client:O,set_lead_code:O' THEN
     RAISE EXCEPTION 'FAIL T0: triggers on leads are %', v_text;
   END IF;
   IF NOT coalesce((SELECT prosecdef FROM pg_proc

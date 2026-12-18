@@ -68,7 +68,8 @@ BEGIN
   END IF;
   SELECT string_agg(t.tgname::text || ':' || t.tgenabled::text, ',' ORDER BY t.tgname) INTO v_text
   FROM pg_trigger AS t WHERE t.tgrelid = 'public.leads'::regclass AND NOT t.tgisinternal;
-  IF v_text IS DISTINCT FROM 'leads_enforce_workflow:O,leads_sync_client:O,set_lead_code:O' THEN
+  -- 20261210120000 added leads_assigned_psychologist_active; 20261216120000 added leads_follow_up_fields.
+  IF v_text IS DISTINCT FROM 'leads_assigned_psychologist_active:O,leads_enforce_workflow:O,leads_follow_up_fields:O,leads_sync_client:O,set_lead_code:O' THEN
     RAISE EXCEPTION 'FAIL T0: triggers on leads are %', v_text;
   END IF;
   SELECT string_agg(t.tgname::text, ',' ORDER BY t.tgname) INTO v_text
@@ -101,13 +102,13 @@ BEGIN
      OR NOT (SELECT prosecdef FROM pg_proc WHERE oid = 'public.record_communication(uuid,uuid,text,text,text,timestamptz)'::regprocedure) THEN
     RAISE EXCEPTION 'FAIL T0: function grants or security';
   END IF;
-  -- Day 21 / Day 23 contracts untouched.
+  -- Day 21 / Day 23 contracts untouched, except the Previous Client / follow-up number change (20261216120000).
   IF md5(replace((SELECT prosrc FROM pg_proc WHERE oid = 'public.convert_lead_to_appointment(uuid,text,uuid,uuid,timestamptz,text)'::regprocedure), E'\r', ''))
        <> 'd61213476b5d2537d729a08e91a008eb'
      OR md5(replace((SELECT prosrc FROM pg_proc WHERE oid = 'public.update_lead_with_history(uuid,text,jsonb,jsonb)'::regprocedure), E'\r', ''))
-       <> '0a62ea753396e7da751446e34373c29e'
+       <> '9b2c305facdeaeea86d7c4996d3e2909'
      OR md5(replace((SELECT prosrc FROM pg_proc WHERE oid = 'public.enforce_lead_workflow()'::regprocedure), E'\r', ''))
-       <> '6825deee78111b9c4536dfa9cea23ce6' THEN
+       <> 'c09bfc4348d570b06fe33d117fdc9b3b' THEN
     RAISE EXCEPTION 'FAIL T0: a Day 21 / Day 23 function changed';
   END IF;
   RAISE NOTICE 'PASS T0: catalog (phone number not unique, audit policy, grants)';
