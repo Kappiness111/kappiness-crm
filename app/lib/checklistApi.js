@@ -6,6 +6,7 @@
    Allowed for staff and the appointment's own psychologist. */
 
 import { createClient } from "../../utils/supabase/client";
+import { isMissingBackend } from "./backendErrors";
 
 export { sessionKind } from "./sessionType";
 
@@ -91,6 +92,20 @@ export async function updateChecklist(appointmentId, changes, note = "") {
   const { data, error } = await supabase.rpc("update_session_checklist", args);
   if (error) throw error;
   return Array.isArray(data) ? data[0] : data;
+}
+
+// Called only by the reception "Arrived" button (app/page.js), after the arrival is saved, never by checklist ticks:
+// move the psychologist's later appointments that day by the delay, all or none
+// (apply_late_arrival_shift, proposed migration 20261218150000; see lateArrival.js). Returns its result, or null while
+// that migration is not applied. Throws the database's error (for example a conflict) so the screen can show it.
+export async function applyLateArrivalShift(appointmentId) {
+  const supabase = createClient();
+  const { data, error } = await supabase.rpc("apply_late_arrival_shift", { p_appointment_id: appointmentId });
+  if (error) {
+    if (isMissingBackend(error)) return null;
+    throw error;
+  }
+  return data;
 }
 
 /* Completed sessions per client before a time, for the follow-up number (F1 = first follow-up after the first

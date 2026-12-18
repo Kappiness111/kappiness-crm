@@ -1,12 +1,13 @@
 "use client";
 
 import { isCallReminder, noAnswerTries, reminderLabel, reminderMessage } from "../../lib/reminderSteps";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useReducer, useRef, useState } from "react";
 import Dialog from "../Dialog";
 import Icon from "../Icon";
 import StatusBadge from "../StatusBadge";
 import { listDueReminders, recordReminderDelivery } from "../../lib/remindersApi";
 import { whatsappMessageLink } from "../../lib/followUpMessages";
+import { isWhatsAppOpened, whatsappSendFlow } from "../../lib/reminderSendFlow";
 import { listRecommendations } from "../../lib/sessionsApi";
 import { APPOINTMENT_STATUS_LABEL } from "../../lib/statusLabels";
 import { CLOSED_STATUSES, CONFIRMED_STATUS, whatsappLink } from "../../lib/leads";
@@ -355,6 +356,8 @@ export default function ClinicDashboard({
   notify,
 }) {
   const [reminders, setReminders] = useState({ status: "loading", rows: [], allowed: true });
+  const [sendFlow, dispatchSend] = useReducer(whatsappSendFlow, {}); // WhatsApp opened / saving, per reminder
+  const recording = useRef(new Set()); // reminders being marked sent now: a second tap does nothing
   const [recs, setRecs] = useState({ status: "loading", rows: [] });
   const [reload, setReload] = useState(0);
   const [picker, setPicker] = useState(null); // "call" | "message"
@@ -409,16 +412,24 @@ export default function ClinicDashboard({
   const rate = upcoming.length ? Math.round((confirmedUpcoming / upcoming.length) * 100) : null;
 
   const availableToday = todayDays.filter((d) => d.working && !d.onLeave);
-  // Opening the WhatsApp message counts as sending the reminder.
+  // Opening WhatsApp records nothing (the CRM cannot see whether the message was sent). After sending it, staff tap
+  // "Mark as sent"; the reminder leaves the list once the database has recorded it. See reminderSendFlow.js.
   async function markSent(row) {
-    setReminders((current) => ({ ...current, rows: current.rows.filter((item) => item.id !== row.id) }));
+    if (!isWhatsAppOpened(sendFlow, row.id) || recording.current.has(row.id)) return;
+    recording.current.add(row.id);
+    dispatchSend({ type: "confirm", id: row.id });
     try {
       await recordReminderDelivery(row.id, { status: "Sent" });
-      notify(`Reminder to ${row.appointment.client?.full_name || "the client"} marked sent.`);
+      dispatchSend({ type: "saved", id: row.id });
+      setReminders((current) => ({ ...current, rows: current.rows.filter((item) => item.id !== row.id) }));
+      notify(`WhatsApp reminder to ${row.appointment.client?.full_name || "the client"} recorded as sent.`);
     } catch (error) {
       console.error("Failed to record the reminder:", error);
-      notify("The reminder could not be marked as sent. Please try again.", "error");
+      dispatchSend({ type: "failed", id: row.id });
+      notify(error?.message || "The reminder could not be marked as sent. Please try again.", "error");
       setReload((n) => n + 1);
+    } finally {
+      recording.current.delete(row.id);
     }
   }
   const dueReminders = reminders.rows.map((r) => ({ row: r, at: new Date(r.due_at), late: now && new Date(r.due_at) < now }));
@@ -737,17 +748,42 @@ export default function ClinicDashboard({
                       Update
                     </button>
                   </>
+                ) : row.appointment.client?.phone && !whatsappMessageLink(row.appointment.client.phone, reminderText(row)) ? (
+                  <span className="cd-muted">Check the phone number</span>
                 ) : row.appointment.client?.phone ? (
-                  <a
-                    className="cd-mini"
-                    href={whatsappMessageLink(row.appointment.client.phone, reminderText(row))}
-                    target="_blank"
-                    rel="noreferrer"
-                    onClick={() => void markSent(row)}
-                    aria-label={`Send the reminder to ${row.appointment.client.full_name} on WhatsApp`}
-                  >
-                    <Icon name="chat" /> WhatsApp
-                  </a>
+                  <>
+                    <a
+                      className="cd-mini"
+                      href={whatsappMessageLink(row.appointment.client.phone, reminderText(row))}
+                      target="_blank"
+                      rel="noreferrer"
+                      onClick={() => dispatchSend({ type: "open", id: row.id })}
+                      aria-label={`Open WhatsApp with the reminder for ${row.appointment.client.full_name}`}
+                    >
+                      <Icon name="chat" /> WhatsApp
+                    </a>
+                    {sendFlow[row.id] ? (
+                      <>
+                        <button
+                          type="button"
+                          className="cd-mini"
+                          disabled={sendFlow[row.id] === "saving"}
+                          onClick={() => void markSent(row)}
+                          aria-label={`Mark the WhatsApp reminder to ${row.appointment.client.full_name} as sent`}
+                        >
+                          <Icon name="check" /> {sendFlow[row.id] === "saving" ? "Saving…" : "Mark as sent"}
+                        </button>
+                        <button
+                          type="button"
+                          className="cd-mini"
+                          disabled={sendFlow[row.id] === "saving"}
+                          onClick={() => dispatchSend({ type: "cancel", id: row.id })}
+                        >
+                          Not sent
+                        </button>
+                      </>
+                    ) : null}
+                  </>
                 ) : null}
               </li>
             ))}

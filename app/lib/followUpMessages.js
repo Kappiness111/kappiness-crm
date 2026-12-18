@@ -51,3 +51,9 @@ export function whatsappMessageLink(phone, text) {
   if (!link) return null;
   return `${link}${text ? `?text=${encodeURIComponent(text)}` : ""}`;
 }
+
+// wa.me link with the text and no number: WhatsApp asks which chat to send it to (used for the internal test group,
+// which staff choose themselves; no number is stored in the CRM).
+export function whatsappShareLink(text) {
+  return `https://wa.me/${text ? `?text=${encodeURIComponent(text)}` : ""}`;
+}

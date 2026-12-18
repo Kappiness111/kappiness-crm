@@ -29,6 +29,9 @@ rollover, Lost leads excluded from follow-up calls, full-day vs part-day leave, 
   never applied.
 - `20261218130000_individual_counselling_60_plus_10.sql`: deleted, never applied. Not needed:
   `migrations/20261216120000` already sets Individual counselling to 60 minutes (gap stays 10).
+- `20261218150000_late_arrival_shift.sql` (Task 3, late arrival): moved unchanged to
+  `migrations/20261218150000_late_arrival_shift.sql` on 19 Dec 2026, to be applied by the next deployment from `main`
+  (see `migrations/README.md`). Its header still says "PROPOSED, NOT APPLIED": the file was moved byte for byte.
 
 The order of the three lead migrations and the migration-history step for Task 1 are in `migrations/README.md`
 ("Lead statuses and follow-up number").

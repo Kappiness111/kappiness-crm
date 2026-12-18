@@ -19,8 +19,8 @@
      available = free time slots that have not started yet
      Utilisation = booked / capacity. */
 
-import { periodsFor, slotsForDay } from "./appointmentSlots";
-import { isoWeekday } from "./calendar";
+import { periodsFor, slotsForDay } from "./appointmentSlots.js";
+import { isoWeekday } from "./calendar.js";
 
 export const SLOT_POSITIONS = 10;
 export const OCCUPYING = ["Scheduled", "Confirmed", "Completed", "Missed"];

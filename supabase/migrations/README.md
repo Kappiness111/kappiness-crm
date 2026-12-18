@@ -430,3 +430,22 @@ deployment fails until the repair is done. Never use `supabase db push` or `--in
 Tests (disposable Postgres only): `supabase/tests/lead_management_task1_test.sql`,
 `supabase/tests/lead_follow_up_number_allow_zero_test.sql`, `supabase/tests/lead_status_workflow_test.sql`;
 frontend `tests/lead-follow-up-number.test.mjs`, `tests/lead-status-rules.test.mjs`, `tests/lead-closed-reasons.test.mjs`.
+
+## Late arrival: 20261218150000
+
+`20261218150000_late_arrival_shift.sql` (Task 3, Aswathy) moved here from `supabase/proposed/` on 19 Dec 2026,
+unchanged byte for byte (its header still says "PROPOSED, NOT APPLIED"; that line predates the move). **Not applied
+yet**: the Supabase GitHub integration applies it on the next deployment from `main`, after `20261218140000`.
+
+It adds two columns to `session_checklists` (`late_shift_minutes`, `late_shift_applied_at`, with the pair check
+`session_checklists_late_shift_pair`) and the function `apply_late_arrival_shift(uuid)` (SECURITY DEFINER, execute
+for `authenticated` only). No existing function, trigger, policy or appointment column changes, and no row changes
+until staff use the "Arrived" button. It needs only objects from earlier migrations: `_assert_slot_available`,
+`_can_manage_psychologist`, `_log_client_activity`, `clinic_timezone`, `current_actor_name` (202611040001),
+`_follow_up_slot_lock` (202611210003), `follow_ups` (202611210002), `session_checklists` (202611210004) and
+`appointment_reminders` (202611130002). Until it is applied the app records arrivals as before and moves nothing.
+
+Check read-only afterwards: both versions are in the history, `apply_late_arrival_shift(uuid)` exists and the two
+columns are on `session_checklists`. Rollback (only before any shift was applied) is in the file's header.
+
+Tests (disposable Postgres only): `supabase/tests/late_arrival_shift_test.sql`; frontend `tests/late-arrival.test.mjs`.
