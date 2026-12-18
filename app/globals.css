@@ -3436,6 +3436,11 @@ a.cd-mini svg { width: 14px; height: 14px; }
 .ar-bulk-who small { color: var(--text-2); }
 .ar-bulk-msg { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--surface); font-size: 13px; color: var(--text-2); }
 .ar-bulk-actions { display: flex; justify-content: flex-end; gap: 8px; }
+/* Task 5: WhatsApp reminders are marked sent by staff, and a test message for the internal group. */
+.ar-test { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
+.ar-test[open] { display: grid; gap: 10px; }
+.ar-test summary { cursor: pointer; font-size: 13px; font-weight: 550; color: var(--text-2); }
+.ar-bulk-hint { margin: 0; font-size: 12.5px; color: var(--text-2); }
 
 /* Psychologist home: no stretched gap beside the attendance ring; incentives at the bottom */
 .dash-hero-daily { align-items: start; }

@@ -1,5 +1,6 @@
 /* The reminders every appointment gets (appointment_reminder_settings). For a session on the 15th:
-     1  WhatsApp message, 2 days before (13th): tapping WhatsApp records it as Sent
+     1  WhatsApp message, 2 days before (13th): tapping WhatsApp only opens the chat; staff tap "Mark as sent"
+        after sending it (reminderSendFlow.js)
      2  Confirmation call, 1 day before (14th)
      3  Call 1 hour before the session (15th)
    Tapping Call only opens the phone dialler. Staff then record "No answer" (stays on the list to call again, tries
@@ -27,11 +28,12 @@ export function noAnswerTries(row) {
   return match ? Number(match[1]) : row.delivery_status === "Failed" ? 1 : 0;
 }
 
+// The session's date and time are given in clinic time (Asia/Kolkata), whatever the browser's time zone.
 export function reminderMessage(name, startsAt) {
   const first = String(name || "").split(/\s+/)[0];
   const start = new Date(startsAt);
-  const date = start.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" });
-  const time = start.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
+  const date = start.toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long", timeZone: "Asia/Kolkata" });
+  const time = start.toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
   return `Hi ${first}, this is a reminder of your session at Kappiness on ${date} at ${time}. Let us know if you need to change it.`;
 }
 
