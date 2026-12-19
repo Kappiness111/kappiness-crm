@@ -3513,3 +3513,10 @@ a.cd-mini svg { width: 14px; height: 14px; }
 .low-sessions-body { gap: 2px; }
 .low-sessions-body ul { align-items: baseline; }
 .low-sessions-day { min-width: 72px; font-weight: 650; }
+
+/* Reminder call buttons: icon and label on one line, same height */
+.ar-call { align-items: center; flex-wrap: nowrap; }
+.ar-call .appt-btn, .ar-list .appt-btn { display: inline-flex; align-items: center; justify-content: center; gap: 5px; height: 32px; padding: 0 12px; white-space: nowrap; line-height: 1; text-decoration: none; border-radius: 8px; }
+.ar-call .appt-btn .ui-svg, .ar-list .appt-btn .ui-svg { width: 15px; height: 15px; flex: none; }
+.ar-call .ar-ok { background: color-mix(in srgb, var(--success-dot) 8%, var(--surface)); }
+@media (max-width: 899px) { .ar-call { flex-wrap: wrap; } }
