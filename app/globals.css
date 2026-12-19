@@ -3423,37 +3423,11 @@ a.cd-mini svg { width: 14px; height: 14px; }
 .lv-inbox .panel { border-left: 3px solid var(--warning, #d97706); }
 .ar-answer { display: inline-flex; gap: 6px; }
 
-/* Reminders: call steps and Send all WhatsApp */
+/* Reminders: call steps */
 .ar-call { display: inline-flex; flex-wrap: wrap; gap: 6px; justify-content: flex-end; }
 .ar-call .ar-ok { border-color: var(--success, #15803d); color: var(--success, #15803d); }
 .ar-call .ar-ok:hover:not(:disabled) { background: var(--success, #15803d); color: #fff; }
 .ar-list li.is-call .ar-text small::before { content: "☎ "; }
-.ar-bulk-btn { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 14px; white-space: nowrap; line-height: 1; border-radius: 8px; flex: none; }
-.ar-bulk-btn .ui-svg { width: 15px; height: 15px; flex: none; }
-.ar-bulk { margin: 0 16px 12px; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--brand); background: var(--brand-soft); display: grid; gap: 8px; }
-.ar-bulk-top { display: flex; align-items: center; gap: 10px; font-size: 13px; }
-.ar-bulk-top .ar-bar { flex: 1; }
-.ar-bulk-who { display: flex; align-items: baseline; gap: 10px; }
-.ar-bulk-who small { color: var(--text-2); }
-.ar-bulk-msg { margin: 0; padding: 10px 12px; border-radius: 10px; background: var(--surface); font-size: 13px; color: var(--text-2); }
-.ar-bulk-actions { display: flex; justify-content: flex-end; gap: 8px; }
-/* Task 5: WhatsApp reminders are marked sent by staff, and a test message for the internal group. */
-.ar-test { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
-.ar-test summary { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: 13px; font-weight: 600; color: var(--text-2); list-style: none; }
-.ar-test summary::-webkit-details-marker { display: none; }
-.ar-test summary::after { content: "▾"; font-size: 11px; color: var(--text-3); }
-.ar-test[open] summary::after { content: "▴"; }
-.ar-test summary .ui-svg { width: 16px; height: 16px; }
-.ar-test-body { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
-.ar-test-note { margin: 0; font-size: 12.5px; color: var(--text-3); }
-.ar-test-fields { display: grid; grid-template-columns: minmax(160px, 1fr) minmax(150px, 200px) auto; gap: 10px; align-items: end; }
-.ar-test-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: 12px; font-weight: 600; color: var(--text-2); }
-.ar-test-field input:not([type="radio"]) { height: 36px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; font-size: 13px; font-weight: 400; }
-.ar-test-preview { margin: 0; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--surface); border: 1px dashed var(--border); font-size: 13px; color: var(--text); }
-.ar-test-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
-.ar-test-actions .ui-svg { width: 15px; height: 15px; }
-@media (max-width: 699px) { .ar-test-fields { grid-template-columns: minmax(0, 1fr); } }
-.ar-bulk-hint { margin: 0; font-size: 12.5px; color: var(--text-2); }
 
 /* Psychologist home: no stretched gap beside the attendance ring; incentives at the bottom */
 .dash-hero-daily { align-items: start; }

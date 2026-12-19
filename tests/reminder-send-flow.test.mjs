@@ -51,12 +51,12 @@ test("Send all steps through the list and ends after the last", () => {
 });
 
 // The screens: no WhatsApp link may record anything when it is clicked.
-for (const [file, count] of [["app/components/appointments/AppointmentReminders.js", 2], ["app/components/dashboard/ClinicDashboard.js", 1]]) {
+for (const [file, count] of [["app/components/appointments/AppointmentReminders.js", 1], ["app/components/dashboard/ClinicDashboard.js", 1]]) {
   test(`${file}: opening WhatsApp does not record Sent`, () => {
     const source = readFileSync(new URL(`../${file}`, import.meta.url), "utf8");
     const links = source.match(/<a\b[\s\S]*?<\/a>/g);
     for (const tag of links) assert.doesNotMatch(tag, /markSent|recordReminderDelivery|recordReminderResponse/, tag);
-    // The reminder WhatsApp links (the row and, on the Appointments page, "Send all") only note that WhatsApp opened.
+    // The reminder WhatsApp links (one per row) only note that WhatsApp opened.
     const reminderLinks = links.filter((tag) => /messageLink\(|reminderText\(|href=\{link\}/.test(tag));
     assert.equal(reminderLinks.length, count);
     for (const tag of reminderLinks) assert.match(tag, /onClick=\{\(\) => dispatchSend\(\{ type: "open", id: [\w.]+ \}\)\}/, tag);
@@ -107,10 +107,4 @@ test("the test-group link has no phone number; the client link keeps the number"
   assert.equal(whatsappShareLink(""), "https://wa.me/");
   assert.equal(whatsappMessageLink("9876543210", "Hi"), "https://wa.me/919876543210?text=Hi");
   assert.equal(whatsappMessageLink("12345", "Hi"), null); // no recognisable number: the screen shows "Check the phone number"
-});
-
-test("the test panel never touches reminder records", () => {
-  const source = readFileSync(new URL("../app/components/appointments/ReminderTestMessage.js", import.meta.url), "utf8");
-  assert.doesNotMatch(source, /remindersApi|recordReminder|supabase|whatsappMessageLink|client_phone/);
-  assert.match(source, /whatsappShareLink/);
 });

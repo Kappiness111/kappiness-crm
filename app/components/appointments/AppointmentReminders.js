@@ -2,17 +2,16 @@
 
 import { useEffect, useMemo, useReducer, useRef, useState } from "react";
 import Icon from "../Icon";
-import ReminderTestMessage from "./ReminderTestMessage";
 import { listReminders, recordReminderDelivery, recordReminderNoAnswer, recordReminderResponse } from "../../lib/remindersApi";
 import { REMINDER_ACTIVE_APPOINTMENT_STATUSES } from "../../lib/reminderDue";
 import { whatsappMessageLink } from "../../lib/followUpMessages";
-import { isWhatsAppOpened, isWhatsAppSaving, nextBulkStep, whatsappSendFlow } from "../../lib/reminderSendFlow";
+import { isWhatsAppOpened, isWhatsAppSaving, whatsappSendFlow } from "../../lib/reminderSendFlow";
 import { isCallReminder, isReminderDone, noAnswerTries, reminderLabel, reminderMessage, telLink } from "../../lib/reminderSteps";
 
 /* Appointment reminders for the next 2 days, with how many are done. For a session on the 15th:
    1. WhatsApp on the 13th: tapping WhatsApp only opens the chat with the message (nothing is recorded: the CRM cannot
       see whether it was sent). After sending it, staff tap "Mark as sent", or "Not sent" to go back without recording
-      anything (reminderSendFlow.js). "Send all" goes through every unsent WhatsApp one after another the same way.
+      anything (reminderSendFlow.js).
    2. Call on the 14th and 3. call 1 hour before: tapping Call only opens the dialler. Then tap "No answer" (stays on
       the list to call again, tries are counted) or "Confirmed" / "Reschedule".
    Reschedule: the client can't make it. Their answer is recorded and the reschedule form opens straight away for that
@@ -26,7 +25,6 @@ export default function AppointmentReminders({ appointments, now, psychologistNa
   const [state, setState] = useState({ status: "loading", rows: [], allowed: true });
   const [reload, setReload] = useState(0);
   const [busyId, setBusyId] = useState(null);
-  const [bulk, setBulk] = useState(null); // { ids: [...], index } while sending every WhatsApp in turn
   const [sendFlow, dispatchSend] = useReducer(whatsappSendFlow, {}); // WhatsApp opened / saving, per reminder
   const recording = useRef(new Set()); // reminders being marked sent now: a second tap does nothing
 
@@ -65,17 +63,6 @@ export default function AppointmentReminders({ appointments, now, psychologistNa
   const done = rows.filter(isReminderDone).length;
   const percent = rows.length ? Math.round((done / rows.length) * 100) : 0;
   const messageLink = (row) => whatsappMessageLink(row.appointment.client_phone, reminderMessage(row.appointment.client_name, row.appointment.starts_at));
-  // WhatsApp reminders due by the end of today and not sent yet, with a number WhatsApp can open: what "Send all"
-  // goes through.
-  const endOfToday = now ? new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1) : null;
-  const unsentWhatsApp = rows.filter(
-    (row) =>
-      !isCallReminder(row.reminder_number) &&
-      !isReminderDone(row) &&
-      messageLink(row) &&
-      endOfToday &&
-      new Date(row.due_at) < endOfToday
-  );
 
   function patchRow(id, changes) {
     setState((current) => ({ ...current, rows: current.rows.map((item) => (item.id === id ? { ...item, ...changes } : item)) }));
@@ -147,20 +134,6 @@ export default function AppointmentReminders({ appointments, now, psychologistNa
     onReschedule?.(row.appointment);
   }
 
-  const bulkRow = bulk ? rows.find((row) => row.id === bulk.ids[bulk.index]) || null : null;
-  function bulkNext() {
-    setBulk((current) => nextBulkStep(current));
-  }
-  // Skip or Stop: the current reminder goes back to not sent; nothing is recorded.
-  function bulkLeave(next) {
-    if (bulkRow) dispatchSend({ type: "cancel", id: bulkRow.id });
-    if (next) bulkNext();
-    else setBulk(null);
-  }
-  async function bulkMarkSent() {
-    if (bulkRow && (await markSent(bulkRow))) bulkNext();
-  }
-
   return (
     <section className="panel ar" id="appointment-reminders" aria-label="Appointment reminders">
       <div className="ar-head">
@@ -177,69 +150,7 @@ export default function AppointmentReminders({ appointments, now, psychologistNa
             </span>
           </div>
         )}
-        {/* Also offered again when the current "Send all" reminder has left the list (e.g. cancelled meanwhile). */}
-        {unsentWhatsApp.length > 1 && (!bulk || !bulkRow) && (
-          <button type="button" className="appt-btn dark ar-bulk-btn" onClick={() => setBulk({ ids: unsentWhatsApp.map((row) => row.id), index: 0 })}>
-            <Icon name="chat" /> Send all WhatsApp ({unsentWhatsApp.length})
-          </button>
-        )}
       </div>
-
-      {bulk && bulkRow && (
-        <div className="ar-bulk" role="region" aria-label="Send all WhatsApp reminders">
-          <div className="ar-bulk-top">
-            <span>
-              Sending <b>{bulk.index + 1}</b> of {bulk.ids.length}
-            </span>
-            <span className="ar-bar" aria-hidden="true">
-              <i style={{ width: `${Math.round((bulk.index / bulk.ids.length) * 100)}%` }} />
-            </span>
-            <button type="button" className="link-btn" disabled={isWhatsAppSaving(sendFlow, bulkRow.id)} onClick={() => bulkLeave(false)}>
-              Stop
-            </button>
-          </div>
-          <div className="ar-bulk-who">
-            <strong>{bulkRow.appointment.client_name}</strong>
-            <small>
-              Session {day(bulkRow.appointment.starts_at)}, {clock(bulkRow.appointment.starts_at)}
-            </small>
-          </div>
-          <p className="ar-bulk-msg">{reminderMessage(bulkRow.appointment.client_name, bulkRow.appointment.starts_at)}</p>
-          <p className="ar-bulk-hint">
-            {isReminderDone(bulkRow)
-              ? "Already recorded as sent."
-              : sendFlow[bulkRow.id]
-                ? "Sent it in WhatsApp? Mark it as sent. If not, skip it: nothing is recorded."
-                : "Open WhatsApp, send the message, then come back and mark it as sent."}
-          </p>
-          <div className="ar-bulk-actions">
-            <button type="button" className="appt-btn" disabled={isWhatsAppSaving(sendFlow, bulkRow.id)} onClick={() => bulkLeave(true)}>
-              {isReminderDone(bulkRow) ? "Next" : "Skip (not sent)"}
-            </button>
-            {!isReminderDone(bulkRow) && messageLink(bulkRow) ? (
-              <a
-                className="appt-btn"
-                href={messageLink(bulkRow)}
-                target="_blank"
-                rel="noreferrer"
-                onClick={() => dispatchSend({ type: "open", id: bulkRow.id })}
-              >
-                <Icon name="chat" /> Open WhatsApp
-              </a>
-            ) : null}
-            {!isReminderDone(bulkRow) ? (
-              <button
-                type="button"
-                className="appt-btn dark"
-                disabled={!sendFlow[bulkRow.id] || isWhatsAppSaving(sendFlow, bulkRow.id)}
-                onClick={() => void bulkMarkSent()}
-              >
-                <Icon name="check" /> {isWhatsAppSaving(sendFlow, bulkRow.id) ? "Saving…" : "Mark as sent & next"}
-              </button>
-            ) : null}
-          </div>
-        </div>
-      )}
 
       {state.status === "loading" && <p className="appt-empty">Loading…</p>}
       {state.status === "error" && (
@@ -361,7 +272,6 @@ export default function AppointmentReminders({ appointments, now, psychologistNa
         </ul>
       )}
 
-      {state.status === "ready" && state.allowed ? <ReminderTestMessage notify={notify} /> : null}
     </section>
   );
 }
