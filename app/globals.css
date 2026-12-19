@@ -3428,7 +3428,8 @@ a.cd-mini svg { width: 14px; height: 14px; }
 .ar-call .ar-ok { border-color: var(--success, #15803d); color: var(--success, #15803d); }
 .ar-call .ar-ok:hover:not(:disabled) { background: var(--success, #15803d); color: #fff; }
 .ar-list li.is-call .ar-text small::before { content: "☎ "; }
-.ar-bulk-btn { margin-left: auto; }
+.ar-bulk-btn { margin-left: auto; display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 14px; white-space: nowrap; line-height: 1; border-radius: 8px; flex: none; }
+.ar-bulk-btn .ui-svg { width: 15px; height: 15px; flex: none; }
 .ar-bulk { margin: 0 16px 12px; padding: 14px 16px; border-radius: 12px; border: 1px solid var(--brand); background: var(--brand-soft); display: grid; gap: 8px; }
 .ar-bulk-top { display: flex; align-items: center; gap: 10px; font-size: 13px; }
 .ar-bulk-top .ar-bar { flex: 1; }
