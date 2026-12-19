@@ -48,6 +48,7 @@ import useAppointmentChanges from "./lib/useAppointmentChanges";
 import { getPsychologistByAuthUser, listAllAvailability, listPsychologists } from "./lib/psychologistsApi";
 import BookingModal from "./components/BookingModal";
 import MonthGrid from "./components/MonthGrid";
+import LeadDateFilter from "./components/LeadDateFilter";
 import AppointmentReminders from "./components/appointments/AppointmentReminders";
 import { APPOINTMENT_STATUS_LABEL } from "./lib/statusLabels";
 import { applyLateArrivalShift, listChecklists, updateChecklist } from "./lib/checklistApi";
@@ -2591,53 +2592,23 @@ const filteredLeads = useMemo(() => {
                   Mine <span className="tab-count">{myLeadIds.size}</span>
                 </button>
               </div>
-              <div className="lead-date-filter">
-                <select value={leadDateField} onChange={(event) => setLeadDateField(event.target.value)} aria-label="Which date">
-                  <option value="created_at">Added on</option>
-                  <option value="next_follow_up_at">Follow-up on</option>
-                </select>
-                <input
-                  type="date"
-                  aria-label="Date"
-                  value={leadDay ? dateKey(leadDay) : ""}
-                  onChange={(event) => {
-                    const value = event.target.value;
-                    setLeadDay(value ? new Date(`${value}T00:00`) : null);
-                  }}
-                />
-                {leadDay && (
-                  <button type="button" className="link-btn" onClick={() => setLeadDay(null)}>
-                    Clear
-                  </button>
-                )}
-                <button
-                  type="button"
-                  className={`btn btn-sm ${leadCalOpen ? "btn-primary" : ""}`}
-                  aria-pressed={leadCalOpen}
-                  onClick={() => setLeadCalOpen((open) => !open)}
-                >
-                  <Icon name="calendar" /> Calendar
-                </button>
-              </div>
+              <LeadDateFilter
+                field={leadDateField}
+                onField={setLeadDateField}
+                day={leadDay}
+                onDay={setLeadDay}
+                open={leadCalOpen}
+                onOpen={setLeadCalOpen}
+                anchor={leadCalAnchor || monthStartOf(leadDay || now || new Date(2026, 0, 1))}
+                onAnchor={setLeadCalAnchor}
+                today={now ? startOfDay(now) : null}
+                countFor={(day) => leadDayCounts.get(day.getTime()) || 0}
+              />
               <span className="spacer" />
               <span className="count" aria-live="polite">
                 {filteredLeads.length === totalLeads ? `${totalLeads} leads` : `${filteredLeads.length} of ${totalLeads}`}
               </span>
             </div>
-
-            {leadCalOpen && (
-              <div className="lead-cal">
-                <MonthGrid
-                  anchor={leadCalAnchor || monthStartOf(leadDay || now || new Date(2026, 0, 1))}
-                  onAnchorChange={setLeadCalAnchor}
-                  selected={leadDay}
-                  today={now ? startOfDay(now) : null}
-                  getMeta={(day) => ({ count: leadDayCounts.get(day.getTime()) || 0 })}
-                  onSelect={(day) => setLeadDay((current) => (current && isSameDay(current, day) ? null : day))}
-                  legend={leadDateField === "created_at" ? "Leads added that day" : "Follow-ups due that day"}
-                />
-              </div>
-            )}
 
             {renderLeadsTable(filteredLeads)}
           </section>

@@ -544,23 +544,6 @@ export default function ClinicDashboard({
         <WeekBars appointments={appointments} now={now} />
       </section>
 
-      {schedulingReady && (
-        <>
-          <LowSessionsAlert
-            items={lowSessionDays(todayDays)}
-            dayLabel="today"
-            actionLabel={canBook ? "Book a session" : "View schedule"}
-            onAction={canBook ? onBook : onSeeCalendar}
-          />
-          <LowSessionsAlert
-            items={lowSessionDays(tomorrowDays)}
-            dayLabel="tomorrow"
-            actionLabel={canBook ? "Book a session" : "View schedule"}
-            onAction={canBook ? onBook : onSeeCalendar}
-          />
-        </>
-      )}
-
       <div className="cd-kpis">
         {kpis.map((k) => (
           <button key={k.key} type="button" className={`cd-kpi tint-${k.tint}`} onClick={k.onClick}>
@@ -591,6 +574,18 @@ export default function ClinicDashboard({
           </button>
         ))}
       </div>
+
+      {/* Below the summary cards (they overlap the hero), one box for today and tomorrow. */}
+      {schedulingReady && (
+        <LowSessionsAlert
+          groups={[
+            { label: "Today", items: lowSessionDays(todayDays) },
+            { label: "Tomorrow", items: lowSessionDays(tomorrowDays) },
+          ]}
+          actionLabel={canBook ? "Book a session" : "View schedule"}
+          onAction={canBook ? onBook : onSeeCalendar}
+        />
+      )}
 
       <div className="cd-row cd-row-a">
         <Card icon="phone" title="Lead follow-up calls" action="View all" onAction={onSeeCalls} className="cd-calls">

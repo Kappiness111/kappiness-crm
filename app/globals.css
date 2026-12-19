@@ -3438,8 +3438,20 @@ a.cd-mini svg { width: 14px; height: 14px; }
 .ar-bulk-actions { display: flex; justify-content: flex-end; gap: 8px; }
 /* Task 5: WhatsApp reminders are marked sent by staff, and a test message for the internal group. */
 .ar-test { margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
-.ar-test[open] { display: grid; gap: 10px; }
-.ar-test summary { cursor: pointer; font-size: 13px; font-weight: 550; color: var(--text-2); }
+.ar-test summary { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: 13px; font-weight: 600; color: var(--text-2); list-style: none; }
+.ar-test summary::-webkit-details-marker { display: none; }
+.ar-test summary::after { content: "▾"; font-size: 11px; color: var(--text-3); }
+.ar-test[open] summary::after { content: "▴"; }
+.ar-test summary .ui-svg { width: 16px; height: 16px; }
+.ar-test-body { display: flex; flex-direction: column; gap: 10px; margin-top: 10px; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface-2); }
+.ar-test-note { margin: 0; font-size: 12.5px; color: var(--text-3); }
+.ar-test-fields { display: grid; grid-template-columns: minmax(160px, 1fr) minmax(150px, 200px) auto; gap: 10px; align-items: end; }
+.ar-test-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; font-size: 12px; font-weight: 600; color: var(--text-2); }
+.ar-test-field input:not([type="radio"]) { height: 36px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; font-size: 13px; font-weight: 400; }
+.ar-test-preview { margin: 0; padding: 10px 12px; border-radius: var(--radius-sm); background: var(--surface); border: 1px dashed var(--border); font-size: 13px; color: var(--text); }
+.ar-test-actions { display: flex; justify-content: flex-end; gap: 8px; flex-wrap: wrap; }
+.ar-test-actions .ui-svg { width: 15px; height: 15px; }
+@media (max-width: 699px) { .ar-test-fields { grid-template-columns: minmax(0, 1fr); } }
 .ar-bulk-hint { margin: 0; font-size: 12.5px; color: var(--text-2); }
 
 /* Psychologist home: no stretched gap beside the attendance ring; incentives at the bottom */
@@ -3459,12 +3471,24 @@ a.cd-mini svg { width: 14px; height: 14px; }
 .time-input-ampm button:disabled { opacity: .5; cursor: not-allowed; }
 .time-input.is-invalid select { border-color: var(--danger, #dc2626); }
 
-/* Leads page: date filter and month calendar */
-.lead-date-filter { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.lead-date-filter select { min-width: 0; }
-.lead-date-filter input[type="date"] { height: 34px; padding: 0 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface); color: var(--text); font: inherit; font-size: 13px; }
-.lead-date-filter .btn .ui-svg { width: 15px; height: 15px; }
-.lead-cal { max-width: 420px; padding: 12px 14px; border-bottom: 1px solid var(--divider); }
+/* Leads page: date filter (one button, calendar in a pop-up) */
+.ldf { position: relative; display: inline-flex; align-items: center; gap: 4px; }
+.ldf-btn { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 10px 0 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); color: var(--text-2); font: inherit; font-size: 13px; font-weight: 550; white-space: nowrap; cursor: pointer; }
+.ldf-btn:hover { background: var(--surface-2); }
+.ldf-btn .ui-svg { width: 16px; height: 16px; }
+.ldf-btn.is-set { border-color: var(--brand); background: var(--accent-soft); color: var(--accent-text); }
+.ldf-clear { display: grid; place-items: center; width: 28px; height: 28px; border: 0; border-radius: 50%; background: transparent; color: var(--text-3); cursor: pointer; }
+.ldf-clear:hover { background: var(--surface-3); color: var(--text); }
+.ldf-clear .ui-svg { width: 15px; height: 15px; }
+.ldf-pop { position: absolute; top: calc(100% + 6px); left: 0; z-index: 40; width: 320px; display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-md); }
+.ldf-seg { width: 100%; }
+.ldf-seg button { flex: 1; }
+.ldf-quick { display: flex; gap: 6px; }
+.ldf-quick button { flex: 1; height: 28px; border: 1px solid var(--border); border-radius: 999px; background: var(--surface); color: var(--text-2); font: inherit; font-size: 12px; font-weight: 550; cursor: pointer; }
+.ldf-quick button:hover { background: var(--surface-2); }
+.ldf-quick button.is-on { border-color: var(--brand); background: var(--accent-soft); color: var(--accent-text); }
+.ldf-pop .cal-day { min-height: 38px; }
+@media (max-width: 599px) { .ldf-pop { left: auto; right: 0; width: min(320px, calc(100vw - 32px)); } }
 .al-choice-made { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin: 8px 0 0; font-size: 13px; color: var(--text); }
 .al-choice-made .ui-svg { width: 16px; height: 16px; color: var(--success-dot); }
 .booking-inline > .al-choice-made { margin: 12px 16px 0; }
@@ -3484,3 +3508,8 @@ a.cd-mini svg { width: 14px; height: 14px; }
 .report-nav { display: flex; align-items: center; gap: 6px; }
 .report-nav strong { min-width: 150px; text-align: center; font-size: 13px; font-weight: 600; }
 .report-sub { margin: 14px 0 8px; font-size: 12px; font-weight: 600; color: var(--text-3); text-transform: uppercase; letter-spacing: .05em; }
+.low-sessions { padding: 10px 14px; align-items: center; }
+.cd > .low-sessions { margin: 0; }
+.low-sessions-body { gap: 2px; }
+.low-sessions-body ul { align-items: baseline; }
+.low-sessions-day { min-width: 72px; font-weight: 650; }

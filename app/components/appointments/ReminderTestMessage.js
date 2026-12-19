@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Icon from "../Icon";
+import TimeInput from "../ui/TimeInput";
 import { whatsappShareLink } from "../../lib/followUpMessages";
 import { clinicDayKey } from "../../lib/leadDateFilter";
 import { testReminderStart } from "../../lib/reminderSendFlow";
@@ -29,45 +30,44 @@ export default function ReminderTestMessage({ notify }) {
 
   return (
     <details className="ar-test">
-      <summary>Test the WhatsApp reminder</summary>
-      <p className="field-hint">
-        Dummy details only, for the internal test group. Nothing is saved and no client is contacted. WhatsApp opens without a
-        number: choose the test group there.
-      </p>
-      <div className="field-row">
-        <div className="field">
-          <label htmlFor="ar-test-name">Dummy client name</label>
-          <input id="ar-test-name" value={values.name} maxLength={60} onChange={set("name")} />
-        </div>
-        <div className="field-row">
-          <div className="field">
-            <label htmlFor="ar-test-date">Session date</label>
+      <summary>
+        <Icon name="chat" /> Test the WhatsApp reminder
+      </summary>
+      <div className="ar-test-body">
+        <p className="ar-test-note">Dummy details only. Nothing is saved and no client is messaged; choose your test group in WhatsApp.</p>
+        <div className="ar-test-fields">
+          <label className="ar-test-field">
+            <span>Name</span>
+            <input id="ar-test-name" value={values.name} maxLength={60} onChange={set("name")} />
+          </label>
+          <label className="ar-test-field">
+            <span>Session date</span>
             <input id="ar-test-date" type="date" value={values.date} onChange={set("date")} />
-          </div>
-          <div className="field">
-            <label htmlFor="ar-test-time">Time</label>
-            <input id="ar-test-time" type="time" value={values.time} onChange={set("time")} />
+          </label>
+          <div className="ar-test-field">
+            <span id="ar-test-time-label">Time</span>
+            <TimeInput id="ar-test-time" value={values.time} onChange={set("time")} describedBy="ar-test-time-label" />
           </div>
         </div>
-      </div>
-      {error ? (
-        <p className="field-error" role="alert">
-          {error}
-        </p>
-      ) : (
-        <p className="ar-bulk-msg" aria-label="Test message">
-          {text}
-        </p>
-      )}
-      <div className="ar-bulk-actions">
-        <button type="button" className="appt-btn" disabled={!text} onClick={() => void copy()}>
-          Copy message
-        </button>
-        {text ? (
-          <a className="appt-btn dark" href={whatsappShareLink(text)} target="_blank" rel="noreferrer">
-            <Icon name="chat" /> Open WhatsApp (choose the test group)
-          </a>
-        ) : null}
+        {error ? (
+          <p className="field-error" role="alert">
+            {error}
+          </p>
+        ) : (
+          <p className="ar-test-preview" aria-label="Test message">
+            {text}
+          </p>
+        )}
+        <div className="ar-test-actions">
+          <button type="button" className="appt-btn" disabled={!text} onClick={() => void copy()}>
+            Copy message
+          </button>
+          {text ? (
+            <a className="appt-btn dark ar-send" href={whatsappShareLink(text)} target="_blank" rel="noreferrer">
+              <Icon name="chat" /> Send to test group
+            </a>
+          ) : null}
+        </div>
       </div>
     </details>
   );
