@@ -16,7 +16,7 @@ import FollowUpReport from "./components/reports/FollowUpReport";
 import { isCrmAdmin } from "./lib/incentivesApi";
 import ClinicDashboard from "./components/dashboard/ClinicDashboard";
 import { daySummary, scheduleForDay } from "./lib/scheduleCapacity";
-import { HelpButton } from "./components/help/CrmGuide";
+import { HelpButton, STEP_HREF } from "./components/help/CrmGuide";
 import { createClient } from "../utils/supabase/client";
 import { canUpdateStatuses, getStaffName, getStaffRole } from "./lib/staff";
 import {
@@ -2455,13 +2455,13 @@ const filteredLeads = useMemo(() => {
 
   // Notifications come from real CRM records; changes made in this tab are listed under "Just now".
   // Guide steps open the matching screen or form in place.
+  // "How it works": open the page a help topic is about. Views of this page open in place.
   function goToStep(id) {
-    if (id === "add-lead") openAddForm();
-    else if (id === "follow-up") navigateTo("Follow Ups");
-    else if (id === "confirm") goToLeads("Yet to Confirm");
-    else if (id === "book") navigateTo("Dashboard");
-    else if (id === "leave") router.push("/follow-ups");
-    else if (id === "follow-ups") router.push("/follow-ups");
+    if (id === "add-lead") return openAddForm();
+    const href = STEP_HREF[id] || "/";
+    const view = href === "/" ? "Dashboard" : href.startsWith("/?view=") ? decodeURIComponent(href.slice(7)) : null;
+    if (view && CRM_VIEWS.includes(view)) navigateTo(view);
+    else router.push(href);
   }
 
   const headerActions = (
