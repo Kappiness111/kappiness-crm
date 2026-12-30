@@ -36,5 +36,6 @@ DELETE FROM public.sessions WHERE id IN (SELECT id FROM demo_ids WHERE kind = 's
 DELETE FROM public.appointments WHERE id IN (SELECT id FROM demo_ids WHERE kind = 'appointment_id');
 DELETE FROM public.clients WHERE id IN (SELECT id FROM demo_ids WHERE kind = 'client_id');
 DELETE FROM public.leads WHERE id IN (SELECT id FROM demo_ids WHERE kind = 'lead_id');
+DELETE FROM public.psychologist_leave_requests WHERE reason LIKE '[Demo data]%';
 DELETE FROM public.psychologist_availability_exceptions WHERE reason LIKE '[Demo data]%';
 COMMIT;
