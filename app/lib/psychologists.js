@@ -44,6 +44,7 @@ export function mapPsychologist(record) {
     phone: String(record[columns.phone] || "").trim(),
     active: activeValue === undefined ? true : Boolean(activeValue),
     hasLogin: Boolean(record.auth_user_id),
+    loginEmail: String(record.login_email || "").trim(),
     createdAt: record.created_at || "",
   };
 }

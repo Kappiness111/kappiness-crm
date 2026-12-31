@@ -471,7 +471,8 @@ const TOPICS = [
         </p>
         <Steps
           items={[
-            <><strong>Add psychologist</strong> creates a new profile for a new psychologist.</>,
+            <><strong>Add psychologist</strong> creates a new profile. Type their <strong>Login email</strong> (for example their Gmail) to give them access.</>,
+            <>They open the CRM and choose <strong>Continue with Google</strong> with that email. They are linked automatically and land on their own dashboard. To remove access, <strong>Edit</strong> the profile and clear the email.</>,
             <><strong>View</strong> opens their page: details, upcoming sessions, assigned clients, and leads and reports by week or month.</>,
             <><strong>Availability</strong> sets their weekly working hours and blocked dates (training, time away). Nobody can be booked in a blocked time.</>,
             <><strong>Deactivate</strong> stops new bookings with them. Their history is kept.</>,

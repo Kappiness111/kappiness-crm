@@ -16,6 +16,7 @@ import {
   createPsychologist,
   listAllAvailability,
   listPsychologists,
+  setPsychologistLogin,
   updatePsychologist,
 } from "../lib/psychologistsApi";
 
@@ -132,19 +133,32 @@ export default function PsychologistsPage() {
 
   async function handleSubmit(values) {
     const editing = formState && formState.mode === "edit";
+    let saved = null;
     try {
-      if (editing) {
-        const saved = await updatePsychologist(formState.psychologist.id, values);
-        setPsychologists((current) => current.map((item) => (item.id === saved.id ? saved : item)));
-        flash(`${saved.name} updated`);
-      } else {
-        const saved = await createPsychologist(values);
-        setPsychologists((current) => [saved, ...current]);
-        flash(`${saved.name} added`);
+      saved = editing ? await updatePsychologist(formState.psychologist.id, values) : await createPsychologist(values);
+      let message = `${saved.name} ${editing ? "updated" : "added"}`;
+      const email = (values.loginEmail || "").toLowerCase();
+      if (email !== (saved.loginEmail || "").toLowerCase()) {
+        const login = await setPsychologistLogin(saved.id, email);
+        saved = { ...saved, loginEmail: login.email, hasLogin: login.linked };
+        if (!email) message = `${saved.name} updated. Their login was removed.`;
+        else if (login.linked) message = `${saved.name} saved and linked to ${login.email}. They can sign in now.`;
+        else message = `${saved.name} saved. They'll be linked the first time they sign in with ${login.email}.`;
       }
+      const row = saved;
+      setPsychologists((current) => (editing ? current.map((item) => (item.id === row.id ? row : item)) : [row, ...current]));
+      flash(message);
       setFormState(null);
       return { ok: true };
     } catch (err) {
+      if (saved) {
+        // The profile itself was saved; only the login email failed. Show the saved profile and keep the form open.
+        const row = saved;
+        setPsychologists((current) => (current.some((item) => item.id === row.id) ? current.map((item) => (item.id === row.id ? row : item)) : [row, ...current]));
+        if (!editing) setFormState({ mode: "edit", psychologist: row });
+        console.error("Failed to set psychologist login:", err);
+        return { ok: false, message: `The profile was saved, but the login email wasn't. ${describeError(err, "Please try again.")}` };
+      }
       console.error("Failed to save psychologist:", err);
       return { ok: false, message: describeError(err, "Could not save this psychologist. Your entries are still here, so please try again.") };
     }

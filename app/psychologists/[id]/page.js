@@ -20,6 +20,7 @@ import {
   createAvailability,
   getPsychologist,
   listAvailability,
+  setPsychologistLogin,
   updateAvailability,
   updatePsychologist,
 } from "../../lib/psychologistsApi";
@@ -107,13 +108,28 @@ function PsychologistProfileView() {
   }
 
   async function handleProfileSave(values) {
+    let saved = null;
     try {
-      const saved = await updatePsychologist(psychologist.id, values);
+      saved = await updatePsychologist(psychologist.id, values);
+      let message = "Profile updated";
+      const email = (values.loginEmail || "").toLowerCase();
+      if (email !== (saved.loginEmail || "").toLowerCase()) {
+        const login = await setPsychologistLogin(saved.id, email);
+        saved = { ...saved, loginEmail: login.email, hasLogin: login.linked };
+        if (!email) message = "Profile updated. Their login was removed.";
+        else if (login.linked) message = `Profile updated and linked to ${login.email}. They can sign in now.`;
+        else message = `Profile updated. They'll be linked the first time they sign in with ${login.email}.`;
+      }
       setPsychologist(saved);
       setEditingProfile(false);
-      flash("Profile updated");
+      flash(message);
       return { ok: true };
     } catch (err) {
+      if (saved) {
+        setPsychologist(saved);
+        console.error("Failed to set psychologist login:", err);
+        return { ok: false, message: `The profile was saved, but the login email wasn't. ${describeError(err, "Please try again.")}` };
+      }
       console.error("Failed to update profile:", err);
       return { ok: false, message: describeError(err, "Could not save the profile. Your entries are still here, so please try again.") };
     }

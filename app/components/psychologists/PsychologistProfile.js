@@ -23,7 +23,7 @@ export default function PsychologistProfile({ psychologist, canManage, statusBus
                 <span className="badge-dot" aria-hidden="true" />
                 {psychologist.active ? "Active" : "Inactive"}
               </span>
-              <span>{psychologist.hasLogin ? "Login linked" : "No login linked"}</span>
+              <span>{psychologist.hasLogin ? "Login linked" : psychologist.loginEmail ? "Waiting for first sign-in" : "No login linked"}</span>
               {since ? <span>Since {since}</span> : null}
             </p>
           </div>
@@ -74,8 +74,10 @@ export default function PsychologistProfile({ psychologist, canManage, statusBus
             <strong>Sign-in account</strong>
             <p>
               {psychologist.hasLogin
-                ? "Connected to a sign-in account. Account details are managed by the authentication system and are not shown here."
-                : "No sign-in account yet. Linking one needs the backend account workflow."}
+                ? `Linked${psychologist.loginEmail ? ` to ${psychologist.loginEmail}` : ""}. They sign in with this email and land on their own dashboard.`
+                : psychologist.loginEmail
+                  ? `Waiting for ${psychologist.loginEmail} to sign in for the first time (Continue with Google, or a password you created). They are linked automatically.`
+                  : "No sign-in yet. Use Edit to add the email they sign in with."}
             </p>
             {canManage && (
               <button

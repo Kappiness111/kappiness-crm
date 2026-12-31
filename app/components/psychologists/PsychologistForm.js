@@ -5,19 +5,23 @@ import { validatePsychologist } from "../../lib/psychologists";
 import Dialog from "./Dialog";
 
 /* Add / edit psychologist profile.
-   The login account is NOT an input: auth_user_id must come from the backend account workflow. */
+   Login email: the email the psychologist signs in with. Saving it links their login through the database
+   function set_psychologist_login (staff only); auth_user_id itself is never an input. */
 export default function PsychologistForm({ mode, psychologist, onSubmit, onClose }) {
   const editing = mode === "edit";
   const [values, setValues] = useState({
     name: editing ? psychologist.name : "",
     phone: editing ? psychologist.phone : "",
     active: editing ? psychologist.active : true,
+    loginEmail: editing ? psychologist.loginEmail || "" : "",
   });
   const [submitted, setSubmitted] = useState(false);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState("");
 
   const errors = validatePsychologist(values);
+  const email = values.loginEmail.trim();
+  if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) errors.loginEmail = "Enter a valid email address.";
   const showError = (field) => (submitted ? errors[field] : undefined);
   const setField = (field) => (event) => setValues((current) => ({ ...current, [field]: event.target.value }));
 
@@ -29,7 +33,7 @@ export default function PsychologistForm({ mode, psychologist, onSubmit, onClose
     if (Object.keys(errors).length > 0) return;
 
     setSaving(true);
-    const result = await onSubmit({ name: values.name.trim(), phone: values.phone.trim(), active: values.active });
+    const result = await onSubmit({ name: values.name.trim(), phone: values.phone.trim(), active: values.active, loginEmail: email });
     setSaving(false);
 
     if (!result || !result.ok) setFormError((result && result.message) || "Could not save. Please try again.");
@@ -82,13 +86,26 @@ export default function PsychologistForm({ mode, psychologist, onSubmit, onClose
           {showError("phone") ? <p className="field-error" role="alert">{errors.phone}</p> : null}
         </div>
 
-        <div className="form-note">
-          <strong>Login account</strong>
-          {editing
-            ? psychologist.hasLogin
-              ? "A login account is linked to this profile. Changing the link is managed by the authentication system, not this form."
-              : "No login account is linked to this profile yet."
-            : "Sign-in accounts can't be created or linked from this screen yet. This profile will be saved without a sign-in; your administrator can link one later."}
+        <div className="field">
+          <label htmlFor="psy-email">Login email</label>
+          <input
+            id="psy-email"
+            type="email"
+            aria-invalid={Boolean(showError("loginEmail"))}
+            value={values.loginEmail}
+            onChange={setField("loginEmail")}
+            placeholder="name@gmail.com"
+            autoComplete="off"
+          />
+          {showError("loginEmail") ? (
+            <p className="field-error" role="alert">{errors.loginEmail}</p>
+          ) : (
+            <p className="field-hint">
+              {editing && psychologist.hasLogin
+                ? "Linked. Change it only if they now sign in with a different email; clear it to remove their access."
+                : "The email they sign in with. They open the CRM and choose Continue with Google (or use a password you created), and they're linked automatically."}
+            </p>
+          )}
         </div>
 
         <label className="check-row">

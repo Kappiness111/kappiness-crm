@@ -47,6 +47,16 @@ export async function createPsychologist(values) {
   return mapPsychologist(data);
 }
 
+// Saves the email the psychologist signs in with and links their login when that account exists
+// (database function set_psychologist_login, staff only). An empty email removes the login.
+// Returns { linked, email }: linked is false when they have not signed in yet; they are linked at first sign-in.
+export async function setPsychologistLogin(id, email) {
+  const supabase = createClient();
+  const { data, error } = await supabase.rpc("set_psychologist_login", { p_psychologist_id: id, p_email: email || "" });
+  if (error) throw error;
+  return { linked: Boolean(data && data.linked), email: (data && data.email) || "" };
+}
+
 // values may hold any subset of { name, phone, active }.
 export async function updatePsychologist(id, values) {
   const supabase = createClient();
