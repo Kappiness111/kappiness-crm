@@ -134,7 +134,7 @@ const TOPICS = [
           items={[
             <><strong>Search</strong> on the dashboard finds any lead, client or appointment by name, phone number or ID.</>,
             <>The <strong>bell</strong> shows new bookings and changes. A number on it means there is something new. Press <strong>Mark all as read</strong> when you have seen them.</>,
-            <>The <strong>menu under your name</strong> (top right) has your profile settings, the theme, and Log out.</>,
+            <>The <strong>menu under your name</strong> (top right) has your profile settings, the theme, <strong>Change password</strong> and Log out. Forgot your password? Use <strong>Forgot password?</strong> on the sign-in page.</>,
             <>The <strong>☰ button</strong> opens and closes the sidebar on small screens.</>,
           ]}
         />
@@ -1024,7 +1024,7 @@ export const PSYCHOLOGIST_TOPICS = [
       <>
         <Steps
           items={[
-            <><strong>My profile</strong> shows your name, phone, status and sign-in email. To change them, contact the clinic admin.</>,
+            <><strong>My profile</strong> shows your name, phone, status and sign-in email. To change them, contact the clinic admin. <strong>Change password</strong> is there too, and in the menu under your name.</>,
             <>The <strong>bell</strong> shows new bookings and changes to your appointments.</>,
             <>To log out, open the menu under your name (top right).</>,
           ]}

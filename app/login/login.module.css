@@ -449,3 +449,71 @@
     transition: none;
   }
 }
+/* Forgot password / Set a new password */
+
+.labelRow {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.linkButton {
+  align-self: center;
+  padding: 2px 0;
+  border: 0;
+  background: none;
+  color: var(--coffee);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.linkButton:hover {
+  text-decoration: underline;
+}
+
+.linkButton:focus-visible {
+  outline: 2px solid var(--coffee);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+.notice {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  background: #e8f5f0;
+  color: #1c5c49;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.showRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: -8px;
+  color: #5d6a78;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.singleCard {
+  max-width: 480px;
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.singleSide {
+  justify-content: center;
+  padding: 44px 40px;
+  border-radius: 16px;
+}
+
+@media (max-width: 860px) {
+  .singleSide {
+    padding: 32px 22px;
+  }
+}

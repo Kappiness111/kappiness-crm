@@ -284,6 +284,9 @@ export default function LoginPage() {
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
   const [googleLoading, setGoogleLoading] = useState(false)
+  // 'signin' or 'forgot' (send a password-reset email).
+  const [mode, setMode] = useState('signin')
+  const [resetSent, setResetSent] = useState(false)
 
   function clearErrorsFor(field) {
     setError('')
@@ -320,6 +323,48 @@ export default function LoginPage() {
 
       router.replace('/')
       router.refresh()
+    } catch {
+      setError('Something went wrong. Please try again.')
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  function switchMode(next) {
+    setMode(next)
+    setError('')
+    setFieldErrors({})
+    setResetSent(false)
+  }
+
+  async function handleForgot(event) {
+    event.preventDefault()
+    setError('')
+    const trimmed = email.trim()
+    const problem = !trimmed
+      ? 'Enter your work email.'
+      : !EMAIL_PATTERN.test(trimmed)
+        ? 'Enter a valid email address, like name@example.com.'
+        : ''
+    setFieldErrors({ email: problem || undefined })
+    if (problem) {
+      document.getElementById('email')?.focus()
+      return
+    }
+
+    setLoading(true)
+    try {
+      // Remembered on this browser so the link still lands on the new-password page if Supabase drops the address.
+      document.cookie = 'kc_pw_reset=1; path=/; max-age=3600; samesite=lax'
+      const { error: resetError } = await createClient().auth.resetPasswordForEmail(trimmed, {
+        redirectTo: `${window.location.origin}/auth/callback?next=/reset-password`,
+      })
+      if (resetError && /rate|too many|seconds/i.test(resetError.message || '')) {
+        setError('Too many requests. Please wait a minute and try again.')
+        return
+      }
+      // Same message whether or not the email has an account, so nobody can test which emails exist.
+      setResetSent(true)
     } catch {
       setError('Something went wrong. Please try again.')
     } finally {
@@ -381,10 +426,71 @@ export default function LoginPage() {
         <section className={styles.formSide} aria-labelledby="login-title">
           <div className={styles.formWrap}>
             <h1 id="login-title" className={styles.title}>
-              Sign in
+              {mode === 'forgot' ? 'Reset your password' : 'Sign in'}
             </h1>
-            <p className={styles.subtitle}>Use your work email to open your workspace.</p>
+            <p className={styles.subtitle}>
+              {mode === 'forgot'
+                ? 'Enter your work email and we will send you a link to set a new password.'
+                : 'Use your work email to open your workspace.'}
+            </p>
 
+            {mode === 'forgot' ? (
+              resetSent ? (
+                <div className={styles.form}>
+                  <p role="status" className={styles.notice}>
+                    If <strong>{email.trim()}</strong> has an account, a reset link is on its way. Open it on this
+                    device, then choose a new password. Check your spam folder if it does not arrive.
+                  </p>
+                  <button type="button" className={styles.submit} onClick={() => switchMode('signin')}>
+                    Back to sign in
+                  </button>
+                </div>
+              ) : (
+                <form onSubmit={handleForgot} className={styles.form} noValidate>
+                  <div className={styles.field}>
+                    <label htmlFor="email" className={styles.label}>
+                      Work email
+                    </label>
+                    <input
+                      id="email"
+                      type="email"
+                      autoComplete="email"
+                      autoCapitalize="none"
+                      spellCheck={false}
+                      value={email}
+                      onChange={(event) => {
+                        setEmail(event.target.value)
+                        clearErrorsFor('email')
+                      }}
+                      aria-invalid={fieldErrors.email ? 'true' : undefined}
+                      aria-describedby={fieldErrors.email ? 'email-error' : undefined}
+                      className={styles.input}
+                      placeholder="name@example.com"
+                      autoFocus
+                    />
+                    {fieldErrors.email && (
+                      <p id="email-error" role="alert" className={styles.fieldError}>
+                        <AlertIcon /> {fieldErrors.email}
+                      </p>
+                    )}
+                  </div>
+
+                  {error && (
+                    <p role="alert" className={styles.alert}>
+                      <AlertIcon /> <span>{error}</span>
+                    </p>
+                  )}
+
+                  <button type="submit" disabled={loading} className={styles.submit}>
+                    {loading && <span className={styles.spinner} aria-hidden="true" />}
+                    {loading ? 'Sending...' : 'Send reset link'}
+                  </button>
+                  <button type="button" className={styles.linkButton} onClick={() => switchMode('signin')}>
+                    Back to sign in
+                  </button>
+                </form>
+              )
+            ) : (
             <form onSubmit={handleLogin} className={styles.form} noValidate>
               <div className={styles.field}>
                 <label htmlFor="email" className={styles.label}>
@@ -415,9 +521,14 @@ export default function LoginPage() {
               </div>
 
               <div className={styles.field}>
-                <label htmlFor="password" className={styles.label}>
-                  Password
-                </label>
+                <div className={styles.labelRow}>
+                  <label htmlFor="password" className={styles.label}>
+                    Password
+                  </label>
+                  <button type="button" className={styles.linkButton} onClick={() => switchMode('forgot')}>
+                    Forgot password?
+                  </button>
+                </div>
                 <div className={styles.control}>
                   <input
                     id="password"
@@ -462,7 +573,10 @@ export default function LoginPage() {
                 {loading ? 'Signing in...' : 'Sign in'}
               </button>
             </form>
+            )}
 
+            {mode === 'signin' && (
+            <>
             <div className={styles.divider}>
               <span>or continue with</span>
             </div>
@@ -480,6 +594,8 @@ export default function LoginPage() {
               )}
               {googleLoading ? 'Connecting to Google...' : 'Continue with Google'}
             </button>
+            </>
+            )}
 
             <p className={styles.footer}>
               <LockIcon /> Authorized team members only.

@@ -12,7 +12,15 @@ export async function GET(request) {
       await supabase.auth.exchangeCodeForSession(code)
 
     if (!error) {
-      return NextResponse.redirect(new URL('/', origin))
+      // Only same-site paths. The password-reset email asks for /reset-password; if Supabase dropped that address
+      // (it is not on the Redirect URLs list), the cookie set when the reset was requested on this browser still
+      // sends them there.
+      const next = searchParams.get('next') || ''
+      const wantsReset = request.cookies.get('kc_pw_reset')?.value === '1'
+      const target = next.startsWith('/') && !next.startsWith('//') ? next : wantsReset ? '/reset-password' : '/'
+      const response = NextResponse.redirect(new URL(target, origin))
+      if (wantsReset) response.cookies.delete('kc_pw_reset')
+      return response
     }
   }
 

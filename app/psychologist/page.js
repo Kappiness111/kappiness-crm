@@ -691,6 +691,12 @@ function PsychologistDashboard() {
                 <dd>{psychologist.active ? "Active: clients can be booked with you" : "Inactive: no new bookings"}</dd>
                 <dt>Sign-in email</dt>
                 <dd>{auth.user.email || "—"}</dd>
+                <dt>Password</dt>
+                <dd>
+                  <button type="button" className="btn btn-sm" onClick={() => router.push("/reset-password")}>
+                    Change password
+                  </button>
+                </dd>
               </dl>
             </section>
             {hasProfile && <MyIncentives psychologistId={psychologistId} />}

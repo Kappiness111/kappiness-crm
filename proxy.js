@@ -115,6 +115,11 @@ export async function proxy(request) {
   const hasPsychologistProfile = !!psychologist
   const isPsychologistPage = request.nextUrl.pathname === '/psychologist'
 
+  // Setting a new password (after a reset email, or Change password) is open to every signed-in user.
+  if (request.nextUrl.pathname === '/reset-password') {
+    return response
+  }
+
   if (
     (hasPsychologistProfile && (!isPsychologistPage || isLoginPage)) ||
     (!hasPsychologistProfile && (isPsychologistPage || isLoginPage))

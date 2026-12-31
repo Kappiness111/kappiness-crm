@@ -189,6 +189,17 @@ function ProfileMenu({ user }) {
           >
             <Icon name="settings" /> Profile settings
           </button>
+          <button
+            type="button"
+            role="menuitem"
+            className="menu-item"
+            onClick={() => {
+              setOpen(false);
+              router.push("/reset-password");
+            }}
+          >
+            <Icon name="lock" /> Change password
+          </button>
           <div className="menu-sep" role="separator" />
           <button type="button" role="menuitem" className="menu-item" onClick={() => void logout()} disabled={signingOut}>
             <Icon name="logout" /> {signingOut ? "Signing out…" : "Log out"}
